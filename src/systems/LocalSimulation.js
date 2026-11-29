@@ -108,11 +108,11 @@ export class LocalSimulation {
       pvpKills: 0,
       coins: 0,
       alive: true,
-      scale: 1,
+      scale: 0.76,
       swordCount: charCfg.bonuses.startingSwords,
       swordOrbitSpeed: 4.4,
-      swordRange: 70,
-      swordScale: 0.85,
+      swordRange: 49,
+      swordScale: 0.58,
       swordDamage: Math.round(24 * charCfg.bonuses.damageMult),
       shieldCount: 0,
       orbitAngle: 0,
@@ -336,12 +336,12 @@ export class LocalSimulation {
     return m > 0.05 ? { dirX: sx / m, dirY: sy / m } : { dirX: 0, dirY: 0 };
   }
 
-  _getSwordColliders(entity, swordScale = 0.85) {
+  _getSwordColliders(entity, swordScale = 0.58) {
     const count = Math.max(0, entity.swordCount ?? 0);
-    const range = entity.swordRange || 70;
-    const midDist = range + 22 * swordScale;
-    const tipDist = range + 48 * swordScale;
-    const radius = Math.max(10, 14 * swordScale);
+    const range = entity.swordRange || 48;
+    const midDist = range + 20 * swordScale;
+    const tipDist = range + 46 * swordScale;
+    const radius = Math.max(8, 13 * swordScale);
     const list = [];
     for (let i = 0; i < count; i++) {
       const ang = (entity.orbitAngle || 0) + (i / count) * Math.PI * 2;
@@ -362,19 +362,19 @@ export class LocalSimulation {
 
   _stepOrbitCombat(p, meta, isPvp) {
     if ((p.swordCount ?? 0) <= 0) return;
-    const pSwords = this._getSwordColliders(p, p.swordScale || 0.85);
+    const pSwords = this._getSwordColliders(p, p.swordScale || 0.58);
     const hasFire = (meta.weapons.fire || 0) > 0;
-    const pReach = (p.swordRange || 70) + 56 * (p.swordScale || 0.85);
+    const pReach = (p.swordRange || 48) + 52 * (p.swordScale || 0.58);
 
     this.enemies.forEach((e, eid) => {
       const em = this.enemyMeta.get(eid);
       if (!em) return;
-      const eReach = (e.swordRange || 68) + 56 * (e.swordScale || 0.82);
+      const eReach = (e.swordRange || 46) + 52 * (e.swordScale || 0.56);
       const centerDist = Math.hypot(e.x - p.x, e.y - p.y);
-      if (centerDist > pReach + eReach + 30) return;
+      if (centerDist > pReach + eReach + 24) return;
 
       // 1. Per-sword vs Per-sword collision (both sides lose swords one by one!)
-      const eSwords = this._getSwordColliders(e, e.swordScale || 0.82);
+      const eSwords = this._getSwordColliders(e, e.swordScale || 0.56);
       for (const ps of pSwords) {
         if (!this.enemies.has(eid) || !p.alive) break;
         if ((meta.swordClashCd.get(ps.index) || 0) > 0) continue;
@@ -849,7 +849,7 @@ export class LocalSimulation {
     } else if (choice.category === 'stat') {
       if (choice.stat === 'damage') p.swordDamage = Math.round(p.swordDamage * 1.18);
       if (choice.stat === 'orbitSpeed') p.swordOrbitSpeed = Math.min(9.5, Number((p.swordOrbitSpeed * 1.22).toFixed(2)));
-      if (choice.stat === 'range') p.swordRange = Math.min(135, Math.round(p.swordRange * 1.1));
+      if (choice.stat === 'range') p.swordRange = Math.min(98, Math.round(p.swordRange * 1.1));
       if (choice.stat === 'hp') {
         p.maxHp += 35;
         p.hp = Math.min(p.maxHp, p.hp + 40);
@@ -861,22 +861,22 @@ export class LocalSimulation {
 
   _syncPlayerSwordGeometry(p) {
     const count = Math.max(0, p.swordCount ?? 0);
-    const swordFactor = count <= 1 ? 0.9 : 1 + (count - 2) * 0.028;
-    p.scale = Math.min(1.55, Number((swordFactor + Math.max(0, (p.level || 1) - 1) * 0.008).toFixed(3)));
-    p.swordRange = Math.round(clamp(62 + Math.max(0, count - 1) * 3.8, 62, 135));
-    // Individual sword size remains constant across the game
-    p.swordScale = 0.85;
+    const swordFactor = count <= 1 ? 0.68 : 0.76 + (count - 2) * 0.022;
+    p.scale = Math.min(1.18, Number((swordFactor + Math.max(0, (p.level || 1) - 1) * 0.006).toFixed(3)));
+    p.swordRange = Math.round(clamp(46 + Math.max(0, count - 1) * 2.8, 46, 98));
+    // Individual sword size remains compact and constant across the game
+    p.swordScale = 0.58;
   }
 
   _syncEnemySwordGeometry(e) {
     const count = Math.max(0, e.swordCount ?? 0);
-    const baseScale = e.isBoss ? 1.28 + Math.max(0, count - 4) * 0.018 : count <= 1 ? 0.9 : 1 + (count - 2) * 0.025;
-    e.scale = Math.max(0.88, Math.min(e.isBoss ? 1.55 : 1.42, Number(baseScale.toFixed(3))));
+    const baseScale = e.isBoss ? 1.02 + Math.max(0, count - 4) * 0.014 : count <= 1 ? 0.68 : 0.76 + (count - 2) * 0.02;
+    e.scale = Math.max(0.66, Math.min(e.isBoss ? 1.24 : 1.12, Number(baseScale.toFixed(3))));
     e.swordRange = e.isBoss
-      ? Math.round(clamp(82 + count * 2.5, 82, 135))
-      : Math.round(clamp(60 + Math.max(0, count - 1) * 3.5, 60, 125));
-    // Individual enemy sword size remains constant
-    e.swordScale = e.isBoss ? 0.95 : 0.82;
+      ? Math.round(clamp(62 + count * 2.0, 62, 102))
+      : Math.round(clamp(44 + Math.max(0, count - 1) * 2.6, 44, 92));
+    // Individual enemy sword size remains compact and constant
+    e.swordScale = e.isBoss ? 0.68 : 0.56;
   }
 
   _recalcPlayerScale(p) {
@@ -1150,12 +1150,12 @@ export class LocalSimulation {
       y,
       hp: maxHp,
       maxHp,
-      radius: isBoss ? 36 : 24,
-      scale: 1,
+      radius: isBoss ? 28 : 19,
+      scale: 0.76,
       swordCount: initialSwords,
       swordOrbitSpeed: 4.2 + Math.min(3.0, initialSwords * 0.14),
-      swordRange: 70,
-      swordScale: 0.75,
+      swordRange: 46,
+      swordScale: 0.56,
       orbitAngle: Math.random() * Math.PI * 2,
       burning: false,
       chilled: false,
@@ -1323,7 +1323,7 @@ export class LocalSimulation {
       }
 
       // Enemy Sword Collider vs Player Body + Direct Body Collision
-      const eSwords = this._getSwordColliders(e, e.swordScale || 0.82);
+      const eSwords = this._getSwordColliders(e, e.swordScale || 0.56);
       this.players.forEach((p) => {
         if (!p.alive || !this.enemies.has(eid)) return;
         const pMeta = this.playerMeta.get(p.id);

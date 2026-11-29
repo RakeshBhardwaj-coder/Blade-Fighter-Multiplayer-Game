@@ -24,10 +24,12 @@ import {
 } from './components/Modals.jsx';
 import { crazyGames } from './crazygames/CrazyGamesSDK.js';
 import { getGratitudeTitle } from './data/gameConfig.js';
+import { recordLeaderboardResult } from './data/LocalLeaderboard.js';
 import { applyMatchRewards, createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
 import { LocalSimulation } from './systems/LocalSimulation.js';
+import heroArenaImg from './assets/images/menu_hero_arena_1795857454130.jpg';
 
-const HERO_ART_URL = '/src/assets/images/menu_hero_arena_1795857454130.jpg';
+const HERO_ART_URL = heroArenaImg;
 
 export default function App() {
   const [profile, setProfile] = useState(createDefaultProfile);
@@ -149,19 +151,13 @@ export default function App() {
         });
         updateProfile(updated);
 
-        // Submit validated solo score to server leaderboard
-        fetch('/api/leaderboard', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: profileRef.current.username,
-            score: payload.score,
-            survivalTime: payload.survivalTime,
-            kills: payload.kills,
-            bossKills: payload.bossKills,
-            characterId: profileRef.current.selectedCharacter,
-          }),
-        }).catch(() => {});
+        recordLeaderboardResult({
+          name: profileRef.current.username,
+          score: payload.score,
+          survivalTime: payload.survivalTime,
+          kills: payload.kills,
+          bossKills: payload.bossKills,
+        });
       },
     });
 

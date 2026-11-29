@@ -1,4 +1,7 @@
 // Core game definitions for BLADE Fight: ENDLESS SURVIVAL
+import charCrimsonImg from '../assets/images/char_crimson_knight_1795857455116.jpg';
+import charFrostImg from '../assets/images/char_frost_warden_1795857455185.jpg';
+import charShadowImg from '../assets/images/char_shadow_reaper_1795857455087.jpg';
 
 export const ARENA_RADIUS = 1350;
 export const MAX_ROOM_PARTICIPANTS = 10;
@@ -143,7 +146,7 @@ export const CHARACTERS = [
     id: 'crimson_knight',
     name: 'Crimson Knight',
     title: 'Vanguard Blade',
-    portrait: '/src/assets/images/char_crimson_knight_1795857455116.jpg',
+    portrait: charCrimsonImg,
     primaryColor: 0xdc2626,
     secondaryColor: 0x94a3b8,
     visorColor: 0xfbbf24,
@@ -158,7 +161,7 @@ export const CHARACTERS = [
     id: 'frost_warden',
     name: 'Frost Warden',
     title: 'Cryo Blade Dancer',
-    portrait: '/src/assets/images/char_frost_warden_1795857455185.jpg',
+    portrait: charFrostImg,
     primaryColor: 0x0284c7,
     secondaryColor: 0xe0f2fe,
     visorColor: 0x38bdf8,
@@ -173,7 +176,7 @@ export const CHARACTERS = [
     id: 'shadow_reaper',
     name: 'Shadow Reaper',
     title: 'Phantom Executioner',
-    portrait: '/src/assets/images/char_shadow_reaper_1795857455087.jpg',
+    portrait: charShadowImg,
     primaryColor: 0x6d28d9,
     secondaryColor: 0x1e293b,
     visorColor: 0xc084fc,

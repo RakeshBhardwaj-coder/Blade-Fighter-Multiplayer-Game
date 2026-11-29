@@ -23,6 +23,7 @@ import {
   WEAPON_TYPES,
   getGratitudeTitle,
 } from '../data/gameConfig.js';
+import { getLeaderboardEntries } from '../data/LocalLeaderboard.js';
 import {
   DEFAULT_DEATH_MESSAGE,
   PRESET_DEATH_MESSAGES,
@@ -465,25 +466,9 @@ export function ShopModal({ profile, onRewardCoins, onOpenChars, onOpenSkins, on
 export function LeaderboardModal({ profile, onClose }) {
   const [metric, setMetric] = useState('bestScore');
   const [entries, setEntries] = useState([]);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    fetch(`/api/leaderboard?metric=${metric}&limit=20`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (active) {
-          setEntries(data.entries || []);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    setEntries(getLeaderboardEntries(metric, 20));
   }, [metric]);
 
   const myTitle = getGratitudeTitle(profile.bestScore, profile.totalBossKills);
@@ -509,9 +494,7 @@ export function LeaderboardModal({ profile, onClose }) {
         ))}
       </div>
 
-      {loading ? (
-        <div className="py-12 text-center text-sm text-slate-400">Loading server rankings...</div>
-      ) : entries.length === 0 ? (
+      {entries.length === 0 ? (
         <div className="py-12 text-center text-sm text-slate-400">
           No matches recorded yet. Enter the arena to claim Rank #1!
         </div>

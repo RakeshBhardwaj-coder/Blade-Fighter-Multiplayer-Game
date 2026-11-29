@@ -1,7 +1,6 @@
 import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine.js';
 import { ARENA_MAPS, ARENA_RADIUS } from '../data/gameConfig.js';
-import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { DamageTextPool, ParticlePool } from '../systems/ObjectPool.js';
 import { generateGameTextures } from '../systems/TextureGenerator.js';
 
@@ -131,15 +130,9 @@ export class ArenaScene extends Phaser.Scene {
     this.input.on('pointerup', releaseJoy);
     this.input.on('pointerupoutside', releaseJoy);
 
-    // Subscribe to FX messages from server or local sim
-    this._unsubFx = multiplayerClient.on('fx', (batch) => this.handleFxBatch(batch));
     if (this.bridge) {
       this.bridge.attachScene(this);
     }
-
-    this.events.once('shutdown', () => {
-      this._unsubFx?.();
-    });
   }
 
   handleFxBatch(batch) {
@@ -236,12 +229,10 @@ export class ArenaScene extends Phaser.Scene {
     if (localSim) {
       localSim.setInput(dx, dy);
       localSim.step(dt);
-    } else if (multiplayerClient.room) {
-      multiplayerClient.sendInput(dx, dy);
     }
 
-    const state = localSim || multiplayerClient.room?.state;
-    const localId = localSim ? localSim.localId : multiplayerClient.room?.sessionId;
+    const state = localSim;
+    const localId = localSim ? localSim.localId : null;
     if (!state) return;
 
     this._syncPlayers(state, localId, dt);
@@ -354,17 +345,17 @@ export class ArenaScene extends Phaser.Scene {
       const lerp = 1 - Math.pow(0.0005, dt);
       view.container.x = Phaser.Math.Linear(view.container.x, p.x, lerp);
       view.container.y = Phaser.Math.Linear(view.container.y, p.y, lerp);
-      const pScale = p.scale || 1;
-      const curBodyScale = view.body.scaleX || 1;
+      const pScale = p.scale || 0.76;
+      const curBodyScale = view.body.scaleX || pScale;
       const nextBodyScale = Phaser.Math.Linear(curBodyScale, pScale, Math.min(1, dt * 10));
       view.body.setScale(nextBodyScale);
       view.body.setAlpha(p.invulnTimer > 0 ? (Math.sin(performance.now() * 0.025) > 0 ? 1 : 0.45) : 1);
 
-      const labelMult = Math.max(0.88, 1 + (nextBodyScale - 1) * 0.72);
-      view.nameTxt.setY(-40 * labelMult);
-      view.hpBg.setY(-28 * labelMult);
-      view.hpBar.setY(-28 * labelMult);
-      view.lvlBadge.setY(32 * labelMult);
+      const labelMult = Math.max(0.74, 0.8 + (nextBodyScale - 0.76) * 0.75);
+      view.nameTxt.setY(-36 * labelMult);
+      view.hpBg.setY(-25 * labelMult);
+      view.hpBar.setY(-25 * labelMult);
+      view.lvlBadge.setY(28 * labelMult);
 
       const hpRatio = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
       view.hpBar.width = 42 * hpRatio;
@@ -388,8 +379,8 @@ export class ArenaScene extends Phaser.Scene {
         rem.destroy();
       }
 
-      const range = p.swordRange || 66;
-      const targetSScale = p.swordScale ?? 0.85;
+      const range = p.swordRange || 49;
+      const targetSScale = p.swordScale ?? 0.58;
       for (let i = 0; i < sCount; i++) {
         const ang = (p.orbitAngle || 0) + (i / sCount) * Math.PI * 2;
         const sw = view.swords[i];
@@ -402,22 +393,9 @@ export class ArenaScene extends Phaser.Scene {
         sw.setScale(Phaser.Math.Linear(curSwScale, targetSScale, Math.min(1, dt * 12)));
       }
 
-      // Shield swords
-      const shCount = p.shieldCount || 0;
-      while (view.shields.length < shCount) {
-        const sh = this.add.image(0, 0, 'sword_shield');
-        sh.setDepth(44);
-        view.container.add(sh);
-        view.shields.push(sh);
-      }
-      while (view.shields.length > shCount) {
+      // Ensure no orbiting blue arrow sprites remain around player
+      while (view.shields.length > 0) {
         view.shields.pop().destroy();
-      }
-      for (let i = 0; i < shCount; i++) {
-        const ang = -(p.orbitAngle || 0) * 0.8 + (i / shCount) * Math.PI * 2;
-        const sh = view.shields[i];
-        sh.setPosition(Math.cos(ang) * (range * 0.62), Math.sin(ang) * (range * 0.62));
-        sh.setRotation(ang + Math.PI / 2);
       }
 
       if (view.giant) {
@@ -436,7 +414,7 @@ export class ArenaScene extends Phaser.Scene {
 
   _syncEnemies(state, dt) {
     const activeIds = new Set();
-    const localId = this.bridge?.getLocalSim?.()?.localId || multiplayerClient.room?.sessionId;
+    const localId = this.bridge?.getLocalSim?.()?.localId;
     const localPlayer = state.players?.get(localId);
     const localSwordCount = localPlayer?.swordCount ?? 2;
 
@@ -503,8 +481,8 @@ export class ArenaScene extends Phaser.Scene {
         view.swords.pop().destroy();
       }
 
-      const range = e.swordRange || 62;
-      const sScale = e.swordScale ?? (e.isBoss ? 0.95 : 0.82);
+      const range = e.swordRange || 46;
+      const sScale = e.swordScale ?? (e.isBoss ? 0.68 : 0.56);
       for (let i = 0; i < eSwords; i++) {
         const ang = (e.orbitAngle || 0) + (i / eSwords) * Math.PI * 2;
         const sw = view.swords[i];
