@@ -1140,9 +1140,19 @@ export class LocalSimulation {
 
     const swordSkin = SWORD_SKINS[Math.floor(Math.random() * SWORD_SKINS.length)].id;
     const maxHp = isBoss ? Math.round(700 * ws) : Math.round((45 + initialSwords * 10) * ws);
+    const enemyName = isBoss
+      ? kind === 'void_warlord'
+        ? 'Void Champion'
+        : kind === 'frost_warden'
+        ? 'Frost Sovereign'
+        : 'Molten Warlord'
+      : BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)] || 'Rival';
+    const enemyLevel = isBoss ? Math.max(2, threatLevel + 1) : Math.max(1, threatLevel);
 
     const enemyObj = {
       id,
+      name: enemyName,
+      level: enemyLevel,
       kind,
       skinId: swordSkin,
       isBoss,

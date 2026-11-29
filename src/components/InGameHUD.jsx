@@ -1,5 +1,4 @@
 import { Coins, Pause, Play, Skull, Swords, Volume2, VolumeX, LogOut, Sparkles } from 'lucide-react';
-import { getGratitudeTitle, WEAPON_TYPES } from '../data/gameConfig.js';
 
 function formatTime(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -9,7 +8,6 @@ function formatTime(sec) {
 
 export default function InGameHUD({
   hud,
-  killFeed,
   banner,
   paused,
   muted,
@@ -19,23 +17,12 @@ export default function InGameHUD({
 }) {
   const hpPct = Math.max(0, Math.min(100, ((hud?.hp || 0) / Math.max(1, hud?.maxHp || 1)) * 100));
   const xpPct = Math.max(0, Math.min(100, ((hud?.xp || 0) / Math.max(1, hud?.xpToNext || 1)) * 100));
-  const gratitude = getGratitudeTitle(hud?.score || 0, hud?.bossKills || 0);
-
-  const activeWeapons = (hud?.weaponsCsv || 'orbit:2')
-    .split(',')
-    .filter(Boolean)
-    .map((pair) => {
-      const [id, count] = pair.split(':');
-      const def = WEAPON_TYPES.find((w) => w.id === id);
-      return def ? { ...def, count: Number(count) || 1 } : null;
-    })
-    .filter(Boolean);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-2.5 sm:p-4">
-      {/* Top HUD Bar - Responsive grid on mobile, flex row on desktop */}
+      {/* Top HUD Bar - Important info only */}
       <div className="grid grid-cols-2 sm:flex sm:items-start sm:justify-between gap-2 w-full">
-        {/* Top-left: Health + Level/XP */}
+        {/* Top-left: Health Bar & Level */}
         <div className="w-full max-w-[180px] sm:w-56 sm:max-w-none bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl p-2 shadow-lg text-center">
           <div className="flex items-center justify-between text-[11px] sm:text-xs mb-1 gap-1">
             <span className="font-semibold text-slate-200 flex items-center gap-1">
@@ -58,7 +45,7 @@ export default function InGameHUD({
           </div>
         </div>
 
-        {/* Top-right: Kills, Coins & Action Buttons (on mobile stays top-right) */}
+        {/* Top-right: Kills, Coins & Audio/Pause */}
         <div className="flex items-center justify-end gap-1.5 sm:gap-2 pointer-events-auto sm:order-3">
           <div className="hidden md:flex items-center gap-3 bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-3 py-1.5 text-xs font-semibold">
             <span className="flex items-center gap-1 text-rose-300 font-mono-num">
@@ -86,26 +73,21 @@ export default function InGameHUD({
           </button>
         </div>
 
-        {/* Top-center: Survival Timer, Wave, Swords, Boss Bar & Banner */}
+        {/* Top-center: Time, Wave & Swords (+ Boss HP if active) */}
         <div className="col-span-2 sm:col-span-1 sm:order-2 flex flex-col items-center gap-1.5 text-center">
-          <div className="bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-3 sm:px-4 py-1.5 flex flex-col items-center gap-0.5 shadow-lg">
-            <span className="text-[10px] sm:text-[11px] font-bold tracking-wide text-amber-300 uppercase">
-              {gratitude}
+          <div className="bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-3 sm:px-4 py-1.5 flex items-center justify-center gap-2.5 sm:gap-3 shadow-lg">
+            <span className="font-mono-num text-xs sm:text-base font-bold text-white">
+              {formatTime(hud?.matchTime)}
             </span>
-            <div className="flex items-center justify-center gap-2 sm:gap-3">
-              <span className="font-mono-num text-xs sm:text-base font-bold text-white">
-                {formatTime(hud?.matchTime)}
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="text-[11px] sm:text-xs font-semibold text-orange-400 whitespace-nowrap">
-                Wave {hud?.wave ?? 1}
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="flex items-center gap-1 font-mono-num text-xs sm:text-sm font-bold text-amber-300 whitespace-nowrap">
-                <Swords className="w-3.5 h-3.5 text-orange-400" />
-                {hud?.swordCount ?? 2}
-              </span>
-            </div>
+            <span className="text-slate-600">·</span>
+            <span className="text-[11px] sm:text-xs font-semibold text-orange-400 whitespace-nowrap">
+              Wave {hud?.wave ?? 1}
+            </span>
+            <span className="text-slate-600">·</span>
+            <span className="flex items-center gap-1 font-mono-num text-xs sm:text-sm font-bold text-amber-300 whitespace-nowrap">
+              <Swords className="w-3.5 h-3.5 text-orange-400" />
+              {hud?.swordCount ?? 2}
+            </span>
           </div>
 
           {hud?.boss && (
@@ -132,38 +114,9 @@ export default function InGameHUD({
         </div>
       </div>
 
-      {/* Right Kill Feed */}
-      {killFeed.length > 0 && (
-        <div className="fixed right-2.5 top-28 sm:top-20 flex flex-col items-end gap-1 max-w-[210px] sm:max-w-[230px]">
-          {killFeed.slice(0, 4).map((kf) => (
-            <div
-              key={kf.id}
-              className="bg-[#0B0F17]/80 border border-slate-700/50 rounded-lg px-2.5 py-1 text-[11px] text-slate-200 shadow text-center"
-            >
-              <span className="font-bold text-orange-400">{kf.killer}</span>
-              <span className="text-slate-400 mx-1">slayed</span>
-              <span className="font-bold text-rose-300">{kf.victim}</span>
-              {kf.msg && <div className="text-[10px] text-amber-300 italic truncate">"{kf.msg}"</div>}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Bottom Weapon Bar */}
-      <div className="flex items-end justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5 max-w-[70%] sm:max-w-[78%]">
-          {activeWeapons.map((w) => (
-            <div
-              key={w.id}
-              className="bg-[#0B0F17]/85 border border-slate-700/60 rounded-lg px-2 py-1 flex items-center justify-center gap-1.5 text-[11px] font-semibold"
-            >
-              <span className="w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: w.color }} />
-              <span className="text-slate-200">{w.short}</span>
-              <span className="font-mono-num text-orange-400">×{w.count}</span>
-            </div>
-          ))}
-        </div>
-        <div className="md:hidden flex items-center justify-center gap-2 bg-[#0B0F17]/85 border border-slate-700/60 rounded-lg px-2.5 py-1 text-xs font-mono-num shrink-0">
+      {/* Mobile Compact Kills & Coins */}
+      <div className="md:hidden flex justify-end">
+        <div className="flex items-center justify-center gap-2.5 bg-[#0B0F17]/85 border border-slate-700/60 rounded-lg px-2.5 py-1 text-xs font-mono-num">
           <span className="text-rose-400">{hud?.kills ?? 0} K</span>
           <span className="text-amber-400">{hud?.coins ?? 0} C</span>
         </div>

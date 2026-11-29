@@ -426,44 +426,63 @@ export class ArenaScene extends Phaser.Scene {
         container.setDepth(e.isBoss ? 36 : 30);
         const tex = this.textures.exists(`char_${e.kind}`) ? `char_${e.kind}` : 'char_crimson_knight';
         const body = this.add.image(0, 0, tex);
-        body.setScale(e.scale || 1);
+        body.setScale(e.scale || 0.76);
 
-        const w = e.isBoss ? 68 : 42;
-        const yOff = e.isBoss ? -46 : -30;
+        const nameTxt = this.add.text(0, e.isBoss ? -48 : -36, e.name || 'Rival', {
+          fontFamily: 'Plus Jakarta Sans, sans-serif',
+          fontSize: e.isBoss ? '12px' : '11px',
+          fontStyle: 'bold',
+          color: e.isBoss ? '#FDBA74' : '#FCA5A5',
+          stroke: '#090D16',
+          strokeThickness: 3,
+        }).setOrigin(0.5);
+
+        const w = e.isBoss ? 64 : 42;
+        const yOff = e.isBoss ? -36 : -25;
         const hpBg = this.add.rectangle(0, yOff, w, 5, 0x090d16, 0.85);
         const hpBar = this.add.rectangle(-w / 2 + 1, yOff, w - 2, 3, e.isBoss ? 0xf97316 : 0xef4444, 1).setOrigin(0, 0.5);
 
-        const swordBadge = this.add.text(0, e.isBoss ? 44 : 31, `⚔${e.swordCount || 1}`, {
+        const swordBadge = this.add.text(0, e.isBoss ? 36 : 28, `Lv.${e.level || 1} · ⚔${e.swordCount || 1}`, {
           fontFamily: 'JetBrains Mono, monospace',
-          fontSize: e.isBoss ? '13px' : '11px',
+          fontSize: e.isBoss ? '12px' : '10px',
           fontStyle: 'bold',
           color: '#4ADE80',
           stroke: '#090D16',
-          strokeThickness: 3.5,
+          strokeThickness: 3,
         }).setOrigin(0.5);
 
-        const children = [body, hpBg, hpBar, swordBadge];
+        const children = [body, nameTxt, hpBg, hpBar, swordBadge];
         let crown = null;
         if (e.isBoss) {
-          crown = this.add.image(0, -62, 'boss_crown');
-          crown.setScale(1.1);
+          crown = this.add.image(0, -64, 'boss_crown');
+          crown.setScale(0.95);
           children.push(crown);
         }
 
         container.add(children);
-        view = { container, body, hpBar, maxW: w - 2, swordBadge, crown, swords: [] };
+        view = { container, body, nameTxt, hpBg, hpBar, maxW: w - 2, swordBadge, crown, swords: [] };
         this.enemyViews.set(id, view);
       }
 
       const lerp = 1 - Math.pow(0.0008, dt);
       view.container.x = Phaser.Math.Linear(view.container.x, e.x, lerp);
       view.container.y = Phaser.Math.Linear(view.container.y, e.y, lerp);
-      view.body.setScale(e.scale || 1);
+      const eScale = e.scale || 0.76;
+      view.body.setScale(eScale);
       view.body.setTint(e.burning ? 0xf97316 : e.chilled ? 0x38bdf8 : e.poisoned ? 0x10b981 : 0xffffff);
       view.hpBar.width = view.maxW * Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
 
+      const eLabelMult = Math.max(0.76, 0.84 + (eScale - 0.76) * 0.72);
+      view.nameTxt.setY((e.isBoss ? -48 : -36) * eLabelMult);
+      view.hpBg.setY((e.isBoss ? -36 : -25) * eLabelMult);
+      view.hpBar.setY((e.isBoss ? -36 : -25) * eLabelMult);
+      view.swordBadge.setY((e.isBoss ? 38 : 28) * eLabelMult);
+      if (view.crown) {
+        view.crown.setY(-64 * eLabelMult);
+      }
+
       const eSwords = Math.max(0, e.swordCount ?? 1);
-      view.swordBadge.setText(`⚔${eSwords}`);
+      view.swordBadge.setText(`Lv.${e.level || 1} · ⚔${eSwords}`);
       view.swordBadge.setColor(
         eSwords < localSwordCount ? '#4ADE80' : eSwords === localSwordCount ? '#FBBF24' : '#FB7185'
       );
