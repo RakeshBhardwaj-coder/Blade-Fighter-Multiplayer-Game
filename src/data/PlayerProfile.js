@@ -1,0 +1,125 @@
+import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
+import { ACHIEVEMENTS, CHARACTERS, SWORD_SKINS } from './gameConfig.js';
+import { DEFAULT_DEATH_MESSAGE, sanitizeDeathMessage, sanitizeUsername } from '../utils/sanitize.js';
+
+const PROFILE_STORAGE_KEY = 'blade_fight_profile_v1';
+
+export function createDefaultProfile() {
+  return {
+    username: `Blade${Math.floor(100 + Math.random() * 899)}`,
+    coins: 200,
+    xp: 0,
+    accountLevel: 1,
+    bestScore: 0,
+    bestTime: 0,
+    bestKills: 0,
+    totalKills: 0,
+    totalBossKills: 0,
+    totalPvpKills: 0,
+    maxBlades: 2,
+    matchesPlayed: 0,
+    selectedCharacter: 'crimson_knight',
+    selectedSkin: 'molten_edge',
+    unlockedCharacters: ['crimson_knight'],
+    unlockedSkins: ['molten_edge'],
+    adProgress: {},
+    unlockedAchievements: [],
+    deathMessage: DEFAULT_DEATH_MESSAGE,
+    publicKillAnnounce: false,
+    settings: {
+      musicEnabled: true,
+      sfxEnabled: true,
+      musicVolume: 0.55,
+      sfxVolume: 0.75,
+      reducedParticles: false,
+      orientationPref: 'auto',
+    },
+  };
+}
+
+export async function loadPlayerProfile() {
+  const base = createDefaultProfile();
+  try {
+    const raw = await crazyGames.dataGetItem(PROFILE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const merged = {
+        ...base,
+        ...parsed,
+        settings: { ...base.settings, ...(parsed.settings || {}) },
+        unlockedCharacters: Array.from(new Set([...base.unlockedCharacters, ...(parsed.unlockedCharacters || [])])),
+        unlockedSkins: Array.from(new Set([...base.unlockedSkins, ...(parsed.unlockedSkins || [])])),
+        unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
+        adProgress: parsed.adProgress || {},
+      };
+      merged.username = sanitizeUsername(merged.username);
+      merged.deathMessage = sanitizeDeathMessage(merged.deathMessage);
+      return checkScoreUnlocks(merged);
+    }
+  } catch {}
+
+  if (crazyGames.user?.username) {
+    base.username = sanitizeUsername(crazyGames.user.username);
+  }
+  return base;
+}
+
+export async function savePlayerProfile(profile) {
+  const safe = {
+    ...profile,
+    username: sanitizeUsername(profile.username),
+    deathMessage: sanitizeDeathMessage(profile.deathMessage),
+  };
+  await crazyGames.dataSetItem(PROFILE_STORAGE_KEY, JSON.stringify(safe));
+  return safe;
+}
+
+export function checkScoreUnlocks(profile) {
+  const next = {
+    ...profile,
+    unlockedCharacters: [...profile.unlockedCharacters],
+    unlockedSkins: [...profile.unlockedSkins],
+    unlockedAchievements: [...profile.unlockedAchievements],
+  };
+
+  let bonusCoins = 0;
+
+  for (const char of CHARACTERS) {
+    if (char.unlockScore > 0 && next.bestScore >= char.unlockScore && !next.unlockedCharacters.includes(char.id)) {
+      next.unlockedCharacters.push(char.id);
+    }
+  }
+  for (const skin of SWORD_SKINS) {
+    if (skin.unlockScore > 0 && next.bestScore >= skin.unlockScore && !next.unlockedSkins.includes(skin.id)) {
+      next.unlockedSkins.push(skin.id);
+    }
+  }
+  for (const ach of ACHIEVEMENTS) {
+    const val = Number(next[ach.metric] || 0);
+    if (val >= ach.target && !next.unlockedAchievements.includes(ach.id)) {
+      next.unlockedAchievements.push(ach.id);
+      bonusCoins += ach.rewardCoins;
+    }
+  }
+
+  next.coins += bonusCoins;
+  return next;
+}
+
+export function applyMatchRewards(profile, summary) {
+  const next = {
+    ...profile,
+    matchesPlayed: profile.matchesPlayed + 1,
+    coins: profile.coins + Math.max(0, Math.floor(summary.coinsEarned || 0)),
+    xp: profile.xp + Math.max(0, Math.floor(summary.xpEarned || 0)),
+    bestScore: Math.max(profile.bestScore, Math.floor(summary.score || 0)),
+    bestTime: Math.max(profile.bestTime, Math.floor(summary.survivalTime || 0)),
+    bestKills: Math.max(profile.bestKills, Math.floor(summary.kills || 0)),
+    totalKills: profile.totalKills + Math.floor(summary.kills || 0),
+    totalBossKills: profile.totalBossKills + Math.floor(summary.bossKills || 0),
+    totalPvpKills: profile.totalPvpKills + Math.floor(summary.pvpKills || 0),
+    maxBlades: Math.max(profile.maxBlades, Math.floor(summary.maxBlades || 2)),
+  };
+  next.accountLevel = 1 + Math.floor(next.xp / 250);
+  return checkScoreUnlocks(next);
+}

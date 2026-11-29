@@ -1,0 +1,93 @@
+import { useEffect, useRef } from 'react';
+import Phaser from 'phaser';
+import { ArenaScene } from '../scenes/ArenaScene.js';
+
+export default function GameCanvas({
+  mode,
+  mapId,
+  localSimRef,
+  reducedParticles,
+  orientationPref,
+  onHudUpdate,
+  onPlayerKilled,
+  onKillFeed,
+  onBanner,
+  onTogglePause,
+  onSceneReady,
+}) {
+  const containerRef = useRef(null);
+  const gameRef = useRef(null);
+  const callbacksRef = useRef({
+    onHudUpdate,
+    onPlayerKilled,
+    onKillFeed,
+    onBanner,
+    onTogglePause,
+    onSceneReady,
+  });
+
+  callbacksRef.current = {
+    onHudUpdate,
+    onPlayerKilled,
+    onKillFeed,
+    onBanner,
+    onTogglePause,
+    onSceneReady,
+  };
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const bridge = {
+      getMapId: () => mapId,
+      getMode: () => mode,
+      getLocalSim: () => localSimRef.current,
+      isReducedParticles: () => reducedParticles,
+      attachScene: (scene) => callbacksRef.current.onSceneReady?.(scene),
+      onHudUpdate: (hud) => callbacksRef.current.onHudUpdate?.(hud),
+      onKillFeed: (item) => callbacksRef.current.onKillFeed?.(item),
+      onBanner: (text) => callbacksRef.current.onBanner?.(text),
+      onTogglePause: () => callbacksRef.current.onTogglePause?.(),
+    };
+
+    const config = {
+      type: Phaser.AUTO,
+      parent: containerRef.current,
+      width: containerRef.current.clientWidth || window.innerWidth,
+      height: containerRef.current.clientHeight || window.innerHeight,
+      backgroundColor: '#0B0F17',
+      scale: {
+        mode: Phaser.Scale.RESIZE,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+      },
+      render: {
+        antialias: true,
+        pixelArt: false,
+      },
+      scene: [],
+    };
+
+    const game = new Phaser.Game(config);
+    gameRef.current = game;
+    game.registry.set('bridge', bridge);
+    game.scene.add('ArenaScene', ArenaScene, true, { bridge });
+
+    return () => {
+      try {
+        game.destroy(true);
+      } catch {}
+      gameRef.current = null;
+    };
+  }, [mapId, mode, localSimRef, reducedParticles]);
+
+  const aspectClass =
+    orientationPref === 'portrait'
+      ? 'max-w-[460px] mx-auto border-x border-slate-800/80'
+      : 'w-full';
+
+  return (
+    <div className={`relative h-full ${aspectClass} bg-[#0B0F17] overflow-hidden`}>
+      <div ref={containerRef} className="w-full h-full touch-none" />
+    </div>
+  );
+}
