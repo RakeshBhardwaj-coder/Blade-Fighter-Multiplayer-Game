@@ -190,6 +190,26 @@ export class ArenaScene extends Phaser.Scene {
         this.particlePool.burst(fx.x, fx.y, fx.win ? 0x4ade80 : 0xfbbf24, fx.win ? 14 : 10, 200, reduced);
         soundEngine.play('clash');
         this.shakeTrauma = Math.min(0.65, this.shakeTrauma + (fx.win ? 0.22 : 0.14));
+      } else if (fx.t === 'power') {
+        const txt = this.add
+          .text(fx.x, fx.y, fx.label || '+Power', {
+            fontFamily: 'Outfit, sans-serif',
+            fontSize: '13px',
+            fontStyle: 'bold',
+            color: fx.color || '#FBBF24',
+            stroke: '#090D16',
+            strokeThickness: 3.5,
+          })
+          .setOrigin(0.5)
+          .setDepth(120);
+        this.tweens.add({
+          targets: txt,
+          y: fx.y - 34,
+          alpha: 0,
+          duration: 850,
+          ease: 'Cubic.Out',
+          onComplete: () => txt.destroy(),
+        });
       } else if (fx.t === 'sfx') {
         soundEngine.play(fx.name);
       }
@@ -335,10 +355,12 @@ export class ArenaScene extends Phaser.Scene {
       view.container.x = Phaser.Math.Linear(view.container.x, p.x, lerp);
       view.container.y = Phaser.Math.Linear(view.container.y, p.y, lerp);
       const pScale = p.scale || 1;
-      view.body.setScale(pScale);
+      const curBodyScale = view.body.scaleX || 1;
+      const nextBodyScale = Phaser.Math.Linear(curBodyScale, pScale, Math.min(1, dt * 10));
+      view.body.setScale(nextBodyScale);
       view.body.setAlpha(p.invulnTimer > 0 ? (Math.sin(performance.now() * 0.025) > 0 ? 1 : 0.45) : 1);
 
-      const labelMult = Math.max(1, 1 + (pScale - 1) * 0.72);
+      const labelMult = Math.max(0.88, 1 + (nextBodyScale - 1) * 0.72);
       view.nameTxt.setY(-40 * labelMult);
       view.hpBg.setY(-28 * labelMult);
       view.hpBar.setY(-28 * labelMult);
@@ -348,12 +370,15 @@ export class ArenaScene extends Phaser.Scene {
       view.hpBar.width = 42 * hpRatio;
       view.lvlBadge.setText(`Lv.${p.level} · ⚔${p.swordCount}`);
 
-      // Sync orbiting swords
-      const sCount = p.swordCount || 2;
-      const skinKey = `sword_${p.skinId || 'molten_edge'}`;
+      // Sync orbiting realistic swords (each sword preserves its collected skin)
+      const sCount = Math.max(0, p.swordCount ?? 2);
+      const defaultSkinId = p.skinId || 'molten_edge';
+      const skinList = p.swordSkinsCsv ? p.swordSkinsCsv.split(',').filter(Boolean) : [];
+      const fallbackKey = this.textures.exists(`sword_${defaultSkinId}`) ? `sword_${defaultSkinId}` : 'sword_molten_edge';
+
       while (view.swords.length < sCount) {
-        const s = this.add.image(0, 0, skinKey);
-        s.setOrigin(0.5, 0.65);
+        const s = this.add.image(0, 0, fallbackKey);
+        s.setOrigin(0.5, 0.72);
         s.setDepth(45);
         view.container.add(s);
         view.swords.push(s);
@@ -363,15 +388,18 @@ export class ArenaScene extends Phaser.Scene {
         rem.destroy();
       }
 
-      const range = p.swordRange || 86;
-      const sScale = 0.78 + Math.min(0.65, (pScale - 1) * 0.6 + sCount * 0.025);
+      const range = p.swordRange || 66;
+      const targetSScale = p.swordScale ?? 0.85;
       for (let i = 0; i < sCount; i++) {
         const ang = (p.orbitAngle || 0) + (i / sCount) * Math.PI * 2;
         const sw = view.swords[i];
-        sw.setTexture(skinKey);
+        const swSkin = skinList[i] || defaultSkinId;
+        const texKey = this.textures.exists(`sword_${swSkin}`) ? `sword_${swSkin}` : fallbackKey;
+        sw.setTexture(texKey);
         sw.setPosition(Math.cos(ang) * range, Math.sin(ang) * range);
         sw.setRotation(ang + Math.PI / 2);
-        sw.setScale(sScale);
+        const curSwScale = sw.scaleX || targetSScale;
+        sw.setScale(Phaser.Math.Linear(curSwScale, targetSScale, Math.min(1, dt * 12)));
       }
 
       // Shield swords
@@ -453,20 +481,20 @@ export class ArenaScene extends Phaser.Scene {
       view.container.x = Phaser.Math.Linear(view.container.x, e.x, lerp);
       view.container.y = Phaser.Math.Linear(view.container.y, e.y, lerp);
       view.body.setScale(e.scale || 1);
-      view.body.setTint(e.burning ? 0xf97316 : 0xffffff);
+      view.body.setTint(e.burning ? 0xf97316 : e.chilled ? 0x38bdf8 : e.poisoned ? 0x10b981 : 0xffffff);
       view.hpBar.width = view.maxW * Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
 
-      const eSwords = Math.max(1, e.swordCount || 1);
+      const eSwords = Math.max(0, e.swordCount ?? 1);
       view.swordBadge.setText(`⚔${eSwords}`);
       view.swordBadge.setColor(
         eSwords < localSwordCount ? '#4ADE80' : eSwords === localSwordCount ? '#FBBF24' : '#FB7185'
       );
 
-      // Render enemy orbiting swords using their skinId
+      // Render enemy orbiting realistic swords using their skinId
       const skinKey = this.textures.exists(`sword_${e.skinId}`) ? `sword_${e.skinId}` : 'sword_molten_edge';
       while (view.swords.length < eSwords) {
         const sw = this.add.image(0, 0, skinKey);
-        sw.setOrigin(0.5, 0.65);
+        sw.setOrigin(0.5, 0.72);
         sw.setDepth(32);
         view.container.add(sw);
         view.swords.push(sw);
@@ -475,8 +503,8 @@ export class ArenaScene extends Phaser.Scene {
         view.swords.pop().destroy();
       }
 
-      const range = e.swordRange || 70;
-      const sScale = (e.isBoss ? 1.05 : 0.72) + Math.min(0.45, eSwords * 0.025);
+      const range = e.swordRange || 62;
+      const sScale = e.swordScale ?? (e.isBoss ? 0.95 : 0.82);
       for (let i = 0; i < eSwords; i++) {
         const ang = (e.orbitAngle || 0) + (i / eSwords) * Math.PI * 2;
         const sw = view.swords[i];
@@ -501,9 +529,10 @@ export class ArenaScene extends Phaser.Scene {
       activeIds.add(id);
       let img = this.orbViews.get(id);
       if (!img) {
+        const swordTex = o.skinId && this.textures.exists(`orb_sword_${o.skinId}`) ? `orb_sword_${o.skinId}` : 'orb_sword';
         const tex =
           o.kind === 'sword'
-            ? 'orb_sword'
+            ? swordTex
             : o.kind === 'coin'
             ? 'orb_coin'
             : o.kind === 'heal'
@@ -513,13 +542,18 @@ export class ArenaScene extends Phaser.Scene {
             : 'orb_xp';
         img = this.add.image(o.x, o.y, tex);
         img.setDepth(o.kind === 'sword' ? 24 : 20);
-        img.setScale(o.kind === 'sword' ? 1.1 : o.kind === 'xp_large' ? 1.15 : 0.88);
+        img.setScale(o.kind === 'sword' ? 0.72 : o.kind === 'xp_large' ? 1.05 : 0.85);
         this.orbViews.set(id, img);
       }
-      img.setPosition(o.x, o.y + Math.sin(timeMs * 0.005 + o.x * 0.05) * 3.5);
+      img.setPosition(o.x, o.y + (o.flying ? 0 : Math.sin(timeMs * 0.005 + o.x * 0.05) * 2.5));
       if (o.kind === 'sword') {
-        img.setScale(1.06 + Math.sin(timeMs * 0.007 + o.x) * 0.1);
-        img.setRotation(Math.sin(timeMs * 0.004 + o.y) * 0.2);
+        if (o.flying) {
+          img.setScale(0.82);
+          img.rotation += 0.28;
+        } else {
+          img.setScale(0.72 + Math.sin(timeMs * 0.006 + o.x) * 0.04);
+          img.setRotation(Math.sin(timeMs * 0.004 + o.y) * 0.14);
+        }
       }
     });
 

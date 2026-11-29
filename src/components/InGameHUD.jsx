@@ -33,12 +33,12 @@ export default function InGameHUD({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-2.5 sm:p-4">
-      {/* Top HUD Bar */}
-      <div className="flex items-start justify-between gap-2">
+      {/* Top HUD Bar - Responsive grid on mobile, flex row on desktop */}
+      <div className="grid grid-cols-2 sm:flex sm:items-start sm:justify-between gap-2 w-full">
         {/* Top-left: Health + Level/XP */}
-        <div className="w-44 sm:w-60 bg-[#0B0F17]/80 backdrop-blur-md border border-slate-700/60 rounded-xl p-2 shadow-lg">
-          <div className="flex items-center justify-between text-xs mb-1">
-            <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+        <div className="w-full max-w-[180px] sm:w-56 sm:max-w-none bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl p-2 shadow-lg text-center">
+          <div className="flex items-center justify-between text-[11px] sm:text-xs mb-1 gap-1">
+            <span className="font-semibold text-slate-200 flex items-center gap-1">
               <span className="text-rose-400 font-bold">HP</span>
               <span className="font-mono-num text-slate-100">{hud?.hp ?? 120}/{hud?.maxHp ?? 120}</span>
             </span>
@@ -58,18 +58,46 @@ export default function InGameHUD({
           </div>
         </div>
 
-        {/* Top-center: Gratitude Title, Survival Timer, Swords, Boss Bar & Level Banner */}
-        <div className="flex flex-col items-center gap-1.5">
-          <div className="bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-3.5 py-1.5 flex flex-col items-center gap-0.5 shadow-lg">
+        {/* Top-right: Kills, Coins & Action Buttons (on mobile stays top-right) */}
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2 pointer-events-auto sm:order-3">
+          <div className="hidden md:flex items-center gap-3 bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-3 py-1.5 text-xs font-semibold">
+            <span className="flex items-center gap-1 text-rose-300 font-mono-num">
+              <Skull className="w-3.5 h-3.5 text-rose-400" />
+              {hud?.kills ?? 0}
+            </span>
+            <span className="flex items-center gap-1 text-amber-300 font-mono-num">
+              <Coins className="w-3.5 h-3.5 text-amber-400" />
+              {hud?.coins ?? 0}
+            </span>
+          </div>
+          <button
+            onClick={onToggleMute}
+            aria-label="Toggle Sound"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0B0F17]/85 border border-slate-700/60 flex items-center justify-center text-slate-200 hover:border-orange-500/60 transition-colors cursor-pointer"
+          >
+            {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={onTogglePause}
+            aria-label="Pause Game"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0B0F17]/85 border border-slate-700/60 flex items-center justify-center text-slate-200 hover:border-orange-500/60 transition-colors cursor-pointer"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Top-center: Survival Timer, Wave, Swords, Boss Bar & Banner */}
+        <div className="col-span-2 sm:col-span-1 sm:order-2 flex flex-col items-center gap-1.5 text-center">
+          <div className="bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-3 sm:px-4 py-1.5 flex flex-col items-center gap-0.5 shadow-lg">
             <span className="text-[10px] sm:text-[11px] font-bold tracking-wide text-amber-300 uppercase">
               {gratitude}
             </span>
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <span className="font-mono-num text-sm sm:text-base font-bold text-white">
+            <div className="flex items-center justify-center gap-2 sm:gap-3">
+              <span className="font-mono-num text-xs sm:text-base font-bold text-white">
                 {formatTime(hud?.matchTime)}
               </span>
               <span className="text-slate-600">·</span>
-              <span className="text-xs font-semibold text-orange-400 whitespace-nowrap">
+              <span className="text-[11px] sm:text-xs font-semibold text-orange-400 whitespace-nowrap">
                 Wave {hud?.wave ?? 1}
               </span>
               <span className="text-slate-600">·</span>
@@ -81,7 +109,7 @@ export default function InGameHUD({
           </div>
 
           {hud?.boss && (
-            <div className="w-48 sm:w-72 bg-[#1A0B0E]/90 border border-rose-500/60 rounded-xl px-3 py-1.5 shadow-lg">
+            <div className="w-56 sm:w-72 bg-[#1A0B0E]/90 border border-rose-500/60 rounded-xl px-3 py-1.5 shadow-lg text-center">
               <div className="flex items-center justify-between text-[11px] font-bold text-rose-300 mb-1">
                 <span className="truncate">{hud.boss.name}</span>
                 <span className="font-mono-num">{hud.boss.hp}</span>
@@ -95,51 +123,22 @@ export default function InGameHUD({
             </div>
           )}
 
-          {/* Level Increment / Evolution Banner anchored at Top */}
           {banner && (
-            <div className="bg-gradient-to-r from-orange-600/95 to-rose-600/95 text-white px-4 py-1.5 rounded-xl font-display font-bold text-xs sm:text-sm shadow-xl border border-amber-300/40 flex items-center gap-1.5">
+            <div className="bg-gradient-to-r from-orange-600/95 to-rose-600/95 text-white px-4 py-1.5 rounded-xl font-display font-bold text-xs sm:text-sm shadow-xl border border-amber-300/40 flex items-center justify-center gap-1.5 text-center">
               <Sparkles className="w-3.5 h-3.5 text-amber-200 shrink-0" />
               <span>{banner}</span>
             </div>
           )}
         </div>
-
-        {/* Top-right: Kills, Coins & Action Buttons */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
-          <div className="hidden sm:flex items-center gap-3 bg-[#0B0F17]/80 backdrop-blur-md border border-slate-700/60 rounded-xl px-3 py-1.5 text-xs font-semibold">
-            <span className="flex items-center gap-1 text-rose-300 font-mono-num">
-              <Skull className="w-3.5 h-3.5 text-rose-400" />
-              {hud?.kills ?? 0}
-            </span>
-            <span className="flex items-center gap-1 text-amber-300 font-mono-num">
-              <Coins className="w-3.5 h-3.5 text-amber-400" />
-              {hud?.coins ?? 0}
-            </span>
-          </div>
-          <button
-            onClick={onToggleMute}
-            aria-label="Toggle Sound"
-            className="w-10 h-10 rounded-xl bg-[#0B0F17]/85 border border-slate-700/60 flex items-center justify-center text-slate-200 hover:border-orange-500/60 transition-colors cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          <button
-            onClick={onTogglePause}
-            aria-label="Pause Game"
-            className="w-10 h-10 rounded-xl bg-[#0B0F17]/85 border border-slate-700/60 flex items-center justify-center text-slate-200 hover:border-orange-500/60 transition-colors cursor-pointer"
-          >
-            <Pause className="w-4 h-4" />
-          </button>
-        </div>
       </div>
 
       {/* Right Kill Feed */}
       {killFeed.length > 0 && (
-        <div className="fixed right-3 top-18 flex flex-col items-end gap-1 max-w-[230px]">
+        <div className="fixed right-2.5 top-28 sm:top-20 flex flex-col items-end gap-1 max-w-[210px] sm:max-w-[230px]">
           {killFeed.slice(0, 4).map((kf) => (
             <div
               key={kf.id}
-              className="bg-[#0B0F17]/80 border border-slate-700/50 rounded-lg px-2.5 py-1 text-[11px] text-slate-200 shadow"
+              className="bg-[#0B0F17]/80 border border-slate-700/50 rounded-lg px-2.5 py-1 text-[11px] text-slate-200 shadow text-center"
             >
               <span className="font-bold text-orange-400">{kf.killer}</span>
               <span className="text-slate-400 mx-1">slayed</span>
@@ -151,20 +150,20 @@ export default function InGameHUD({
       )}
 
       {/* Bottom Weapon Bar */}
-      <div className="flex items-end justify-between">
-        <div className="flex flex-wrap gap-1.5 max-w-[75%]">
+      <div className="flex items-end justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5 max-w-[70%] sm:max-w-[78%]">
           {activeWeapons.map((w) => (
             <div
               key={w.id}
-              className="bg-[#0B0F17]/80 border border-slate-700/60 rounded-lg px-2 py-1 flex items-center gap-1.5 text-[11px] font-semibold"
+              className="bg-[#0B0F17]/85 border border-slate-700/60 rounded-lg px-2 py-1 flex items-center justify-center gap-1.5 text-[11px] font-semibold"
             >
-              <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: w.color }} />
+              <span className="w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: w.color }} />
               <span className="text-slate-200">{w.short}</span>
               <span className="font-mono-num text-orange-400">×{w.count}</span>
             </div>
           ))}
         </div>
-        <div className="sm:hidden flex items-center gap-2 bg-[#0B0F17]/80 border border-slate-700/60 rounded-lg px-2.5 py-1 text-xs font-mono-num">
+        <div className="md:hidden flex items-center justify-center gap-2 bg-[#0B0F17]/85 border border-slate-700/60 rounded-lg px-2.5 py-1 text-xs font-mono-num shrink-0">
           <span className="text-rose-400">{hud?.kills ?? 0} K</span>
           <span className="text-amber-400">{hud?.coins ?? 0} C</span>
         </div>

@@ -1,23 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
   Award,
-  Bot,
   Check,
   Coins,
   Crown,
-  Flame,
-  Gamepad2,
-  Globe,
-  Lock,
+  MapPin,
   MessageSquareQuote,
-  Play,
-  RefreshCw,
   Shield,
   Sparkles,
   Swords,
   Trophy,
   Tv,
-  Users,
   Volume2,
   X,
 } from 'lucide-react';
@@ -25,7 +18,6 @@ import {
   ACHIEVEMENTS,
   ARENA_MAPS,
   CHARACTERS,
-  GAME_MODES,
   SWORD_SKINS,
   WEAPON_EVOLUTIONS,
   WEAPON_TYPES,
@@ -36,11 +28,8 @@ import {
   PRESET_DEATH_MESSAGES,
   containsProfanity,
   sanitizeDeathMessage,
-  sanitizeRoomCode,
   sanitizeUsername,
 } from '../utils/sanitize.js';
-import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
-import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
 
 function ModalFrame({ title, subtitle, icon: Icon, onClose, children, maxW = 'max-w-3xl' }) {
   return (
@@ -196,11 +185,11 @@ export function ArmoryAndTauntModal({
   };
 
   return (
-    <ModalFrame title="Blades & Kill Taunts" subtitle="Sword skins, weapon mechanics, and custom death messages" icon={Swords} onClose={onClose}>
+    <ModalFrame title="Blades & Kill Taunts" subtitle="Sword skins, blade powers, and custom death messages" icon={Swords} onClose={onClose}>
       <div className="flex gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
         {[
           { id: 'skins', label: 'Sword Skins' },
-          { id: 'weapons', label: '10 Weapons & Evos' },
+          { id: 'weapons', label: 'Blade Powers & Evos' },
           { id: 'taunt', label: 'Death Message' },
         ].map((t) => (
           <button
@@ -225,23 +214,26 @@ export function ArmoryAndTauntModal({
             return (
               <div
                 key={skin.id}
-                className={`rounded-xl p-3.5 border flex flex-col justify-between gap-3 ${
+                className={`rounded-xl p-3.5 border flex flex-col justify-between gap-2.5 ${
                   selected ? 'bg-[#1A2438] border-orange-500' : 'bg-[#151D2D] border-slate-800'
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <div
-                    className="w-11 h-11 rounded-lg border border-slate-700 flex items-center justify-center"
-                    style={{ background: `linear-gradient(135deg, ${bladeHex}, ${edgeHex})` }}
-                  >
-                    <Swords className="w-5 h-5 text-slate-950" />
-                  </div>
-                  <div>
-                    <div className="font-display font-bold text-sm text-white">{skin.name}</div>
-                    <div className="text-[11px] text-slate-400">
-                      {unlocked ? 'Unlocked' : skin.unlockScore > 0 ? `Score ${skin.unlockScore}` : 'Shop / Ad'}
+                <div>
+                  <div className="flex items-center gap-3 mb-2">
+                    <div
+                      className="w-11 h-11 rounded-lg border border-slate-700 flex items-center justify-center shrink-0"
+                      style={{ background: `linear-gradient(135deg, ${bladeHex}, ${edgeHex})` }}
+                    >
+                      <Swords className="w-5 h-5 text-slate-950" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-display font-bold text-sm text-white truncate">{skin.name}</div>
+                      <div className="text-[11px] font-semibold" style={{ color: skin.powerColor || '#FBBF24' }}>
+                        {skin.powerName}
+                      </div>
                     </div>
                   </div>
+                  <p className="text-[11px] text-slate-300 leading-snug">{skin.powerDesc}</p>
                 </div>
                 {unlocked ? (
                   <button
@@ -253,26 +245,33 @@ export function ArmoryAndTauntModal({
                     {selected ? 'Equipped' : 'Equip Skin'}
                   </button>
                 ) : (
-                  <div className="flex gap-1.5">
-                    {skin.unlockCoins > 0 && (
-                      <button
-                        onClick={() => onUnlockSkinWithCoins(skin)}
-                        disabled={profile.coins < skin.unlockCoins}
-                        className="flex-1 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
-                      >
-                        <Coins className="w-3.5 h-3.5" />
-                        {skin.unlockCoins}
-                      </button>
+                  <div className="flex flex-col gap-1.5">
+                    {skin.unlockScore > 0 && (
+                      <div className="text-[11px] text-slate-400 text-center">
+                        Unlock free at <span className="text-orange-400 font-mono-num font-bold">{skin.unlockScore}</span> Score
+                      </div>
                     )}
-                    {skin.unlockAds > 0 && (
-                      <button
-                        onClick={() => onUnlockSkinWithAd(skin)}
-                        className="flex-1 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
-                      >
-                        <Tv className="w-3.5 h-3.5" />
-                        Watch Ad
-                      </button>
-                    )}
+                    <div className="flex gap-1.5">
+                      {skin.unlockCoins > 0 && (
+                        <button
+                          onClick={() => onUnlockSkinWithCoins(skin)}
+                          disabled={profile.coins < skin.unlockCoins}
+                          className="flex-1 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
+                        >
+                          <Coins className="w-3.5 h-3.5" />
+                          {skin.unlockCoins}
+                        </button>
+                      )}
+                      {skin.unlockAds > 0 && (
+                        <button
+                          onClick={() => onUnlockSkinWithAd(skin)}
+                          className="flex-1 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
+                        >
+                          <Tv className="w-3.5 h-3.5" />
+                          Watch Ad
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -319,8 +318,8 @@ export function ArmoryAndTauntModal({
               <MessageSquareQuote className="w-4 h-4 text-orange-400" />
               <span>Your Custom Death Message</span>
             </div>
-            <p className="text-xs text-slate-400 mb-3">
-              Shown directly on the death screen of players you eliminate in Battle Arena (max 50 characters).
+            <p className="text-xs text-slate-400 mb-3 text-center">
+              Custom tagline shown on your warrior profile (max 50 characters).
             </p>
 
             <input
@@ -546,7 +545,7 @@ export function LeaderboardModal({ profile, onClose }) {
   );
 }
 
-export function SettingsModal({ profile, onUpdateProfile, onClose }) {
+export function SettingsModal({ profile, selectedMap, onSelectMap, onUpdateProfile, onClose }) {
   const [nameInput, setNameInput] = useState(profile.username);
   const s = profile.settings;
 
@@ -558,17 +557,17 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
   };
 
   return (
-    <ModalFrame title="Settings" subtitle="Audio, performance, and player profile" icon={Volume2} onClose={onClose} maxW="max-w-lg">
-      <div className="space-y-4">
+    <ModalFrame title="Settings" subtitle="Audio, arena map, performance, and profile" icon={Volume2} onClose={onClose} maxW="max-w-lg">
+      <div className="space-y-4 text-center">
         <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4">
-          <label className="block text-xs font-semibold text-slate-300 mb-1.5">Warrior Name</label>
+          <label className="block text-xs font-semibold text-slate-300 mb-2">Warrior Name</label>
           <div className="flex gap-2">
             <input
               type="text"
               maxLength={16}
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-lg bg-[#0B0F17] border border-slate-700 text-sm text-white outline-none focus:border-orange-500"
+              className="flex-1 px-3 py-2 rounded-lg bg-[#0B0F17] border border-slate-700 text-sm text-white text-center outline-none focus:border-orange-500"
             />
             <button
               onClick={() => onUpdateProfile({ ...profile, username: sanitizeUsername(nameInput) })}
@@ -576,6 +575,35 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
             >
               Save
             </button>
+          </div>
+        </div>
+
+        <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4">
+          <div className="text-xs font-semibold text-slate-300 mb-2 flex items-center justify-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 text-orange-400" />
+            <span>Arena Map</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {ARENA_MAPS.map((map) => {
+              const active = selectedMap === map.id;
+              return (
+                <button
+                  key={map.id}
+                  onClick={() => onSelectMap?.(map.id)}
+                  className={`px-2 py-2 rounded-xl border text-center transition cursor-pointer ${
+                    active
+                      ? 'border-orange-500 bg-[#1B2538] text-white'
+                      : 'border-slate-800 bg-[#0B0F17] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <div
+                    className="w-full h-2 rounded-sm mb-1"
+                    style={{ backgroundColor: map.bgSecondary, border: `1px solid #${map.accentHex.toString(16).padStart(6, '0')}` }}
+                  />
+                  <div className="text-[11px] font-semibold truncate">{map.theme}</div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -624,14 +652,14 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
         </div>
 
         <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 text-left">
             <div>
               <div className="text-sm font-semibold text-white">Reduced Particles</div>
               <div className="text-xs text-slate-400">Improves FPS on low-end mobile devices</div>
             </div>
             <button
               onClick={() => updateSetting({ reducedParticles: !s.reducedParticles })}
-              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer shrink-0 ${
                 s.reducedParticles ? 'bg-orange-500 text-white' : 'bg-slate-800 text-slate-400'
               }`}
             >
@@ -639,12 +667,12 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
             </button>
           </div>
 
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-center sm:text-left">
             <div>
               <div className="text-sm font-semibold text-white">Arena Layout</div>
               <div className="text-xs text-slate-400">Set before battle starts</div>
             </div>
-            <div className="flex gap-1 bg-[#0B0F17] p-1 rounded-lg border border-slate-800">
+            <div className="flex justify-center gap-1 bg-[#0B0F17] p-1 rounded-lg border border-slate-800">
               {['auto', 'landscape', 'portrait'].map((o) => (
                 <button
                   key={o}
@@ -660,238 +688,9 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
           </div>
         </div>
 
-        <div className="bg-[#0E1420] border border-slate-800 rounded-xl p-3 text-xs text-slate-400 flex items-center justify-between">
-          <span>CrazyGames Data Sync: {crazyGames.isDataModuleAvailable() ? 'Active' : 'Local Fallback (Not on CrazyGames)'}</span>
-          <span>Controls: WASD / Arrows / Touch Joystick</span>
+        <div className="bg-[#0E1420] border border-slate-800 rounded-xl p-3 text-xs text-slate-400 text-center">
+          Controls: WASD / Arrows / Touch Joystick
         </div>
-      </div>
-    </ModalFrame>
-  );
-}
-
-export function MultiplayerModal({
-  selectedMode,
-  selectedMap,
-  onQuickPlay,
-  onCreatePublic,
-  onCreatePrivate,
-  onJoinCode,
-  onStartSolo,
-  onClose,
-}) {
-  const [rooms, setRooms] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [codeInput, setCodeInput] = useState('');
-  const [privateSlots, setPrivateSlots] = useState(4);
-  const [noRoomPrompt, setNoRoomPrompt] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const refreshRooms = async () => {
-    setLoading(true);
-    const list = await multiplayerClient.fetchOpenRooms();
-    setRooms(list);
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    refreshRooms();
-  }, []);
-
-  const handleQuickPlayClick = async () => {
-    setErrorMsg('');
-    setBusy(true);
-    try {
-      const joined = await onQuickPlay();
-      if (!joined) {
-        setNoRoomPrompt(true);
-      }
-    } catch (e) {
-      setErrorMsg(e.message || 'Matchmaking unavailable');
-      setNoRoomPrompt(true);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleJoinByCodeClick = async () => {
-    const clean = sanitizeRoomCode(codeInput);
-    if (!clean) {
-      setErrorMsg('Enter a valid room code');
-      return;
-    }
-    setErrorMsg('');
-    setBusy(true);
-    try {
-      await onJoinCode(clean);
-    } catch (e) {
-      setErrorMsg(e.message || 'Room not found');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <ModalFrame
-      title="Multiplayer Arena"
-      subtitle={`Mode: ${GAME_MODES.find((m) => m.id === selectedMode)?.name} · Map: ${ARENA_MAPS.find((m) => m.id === selectedMap)?.name}`}
-      icon={Globe}
-      onClose={onClose}
-    >
-      {errorMsg && (
-        <div className="mb-3 px-3.5 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
-          {errorMsg}
-        </div>
-      )}
-
-      {noRoomPrompt && (
-        <div className="mb-4 bg-[#182235] border border-orange-500/40 rounded-xl p-4">
-          <div className="text-sm font-bold text-white mb-1">No Open Public Rooms Found</div>
-          <p className="text-xs text-slate-300 mb-3">
-            Create a new public room (15s wait timer then AI bots fill remaining slots) or jump straight into Solo Bot Mode.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={onCreatePublic}
-              className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer"
-            >
-              Create Public Room
-            </button>
-            <button
-              onClick={onStartSolo}
-              className="px-4 py-2 rounded-xl bg-sky-500/20 border border-sky-500/40 text-sky-300 text-xs font-bold cursor-pointer"
-            >
-              Play Solo Bots
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
-        <button
-          onClick={handleQuickPlayClick}
-          disabled={busy}
-          className="p-4 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white text-left hover:brightness-110 transition cursor-pointer flex items-center justify-between"
-        >
-          <div>
-            <div className="font-display text-base font-bold">Quick Play</div>
-            <div className="text-xs text-orange-100">Join open match or auto-fill bots</div>
-          </div>
-          <Play className="w-6 h-6 shrink-0" />
-        </button>
-
-        <button
-          onClick={onCreatePublic}
-          disabled={busy}
-          className="p-4 rounded-xl bg-[#162033] border border-slate-700 hover:border-orange-500/60 text-left transition cursor-pointer flex items-center justify-between"
-        >
-          <div>
-            <div className="font-display text-base font-bold text-white">Create Public Room</div>
-            <div className="text-xs text-slate-400">Up to 10 warriors · 15s matchmaking</div>
-          </div>
-          <Users className="w-6 h-6 text-orange-400 shrink-0" />
-        </button>
-
-        <div className="p-4 rounded-xl bg-[#162033] border border-slate-700 flex flex-col justify-between gap-2.5">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="font-display text-base font-bold text-white">Private Room</div>
-              <div className="text-xs text-slate-400">Invite friends by code or link</div>
-            </div>
-            <Lock className="w-5 h-5 text-amber-400" />
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              value={privateSlots}
-              onChange={(e) => setPrivateSlots(Number(e.target.value))}
-              className="px-2.5 py-2 rounded-lg bg-[#0B0F17] border border-slate-700 text-xs text-white"
-            >
-              {[1, 2, 3, 4].map((n) => (
-                <option key={n} value={n}>{n} Players</option>
-              ))}
-            </select>
-            <button
-              onClick={() => onCreatePrivate(privateSlots)}
-              disabled={busy}
-              className="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
-            >
-              Create Private
-            </button>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-xl bg-[#162033] border border-slate-700 flex flex-col justify-between gap-2.5">
-          <div>
-            <div className="font-display text-base font-bold text-white">Join by Room Code</div>
-            <div className="text-xs text-slate-400">Enter a friend's 6-character code</div>
-          </div>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={codeInput}
-              onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-              placeholder="CODE"
-              maxLength={8}
-              className="flex-1 px-3 py-2 rounded-lg bg-[#0B0F17] border border-slate-700 text-xs text-white font-mono-num uppercase outline-none focus:border-orange-500"
-            />
-            <button
-              onClick={handleJoinByCodeClick}
-              disabled={busy}
-              className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
-            >
-              Join
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Active Public Rooms */}
-      <div>
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="font-display text-sm font-bold text-slate-200">Open Public Rooms</h3>
-          <button
-            onClick={refreshRooms}
-            className="text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Refresh
-          </button>
-        </div>
-
-        {loading ? (
-          <div className="text-xs text-slate-500 py-4 text-center">Scanning rooms...</div>
-        ) : rooms.length === 0 ? (
-          <div className="text-xs text-slate-500 py-4 text-center bg-[#0D131E] rounded-xl border border-slate-800">
-            No active public rooms right now. Create one above!
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {rooms.map((r) => (
-              <div
-                key={r.roomId}
-                className="flex items-center justify-between bg-[#151D2D] border border-slate-800 rounded-xl px-3.5 py-2.5"
-              >
-                <div>
-                  <div className="text-sm font-bold text-white font-mono-num">
-                    {r.roomCode || r.roomId} · <span className="text-orange-400 font-sans capitalize">{r.mode.replace('_', ' ')}</span>
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Map: {ARENA_MAPS.find((m) => m.id === r.mapId)?.name || r.mapId} · {r.phase}
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-mono-num text-slate-300">{r.clients}/{r.maxClients}</span>
-                  <button
-                    onClick={() => onJoinCode(r.roomCode || r.roomId)}
-                    className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer"
-                  >
-                    Join
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </ModalFrame>
   );
