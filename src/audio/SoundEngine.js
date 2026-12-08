@@ -1,5 +1,72 @@
 import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
 
+const IDB_NAME = 'blade_fight_audio_db';
+const IDB_STORE = 'tracks';
+const IDB_KEY = 'custom_gaming_music';
+
+function openAudioDb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null);
+      return;
+    }
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function saveTrackBlob(file) {
+  try {
+    const db = await openAudioDb();
+    if (!db) return;
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put({ name: file.name, blob: file }, IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}
+
+async function loadTrackBlob() {
+  try {
+    const db = await openAudioDb();
+    if (!db) return null;
+    return await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function deleteTrackBlob() {
+  try {
+    const db = await openAudioDb();
+    if (!db) return;
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -10,9 +77,16 @@ class SoundEngine {
 
     this.musicEnabled = true;
     this.sfxEnabled = true;
+    this.musicMode = 'game'; // 'game' | 'custom' | 'off'
+    this.onlyMySounds = true;
     this.musicVolume = 0.55;
     this.sfxVolume = 0.75;
     this.sdkMuted = false;
+
+    this.customAudio = null;
+    this.customAudioUrl = '';
+    this.customTrackName = '';
+    this._customRestored = false;
 
     this.currentTrack = null; // 'lobby' | 'battle' | 'dark' | 'boss' | null
     this.musicTimer = null;
@@ -20,50 +94,160 @@ class SoundEngine {
     this.lastPlayed = new Map();
   }
 
-  unlock() {
-    if (typeof window === 'undefined') return;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.musicGain = this.ctx.createGain();
-      this.sfxGain = this.ctx.createGain();
+  async restoreCustomMusic() {
+    if (this._customRestored || typeof window === 'undefined') return null;
+    this._customRestored = true;
+    const saved = await loadTrackBlob();
+    if (saved?.blob) {
+      this._attachCustomBlob(saved.blob, saved.name || 'My Gaming Music');
+      return saved.name || 'My Gaming Music';
+    }
+    return null;
+  }
 
-      this.musicGain.connect(this.masterGain);
-      this.sfxGain.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
-      this._applyVolumes();
+  _attachCustomBlob(blob, name) {
+    if (this.customAudio) {
+      try {
+        this.customAudio.pause();
+      } catch {}
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (this.customAudioUrl) {
+      try {
+        URL.revokeObjectURL(this.customAudioUrl);
+      } catch {}
     }
-    this.unlocked = true;
-    if (this.currentTrack && !this.musicTimer) {
+    this.customAudioUrl = URL.createObjectURL(blob);
+    this.customTrackName = name || 'My Gaming Music';
+    const audio = new Audio(this.customAudioUrl);
+    audio.loop = true;
+    audio.preload = 'auto';
+    this.customAudio = audio;
+    this._syncCustomAudioState();
+  }
+
+  async setCustomMusicFile(file) {
+    if (!file || typeof window === 'undefined') return '';
+    this._attachCustomBlob(file, file.name);
+    this.musicMode = 'custom';
+    this.musicEnabled = true;
+    if (this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+    saveTrackBlob(file);
+    this._applyVolumes();
+    this._syncCustomAudioState(true);
+    return this.customTrackName;
+  }
+
+  clearCustomMusic() {
+    if (this.customAudio) {
+      try {
+        this.customAudio.pause();
+      } catch {}
+      this.customAudio = null;
+    }
+    if (this.customAudioUrl) {
+      try {
+        URL.revokeObjectURL(this.customAudioUrl);
+      } catch {}
+      this.customAudioUrl = '';
+    }
+    this.customTrackName = '';
+    if (this.musicMode === 'custom') this.musicMode = 'game';
+    deleteTrackBlob();
+    this._applyVolumes();
+    if (this.currentTrack && this.unlocked && this.musicMode === 'game' && this.musicEnabled) {
       this._startLoop();
     }
+  }
+
+  _syncCustomAudioState(forcePlay = false) {
+    if (!this.customAudio) return;
+    const shouldPlay =
+      this.musicMode === 'custom' &&
+      this.musicEnabled &&
+      !this.sdkMuted &&
+      (this.unlocked || forcePlay);
+
+    this.customAudio.volume = Math.max(0, Math.min(1, this.musicVolume));
+    if (shouldPlay) {
+      if (this.customAudio.paused) {
+        this.customAudio.play().catch(() => {});
+      }
+    } else if (!this.customAudio.paused) {
+      try {
+        this.customAudio.pause();
+      } catch {}
+    }
+  }
+
+  unlock() {
+    if (typeof window === 'undefined') return;
+    this.unlocked = true;
+    this.restoreCustomMusic().then(() => this._syncCustomAudioState());
+
+    if (!this.ctx && (this.sfxEnabled || (this.musicEnabled && this.musicMode === 'game'))) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.musicGain = this.ctx.createGain();
+        this.sfxGain = this.ctx.createGain();
+
+        this.musicGain.connect(this.masterGain);
+        this.sfxGain.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+        this._applyVolumes();
+      }
+    }
+    if (this.ctx?.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (this.currentTrack && !this.musicTimer && this.musicMode === 'game' && this.musicEnabled) {
+      this._startLoop();
+    }
+    this._syncCustomAudioState();
   }
 
   applySettings(settings) {
     if (typeof settings.musicEnabled === 'boolean') this.musicEnabled = settings.musicEnabled;
     if (typeof settings.sfxEnabled === 'boolean') this.sfxEnabled = settings.sfxEnabled;
+    if (settings.musicMode === 'game' || settings.musicMode === 'custom' || settings.musicMode === 'off') {
+      this.musicMode = settings.musicMode;
+    }
+    if (typeof settings.onlyMySounds === 'boolean') this.onlyMySounds = settings.onlyMySounds;
     if (typeof settings.musicVolume === 'number') this.musicVolume = settings.musicVolume;
     if (typeof settings.sfxVolume === 'number') this.sfxVolume = settings.sfxVolume;
     this.sdkMuted = Boolean(crazyGames.muteAudio);
+
+    if (this.musicMode === 'off' || !this.musicEnabled || this.musicMode === 'custom') {
+      if (this.musicTimer) {
+        clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
+    } else if (this.currentTrack && !this.musicTimer && this.unlocked) {
+      this._startLoop();
+    }
+
     this._applyVolumes();
+    this._syncCustomAudioState();
   }
 
   setSdkMuted(muted) {
     this.sdkMuted = Boolean(muted);
     this._applyVolumes();
+    this._syncCustomAudioState();
   }
 
   _applyVolumes() {
+    this._syncCustomAudioState();
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const muted = this.sdkMuted;
+    const playBuiltInMusic = this.musicEnabled && this.musicMode === 'game';
     this.masterGain.gain.setTargetAtTime(muted ? 0 : 1, now, 0.04);
-    this.musicGain.gain.setTargetAtTime(this.musicEnabled ? this.musicVolume * 0.28 : 0, now, 0.08);
+    this.musicGain.gain.setTargetAtTime(playBuiltInMusic ? this.musicVolume * 0.28 : 0, now, 0.08);
     this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? this.sfxVolume * 0.5 : 0, now, 0.04);
   }
 
@@ -75,9 +259,10 @@ class SoundEngine {
       clearInterval(this.musicTimer);
       this.musicTimer = null;
     }
-    if (track && this.unlocked) {
+    if (track && this.unlocked && this.musicMode === 'game' && this.musicEnabled) {
       this._startLoop();
     }
+    this._syncCustomAudioState();
   }
 
   stopMusic() {
@@ -86,10 +271,15 @@ class SoundEngine {
       clearInterval(this.musicTimer);
       this.musicTimer = null;
     }
+    if (this.customAudio && !this.customAudio.paused) {
+      try {
+        this.customAudio.pause();
+      } catch {}
+    }
   }
 
   _startLoop() {
-    if (!this.ctx || !this.currentTrack) return;
+    if (!this.ctx || !this.currentTrack || this.musicMode !== 'game' || !this.musicEnabled) return;
     const intervals = {
       lobby: 340,
       battle: 185,
@@ -101,14 +291,22 @@ class SoundEngine {
   }
 
   _tickMusic() {
-    if (!this.ctx || !this.unlocked || !this.musicEnabled || this.sdkMuted || !this.currentTrack) return;
+    if (
+      !this.ctx ||
+      !this.unlocked ||
+      !this.musicEnabled ||
+      this.musicMode !== 'game' ||
+      this.sdkMuted ||
+      !this.currentTrack
+    ) {
+      return;
+    }
     if (this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
     const step = this.stepIndex++;
 
     if (this.currentTrack === 'lobby') {
-      // Relaxed fantasy harp / pad progression (D minor -> Bb -> C -> A)
       const chords = [
         [293.66, 349.23, 440.0, 587.33],
         [233.08, 293.66, 349.23, 466.16],
@@ -122,7 +320,6 @@ class SoundEngine {
         this._tone(chord[0] / 2, 'sine', now, 0.9, 0.28, this.musicGain);
       }
     } else if (this.currentTrack === 'battle') {
-      // Energetic fantasy action rhythm
       const bass = [146.83, 146.83, 174.61, 146.83, 130.81, 130.81, 164.81, 196.0];
       const lead = [587.33, 0, 659.25, 698.46, 587.33, 523.25, 587.33, 440.0];
       const bNote = bass[step % bass.length];
@@ -133,7 +330,6 @@ class SoundEngine {
       }
       if (step % 2 === 0) this._drum(now, step % 4 === 0 ? 110 : 180, 0.07, 0.14);
     } else if (this.currentTrack === 'dark') {
-      // Dark survival pulsing bass & eerie fifths
       const bass = [110.0, 110.0, 116.54, 110.0, 98.0, 110.0, 130.81, 103.83];
       this._tone(bass[step % bass.length], 'sawtooth', now, 0.18, 0.2, this.musicGain, 380);
       if (step % 4 === 2) {
@@ -141,7 +337,6 @@ class SoundEngine {
       }
       if (step % 2 === 0) this._drum(now, 85, 0.08, 0.16);
     } else if (this.currentTrack === 'boss') {
-      // Intense boss ostinato
       const bass = [130.81, 130.81, 155.56, 130.81, 146.83, 130.81, 174.61, 196.0];
       const lead = [523.25, 622.25, 587.33, 523.25, 783.99, 698.46, 622.25, 587.33];
       this._tone(bass[step % bass.length], 'sawtooth', now, 0.12, 0.24, this.musicGain, 680);

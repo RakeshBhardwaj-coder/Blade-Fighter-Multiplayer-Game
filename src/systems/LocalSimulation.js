@@ -5,6 +5,7 @@ import {
   SWORD_SKINS,
   UPGRADE_POOL,
   WEAPON_EVOLUTIONS,
+  getKillGratitude,
 } from '../data/gameConfig.js';
 import { DEFAULT_DEATH_MESSAGE } from '../utils/sanitize.js';
 
@@ -41,8 +42,9 @@ export class LocalSimulation {
     this.bossTimer = mode === 'boss_rush' ? 6 : 42;
     this.bossIndex = 0;
     this.fxQueue = [];
-    this.input = { dx: 0, dy: 0 };
+    this.input = { dx: 0, dy: 0, boost: false };
 
+    const localSpawn = this._findSafeSpawnPoint(this.localId);
     const charCfg = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
     this._createPlayer(this.localId, {
       name: username || 'Warrior',
@@ -51,42 +53,46 @@ export class LocalSimulation {
       skinId: skinId || 'molten_edge',
       deathMessage: deathMessage || DEFAULT_DEATH_MESSAGE,
       publicKillAnnounce: Boolean(publicKillAnnounce),
-      x: 0,
-      y: 0,
+      x: localSpawn.x,
+      y: localSpawn.y,
     });
 
-    // Spawn 7 AI opponents/allies in Solo / Endless / Boss Rush / Co-Op local
-    const botCount = mode === 'endless' ? 0 : 7;
+    // Spawn 3 bots so total participants is 4 (less crowded arena)
+    const botCount = mode === 'endless' ? 0 : 3;
     const shuffled = [...BOT_NAMES].sort(() => Math.random() - 0.5);
     for (let i = 0; i < botCount; i++) {
       const bChar = CHARACTERS[(i + 1) % CHARACTERS.length];
-      const ang = (i / Math.max(1, botCount)) * Math.PI * 2;
-      this._createPlayer(`bot_${i}`, {
+      const botId = `bot_${i}`;
+      const botSpawn = this._findSafeSpawnPoint(botId);
+      this._createPlayer(botId, {
         name: shuffled[i] || `Blade${200 + i}`,
         isBot: true,
         characterId: bChar.id,
         skinId: ['molten_edge', 'glacial_fang', 'ember_serpent', 'storm_caller'][i % 4],
         deathMessage: ['Too slow!', 'Blade wins!', 'Better luck next time!', 'Skill issue!'][i % 4],
         publicKillAnnounce: false,
-        x: Math.cos(ang) * 380,
-        y: Math.sin(ang) * 380,
+        x: botSpawn.x,
+        y: botSpawn.y,
         botSeed: i * 11.3 + 1,
       });
     }
 
-    for (let i = 0; i < 36; i++) {
-      this._spawnOrb('xp', (Math.random() - 0.5) * 1800, (Math.random() - 0.5) * 1800, 12);
-    }
-    // Scatter lots of swords across the arena (12 near center + 48 throughout the arena)
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 100; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const dist = i < 12 ? 140 + Math.random() * 320 : 120 + Math.random() * (ARENA_RADIUS - 220);
+      const dist = 160 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 320);
+      this._spawnOrb('xp', Math.cos(ang) * dist, Math.sin(ang) * dist, 12);
+    }
+    // Scatter lots of collectible swords across the enlarged arena
+    for (let i = 0; i < 165; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 140 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 260);
       this._spawnOrb('sword', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
     }
   }
 
   _createPlayer(id, cfg) {
     const charCfg = CHARACTERS.find((c) => c.id === cfg.characterId) || CHARACTERS[0];
+    const startSwords = charCfg.bonuses.startingSwords;
     const p = {
       id,
       name: cfg.name,
@@ -97,8 +103,8 @@ export class LocalSimulation {
       y: cfg.y,
       vx: 0,
       vy: 0,
-      hp: charCfg.bonuses.maxHp,
-      maxHp: charCfg.bonuses.maxHp,
+      hp: startSwords,
+      maxHp: Math.max(1, startSwords),
       level: 1,
       xp: 0,
       xpToNext: 38,
@@ -108,42 +114,42 @@ export class LocalSimulation {
       pvpKills: 0,
       coins: 0,
       alive: true,
-      scale: 0.76,
-      swordCount: charCfg.bonuses.startingSwords,
+      scale: 1,
+      swordCount: startSwords,
       swordOrbitSpeed: 4.4,
-      swordRange: 49,
-      swordScale: 0.58,
+      swordRange: 86,
       swordDamage: Math.round(24 * charCfg.bonuses.damageMult),
       shieldCount: 0,
       orbitAngle: 0,
-      weaponsCsv: `orbit:${charCfg.bonuses.startingSwords}`,
-      swordSkinsCsv: Array.from({ length: charCfg.bonuses.startingSwords }, () => cfg.skinId || 'molten_edge').join(','),
+      weaponsCsv: `orbit:${startSwords}`,
       evolutionsCsv: '',
       invulnTimer: 2.0,
       respawnTimer: 0,
+      nitro: 100,
+      boosting: false,
     };
     this.players.set(id, p);
-    const meta = {
+    this.playerMeta.set(id, {
       speed: charCfg.bonuses.speed,
       critChance: charCfg.bonuses.critChance,
-      weapons: { orbit: charCfg.bonuses.startingSwords },
-      swordSkins: Array.from({ length: charCfg.bonuses.startingSwords }, () => cfg.skinId || 'molten_edge'),
+      weapons: { orbit: startSwords },
       evolutions: new Set(),
       deathMessage: cfg.deathMessage,
       publicKillAnnounce: cfg.publicKillAnnounce,
       hitCooldowns: new Map(),
-      swordClashCd: new Map(),
-      attackTimers: { lightning: 0, shadow: 0, blast: 0 },
+      attackTimers: { shadow: 0 },
       isMoving: false,
+      dirX: 0,
+      dirY: 0,
+      nitroCooldown: 0,
+      botThinkTimer: Math.random() * 0.14,
       pendingChoices: [],
       botSeed: cfg.botSeed || 1,
-    };
-    this.playerMeta.set(id, meta);
-    this._grantSkinPower(p, meta, cfg.skinId || 'molten_edge', false);
-    this._syncPlayerSwordGeometry(p);
+    });
   }
 
-  setInput(dx, dy) {
+  setInput(dx, dy, boost = false) {
+    this.input.boost = Boolean(boost);
     const len = Math.hypot(dx, dy);
     if (len > 0.01) {
       this.input.dx = dx / Math.max(1, len);
@@ -156,12 +162,68 @@ export class LocalSimulation {
 
   respawnLocal() {
     const p = this.players.get(this.localId);
+    const meta = this.playerMeta.get(this.localId);
     if (!p) return;
+    const charCfg = CHARACTERS.find((c) => c.id === p.characterId) || CHARACTERS[0];
     p.alive = true;
-    p.hp = p.maxHp;
     p.invulnTimer = 2.5;
-    p.x = (Math.random() - 0.5) * 320;
-    p.y = (Math.random() - 0.5) * 320;
+    p.nitro = 100;
+    p.boosting = false;
+    if (meta) meta.nitroCooldown = 0;
+    p.swordCount = Math.max(charCfg.bonuses.startingSwords, 2);
+    p.hp = p.swordCount;
+    p.maxHp = Math.max(1, p.swordCount);
+    p.swordRange = 86;
+    if (meta) {
+      meta.weapons.orbit = p.swordCount;
+      p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
+    }
+    this._recalcPlayerScale(p);
+    const spawnPt = this._findSafeSpawnPoint(this.localId);
+    p.x = spawnPt.x;
+    p.y = spawnPt.y;
+  }
+
+  _findSafeSpawnPoint(excludeId = '') {
+    const others = [];
+    this.players.forEach((p, id) => {
+      if (id !== excludeId && p.alive) others.push(p);
+    });
+    const activeEnemies = [];
+    this.enemies.forEach((e) => {
+      if (e.hp > 0) activeEnemies.push(e);
+    });
+
+    const maxR = Math.max(600, ARENA_RADIUS - 360);
+    let bestPt = null;
+    let bestScore = -1;
+
+    for (let i = 0; i < 42; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 260 + Math.sqrt(Math.random()) * (maxR - 260);
+      const cx = Math.cos(ang) * dist;
+      const cy = Math.sin(ang) * dist;
+
+      let minPlayerDist = others.length > 0 ? Infinity : 3000;
+      for (let j = 0; j < others.length; j++) {
+        const d = Math.hypot(cx - others[j].x, cy - others[j].y);
+        if (d < minPlayerDist) minPlayerDist = d;
+      }
+
+      let minEnemyDist = activeEnemies.length > 0 ? Infinity : 1200;
+      for (let j = 0; j < activeEnemies.length; j++) {
+        const d = Math.hypot(cx - activeEnemies[j].x, cy - activeEnemies[j].y);
+        if (d < minEnemyDist) minEnemyDist = d;
+      }
+
+      const score = Math.min(minPlayerDist, 2400) + Math.min(minEnemyDist, 800) * 0.55;
+      if (score > bestScore) {
+        bestScore = score;
+        bestPt = { x: cx, y: cy };
+      }
+    }
+
+    return bestPt || { x: 0, y: 0 };
   }
 
   step(dt) {
@@ -172,6 +234,10 @@ export class LocalSimulation {
     this.wave = Math.max(1, localPlayer?.level || 1);
 
     const isPvp = this.mode === 'solo' || this.mode === 'battle_arena';
+    const alivePlayers = [];
+    this.players.forEach((p) => {
+      if (p.alive) alivePlayers.push(p);
+    });
 
     this.players.forEach((p, id) => {
       const meta = this.playerMeta.get(id);
@@ -180,12 +246,19 @@ export class LocalSimulation {
         if (p.isBot) {
           p.respawnTimer -= dt;
           if (p.respawnTimer <= 0) {
+            const charCfg = CHARACTERS.find((c) => c.id === p.characterId) || CHARACTERS[0];
             p.alive = true;
-            p.hp = p.maxHp;
             p.invulnTimer = 2.0;
-            const ang = Math.random() * Math.PI * 2;
-            p.x = Math.cos(ang) * 360;
-            p.y = Math.sin(ang) * 360;
+            p.swordCount = Math.max(charCfg.bonuses.startingSwords, 2);
+            p.hp = p.swordCount;
+            p.maxHp = Math.max(1, p.swordCount);
+            p.swordRange = 86;
+            meta.weapons.orbit = p.swordCount;
+            p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
+            this._recalcPlayerScale(p);
+            const botSpawn = this._findSafeSpawnPoint(id);
+            p.x = botSpawn.x;
+            p.y = botSpawn.y;
           }
         }
         return;
@@ -196,53 +269,81 @@ export class LocalSimulation {
       let dirX = this.input.dx;
       let dirY = this.input.dy;
       if (p.isBot) {
-        const bDir = this._computeBotDir(p, meta, isPvp);
-        dirX = bDir.dirX;
-        dirY = bDir.dirY;
+        meta.botThinkTimer -= dt;
+        if (meta.botThinkTimer <= 0) {
+          meta.botThinkTimer = 0.16;
+          const bDir = this._computeBotDir(p, meta, isPvp);
+          meta.dirX = bDir.dirX;
+          meta.dirY = bDir.dirY;
+        }
+        dirX = meta.dirX;
+        dirY = meta.dirY;
       }
 
-      meta.isMoving = Math.hypot(dirX, dirY) > 0.05;
-      const sizeSlowMult = Math.max(0.45, 1 / (1 + Math.max(0, p.scale - 1) * 0.65));
-      const effectiveSpeed = meta.speed * sizeSlowMult;
+      meta.isMoving = Math.abs(dirX) > 0.04 || Math.abs(dirY) > 0.04;
+      if (meta.nitroCooldown > 0) meta.nitroCooldown = Math.max(0, meta.nitroCooldown - dt);
 
-      p.vx = dirX * effectiveSpeed;
-      p.vy = dirY * effectiveSpeed;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-
-      const dist = Math.hypot(p.x, p.y);
-      if (dist > ARENA_RADIUS - 28) {
-        const ratio = (ARENA_RADIUS - 28) / dist;
-        p.x *= ratio;
-        p.y *= ratio;
+      const wantBoost = !p.isBot && this.input.boost;
+      const canNitro = Boolean(wantBoost && meta.isMoving && p.nitro > 0.5 && meta.nitroCooldown <= 0);
+      if (canNitro) {
+        p.boosting = true;
+        p.nitro = Math.max(0, p.nitro - 45 * dt);
+        if (p.nitro <= 0.5) {
+          p.nitro = 0;
+          p.boosting = false;
+          meta.nitroCooldown = 0.55;
+        }
+      } else {
+        if (p.boosting) p.boosting = false;
+        if (meta.nitroCooldown <= 0 && p.nitro < 100) {
+          p.nitro = Math.min(100, p.nitro + 24 * dt);
+        }
       }
 
-      // Orbiting blades spin at full speed when running and idle slowly when stationary
-      p.orbitAngle = (p.orbitAngle + p.swordOrbitSpeed * (meta.isMoving ? 1 : 0.35) * dt) % (Math.PI * 2);
+      if (meta.isMoving) {
+        const sizeSlowMult = Math.max(0.78, 1 / (1 + Math.max(0, p.scale - 1) * 0.18));
+        const nitroMult = p.boosting ? 1.58 : 1;
+        const effectiveSpeed = meta.speed * sizeSlowMult * nitroMult;
+
+        p.vx = dirX * effectiveSpeed;
+        p.vy = dirY * effectiveSpeed;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+
+        const distSq = p.x * p.x + p.y * p.y;
+        const maxR = ARENA_RADIUS - 28;
+        if (distSq > maxR * maxR) {
+          const ratio = maxR / Math.sqrt(distSq);
+          p.x *= ratio;
+          p.y *= ratio;
+        }
+      } else {
+        p.vx = 0;
+        p.vy = 0;
+      }
+
+      p.orbitAngle = (p.orbitAngle + p.swordOrbitSpeed * (meta.isMoving ? 1 : 0.22) * dt) % (Math.PI * 2);
 
       meta.hitCooldowns.forEach((t, k) => {
         if (t - dt <= 0) meta.hitCooldowns.delete(k);
         else meta.hitCooldowns.set(k, t - dt);
       });
-      meta.swordClashCd.forEach((t, k) => {
-        if (t - dt <= 0) meta.swordClashCd.delete(k);
-        else meta.swordClashCd.set(k, t - dt);
-      });
 
-      // Orb pickup (respect brief scatter ignoreTimer so dropped swords fly out visibly)
-      const pickupR = 68 * p.scale;
+      const pickupR = 76 * p.scale;
+      const pickupRSq = pickupR * pickupR;
+      const px = p.x;
+      const py = p.y;
       this.orbs.forEach((orb, oid) => {
-        if (orb.ignoreTimer > 0 && orb.ignoreId === id) return;
-        if (Math.hypot(orb.x - p.x, orb.y - p.y) < pickupR) {
+        const dx = orb.x - px;
+        const dy = orb.y - py;
+        if (dx * dx + dy * dy < pickupRSq) {
           if (orb.kind === 'sword') {
-            this._collectSword(p, meta, orb.skinId);
+            this._collectSword(p, meta);
             if (id === this.localId) this.fxQueue.push({ t: 'sfx', name: 'clash' });
           } else if (orb.kind === 'coin') {
             p.coins += orb.value;
             p.score += orb.value * 2;
             if (id === this.localId) this.fxQueue.push({ t: 'sfx', name: 'coin' });
-          } else if (orb.kind === 'heal') {
-            p.hp = Math.min(p.maxHp, p.hp + orb.value);
           } else {
             this._grantXp(p, meta, orb.value);
             if (id === this.localId) this.fxQueue.push({ t: 'sfx', name: 'xp' });
@@ -251,251 +352,246 @@ export class LocalSimulation {
         }
       });
 
-      // Individual sword colliders are always active for sword-vs-sword clashes & hits
+      // All orbiting swords collide continuously across rivals & monsters
       this._stepOrbitCombat(p, meta, isPvp);
       if (meta.isMoving) {
         this._stepWeaponTimers(p, meta, dt, isPvp);
       }
     });
 
-    this._stepOrbs(dt);
-    this._stepSpawning(dt);
-    this._stepEnemies(dt);
+    const swordOrbs = [];
+    this.orbs.forEach((o, oid) => {
+      if (o.kind === 'sword') swordOrbs.push({ id: oid, orb: o });
+    });
+
+    this._stepSpawning(dt, swordOrbs.length);
+    this._stepEnemies(dt, alivePlayers, swordOrbs);
 
     if (this.fxQueue.length > 0) {
       this.onFx?.(this.fxQueue.splice(0, 40));
     }
   }
 
-  _computeBotDir(bot, meta, isPvp) {
+  _computeBotDir(bot, meta) {
     let sx = 0;
     let sy = 0;
-    const centerDist = Math.hypot(bot.x, bot.y);
-    if (centerDist > ARENA_RADIUS - 160) {
-      sx -= (bot.x / (centerDist || 1)) * 2.4;
-      sy -= (bot.y / (centerDist || 1)) * 2.4;
+    const bx = bot.x;
+    const by = bot.y;
+    const centerSq = bx * bx + by * by;
+    const safeBorder = ARENA_RADIUS - 160;
+    if (centerSq > safeBorder * safeBorder) {
+      const d = Math.sqrt(centerSq) || 1;
+      sx -= (bx / d) * 2.4;
+      sy -= (by / d) * 2.4;
     }
 
-    this.enemies.forEach((e) => {
-      if (e.isBoss && e.telegraphTimer > 0 && Math.hypot(bot.x - e.telegraphX, bot.y - e.telegraphY) < e.telegraphRadius + 40) {
-        const dx = bot.x - e.telegraphX;
-        const dy = bot.y - e.telegraphY;
-        const d = Math.hypot(dx, dy) || 1;
-        sx += (dx / d) * 3.2;
-        sy += (dy / d) * 3.2;
-      }
-    });
-
     let nearPrey = null;
-    let nearPreyD = 420;
+    let nearPreyDSq = 420 * 420;
     let nearThreat = null;
-    let nearThreatD = 220;
+    let nearThreatDSq = 220 * 220;
+
     this.enemies.forEach((e) => {
-      const d = Math.hypot(e.x - bot.x, e.y - bot.y);
+      if (e.isBoss && e.telegraphTimer > 0) {
+        const tx = bx - e.telegraphX;
+        const ty = by - e.telegraphY;
+        const r = e.telegraphRadius + 40;
+        if (tx * tx + ty * ty < r * r) {
+          const td = Math.sqrt(tx * tx + ty * ty) || 1;
+          sx += (tx / td) * 3.2;
+          sy += (ty / td) * 3.2;
+        }
+      }
+      const dx = e.x - bx;
+      const dy = e.y - by;
+      const dSq = dx * dx + dy * dy;
       if (e.swordCount >= bot.swordCount) {
-        if (d < nearThreatD) {
-          nearThreatD = d;
+        if (dSq < nearThreatDSq) {
+          nearThreatDSq = dSq;
           nearThreat = e;
         }
-      } else if (d < nearPreyD) {
-        nearPreyD = d;
+      } else if (dSq < nearPreyDSq) {
+        nearPreyDSq = dSq;
         nearPrey = e;
       }
     });
 
     let nearOrb = null;
-    let nearOrbD = 320;
+    let nearOrbScoreSq = 320 * 320;
+    const lowSwords = (bot.swordCount || 0) <= 1;
     this.orbs.forEach((o) => {
-      const d = Math.hypot(o.x - bot.x, o.y - bot.y);
-      const effD = o.kind === 'sword' ? d * 0.4 : d;
-      if (effD < nearOrbD) {
-        nearOrbD = effD;
+      const dx = o.x - bx;
+      const dy = o.y - by;
+      const dSq = dx * dx + dy * dy;
+      const weight = o.kind === 'sword' ? (lowSwords ? 0.08 : 0.16) : 1;
+      const effSq = dSq * weight;
+      if (effSq < nearOrbScoreSq) {
+        nearOrbScoreSq = effSq;
         nearOrb = o;
       }
     });
 
     if (nearThreat) {
-      const d = nearThreatD || 1;
-      sx += ((bot.x - nearThreat.x) / d) * 2.4;
-      sy += ((bot.y - nearThreat.y) / d) * 2.4;
+      const d = Math.sqrt(nearThreatDSq) || 1;
+      sx += ((bx - nearThreat.x) / d) * 2.4;
+      sy += ((by - nearThreat.y) / d) * 2.4;
     } else if (nearOrb) {
-      const d = Math.hypot(nearOrb.x - bot.x, nearOrb.y - bot.y) || 1;
-      sx += ((nearOrb.x - bot.x) / d) * 1.5;
-      sy += ((nearOrb.y - bot.y) / d) * 1.5;
+      const dx = nearOrb.x - bx;
+      const dy = nearOrb.y - by;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      sx += (dx / d) * 1.5;
+      sy += (dy / d) * 1.5;
     } else if (nearPrey) {
-      const d = nearPreyD || 1;
-      sx += (nearPrey.x - bot.x) / d;
-      sy += (nearPrey.y - bot.y) / d;
+      const d = Math.sqrt(nearPreyDSq) || 1;
+      sx += (nearPrey.x - bx) / d;
+      sy += (nearPrey.y - by) / d;
     } else {
       const ang = this.matchTime * 0.65 + meta.botSeed;
       sx += Math.cos(ang);
       sy += Math.sin(ang);
     }
 
-    const m = Math.hypot(sx, sy);
-    return m > 0.05 ? { dirX: sx / m, dirY: sy / m } : { dirX: 0, dirY: 0 };
-  }
-
-  _getSwordColliders(entity, swordScale = 0.58) {
-    const count = Math.max(0, entity.swordCount ?? 0);
-    const range = entity.swordRange || 48;
-    const midDist = range + 20 * swordScale;
-    const tipDist = range + 46 * swordScale;
-    const radius = Math.max(8, 13 * swordScale);
-    const list = [];
-    for (let i = 0; i < count; i++) {
-      const ang = (entity.orbitAngle || 0) + (i / count) * Math.PI * 2;
-      const cos = Math.cos(ang);
-      const sin = Math.sin(ang);
-      list.push({
-        index: i,
-        ang,
-        mx: entity.x + cos * midDist,
-        my: entity.y + sin * midDist,
-        tx: entity.x + cos * tipDist,
-        ty: entity.y + sin * tipDist,
-        radius,
-      });
-    }
-    return list;
+    const mSq = sx * sx + sy * sy;
+    if (mSq <= 0.0025) return { dirX: 0, dirY: 0 };
+    const m = Math.sqrt(mSq);
+    return { dirX: sx / m, dirY: sy / m };
   }
 
   _stepOrbitCombat(p, meta, isPvp) {
-    if ((p.swordCount ?? 0) <= 0) return;
-    const pSwords = this._getSwordColliders(p, p.swordScale || 0.58);
+    const count = Math.max(0, p.swordCount);
+    if (count === 0) return;
+
     const hasFire = (meta.weapons.fire || 0) > 0;
-    const pReach = (p.swordRange || 48) + 52 * (p.swordScale || 0.58);
+    const hitR = 24 * p.scale;
+    const stepAng = (Math.PI * 2) / count;
+    const swordX = new Array(count);
+    const swordY = new Array(count);
+    for (let i = 0; i < count; i++) {
+      const ang = p.orbitAngle + i * stepAng;
+      swordX[i] = p.x + Math.cos(ang) * p.swordRange;
+      swordY[i] = p.y + Math.sin(ang) * p.swordRange;
+    }
 
+    // 1. Player Swords <-> Enemy Swords & Enemy Body
     this.enemies.forEach((e, eid) => {
-      const em = this.enemyMeta.get(eid);
-      if (!em) return;
-      const eReach = (e.swordRange || 46) + 52 * (e.swordScale || 0.56);
-      const centerDist = Math.hypot(e.x - p.x, e.y - p.y);
-      if (centerDist > pReach + eReach + 24) return;
+      if (meta.hitCooldowns.has(eid)) return;
+      const maxReach = p.swordRange + (e.swordRange || 70) + 56;
+      const bdx = e.x - p.x;
+      const bdy = e.y - p.y;
+      if (bdx * bdx + bdy * bdy > maxReach * maxReach) return;
 
-      // 1. Per-sword vs Per-sword collision (both sides lose swords one by one!)
-      const eSwords = this._getSwordColliders(e, e.swordScale || 0.56);
-      for (const ps of pSwords) {
-        if (!this.enemies.has(eid) || !p.alive) break;
-        if ((meta.swordClashCd.get(ps.index) || 0) > 0) continue;
+      const eCount = Math.max(0, e.swordCount || 0);
+      const eStep = eCount > 0 ? (Math.PI * 2) / eCount : 0;
+      const eAngle = e.orbitAngle || 0;
+      const eHitR = hitR + 18 * (e.scale || 1);
+      const eHitRSq = eHitR * eHitR;
+      const bodyR = hitR + e.radius;
+      const bodyRSq = bodyR * bodyR;
 
-        for (const es of eSwords) {
-          if (!this.enemies.has(eid) || !p.alive) break;
-          if ((em.swordClashCd.get(es.index) || 0) > 0) continue;
+      let collided = false;
+      for (let i = 0; i < count && !collided; i++) {
+        const sx = swordX[i];
+        const sy = swordY[i];
 
-          const hitR = ps.radius + es.radius;
-          const dMM = Math.hypot(ps.mx - es.mx, ps.my - es.my);
-          const dTT = Math.hypot(ps.tx - es.tx, ps.ty - es.ty);
-          const dMT = Math.hypot(ps.mx - es.tx, ps.my - es.ty);
-          const dTM = Math.hypot(ps.tx - es.mx, ps.ty - es.my);
-
-          if (Math.min(dMM, dTT, dMT, dTM) < hitR) {
-            meta.swordClashCd.set(ps.index, 0.28);
-            em.swordClashCd.set(es.index, 0.28);
-
-            const cx = (ps.tx + es.tx) * 0.5;
-            const cy = (ps.ty + es.ty) * 0.5;
-            this._resolveSwordClash(p, meta, e, eid, em, cx, cy);
+        for (let j = 0; j < eCount; j++) {
+          const eAng = eAngle + j * eStep;
+          const ex = e.x + Math.cos(eAng) * (e.swordRange || 70);
+          const ey = e.y + Math.sin(eAng) * (e.swordRange || 70);
+          const dx = ex - sx;
+          const dy = ey - sy;
+          if (dx * dx + dy * dy < eHitRSq) {
+            this.fxQueue.push({ t: 'sword_clash', x: Math.round((sx + ex) * 0.5), y: Math.round((sy + ey) * 0.5) });
+            this._damageEnemy(p, meta, e, eid, p.swordDamage, sx, sy, hasFire);
+            meta.hitCooldowns.set(eid, 0.3);
+            collided = true;
             break;
           }
         }
-      }
 
-      if (!this.enemies.has(eid) || !p.alive) return;
-
-      // 2. Each player sword collider vs Enemy body
-      if (!meta.hitCooldowns.has(eid)) {
-        const eBodyR = e.radius * Math.max(0.85, (e.scale || 1) * 0.78);
-        for (const ps of pSwords) {
-          const dMid = Math.hypot(e.x - ps.mx, e.y - ps.my);
-          const dTip = Math.hypot(e.x - ps.tx, e.y - ps.ty);
-          if (Math.min(dMid, dTip) < ps.radius + eBodyR) {
-            this._damageEnemy(p, meta, e, eid, p.swordDamage, ps.tx, ps.ty, hasFire);
-            meta.hitCooldowns.set(eid, 0.28);
-            break;
+        if (!collided) {
+          const dx = e.x - sx;
+          const dy = e.y - sy;
+          if (dx * dx + dy * dy < bodyRSq) {
+            this._damageEnemy(p, meta, e, eid, p.swordDamage, sx, sy, hasFire);
+            meta.hitCooldowns.set(eid, 0.3);
+            collided = true;
           }
         }
       }
     });
 
+    // 2. All-Sword Collider: Player Swords <-> Rival Player Swords & Rival Body
     if (isPvp) {
       this.players.forEach((rival, rid) => {
-        if (rid === p.id || !rival.alive || rival.invulnTimer > 0 || meta.hitCooldowns.has(rid)) return;
-        for (const ps of pSwords) {
-          const dMid = Math.hypot(rival.x - ps.mx, rival.y - ps.my);
-          const dTip = Math.hypot(rival.x - ps.tx, rival.y - ps.ty);
-          if (Math.min(dMid, dTip) < ps.radius + 22 * rival.scale) {
-            this._damagePlayer(p, meta, rival, p.swordDamage * 0.6, ps.tx, ps.ty);
-            meta.hitCooldowns.set(rid, 0.36);
-            break;
+        if (rid === p.id || !rival.alive || !this.players.has(rid)) return;
+        if (meta.hitCooldowns.has(rid)) return;
+
+        const maxReach = p.swordRange + (rival.swordRange || 86) + 56;
+        const pdx = rival.x - p.x;
+        const pdy = rival.y - p.y;
+        if (pdx * pdx + pdy * pdy > maxReach * maxReach) return;
+
+        const rivalMeta = this.playerMeta.get(rid);
+        if (!rivalMeta) return;
+        const rCount = Math.max(0, rival.swordCount || 0);
+        const rStep = rCount > 0 ? (Math.PI * 2) / rCount : 0;
+        const rAngle = rival.orbitAngle || 0;
+        const swordPairR = hitR + 22 * (rival.scale || 1);
+        const swordPairRSq = swordPairR * swordPairR;
+        const bodyR = hitR + 24 * (rival.scale || 1);
+        const bodyRSq = bodyR * bodyR;
+
+        let collided = false;
+        for (let i = 0; i < count && !collided; i++) {
+          const sx = swordX[i];
+          const sy = swordY[i];
+
+          for (let j = 0; j < rCount; j++) {
+            const rAng = rAngle + j * rStep;
+            const rx = rival.x + Math.cos(rAng) * (rival.swordRange || 86);
+            const ry = rival.y + Math.sin(rAng) * (rival.swordRange || 86);
+            const dx = rx - sx;
+            const dy = ry - sy;
+            if (dx * dx + dy * dy < swordPairRSq) {
+              const mx = Math.round((sx + rx) * 0.5);
+              const my = Math.round((sy + ry) * 0.5);
+              this.fxQueue.push({ t: 'sword_clash', x: mx, y: my });
+
+              const bDist = Math.hypot(pdx, pdy) || 1;
+              p.x = clamp(p.x - (pdx / bDist) * 26, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+              p.y = clamp(p.y - (pdy / bDist) * 26, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+              rival.x = clamp(rival.x + (pdx / bDist) * 26, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+              rival.y = clamp(rival.y + (pdy / bDist) * 26, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+
+              meta.hitCooldowns.set(rid, 0.4);
+              rivalMeta.hitCooldowns.set(p.id, 0.4);
+
+              if (p.swordCount > rival.swordCount) {
+                this._damagePlayer(p, meta, rival, 1, mx, my);
+              } else if (rival.swordCount > p.swordCount) {
+                this._damagePlayer(rival, rivalMeta, p, 1, mx, my);
+              } else if (meta.isMoving && !rivalMeta.isMoving) {
+                this._damagePlayer(p, meta, rival, 1, mx, my);
+              } else if (rivalMeta.isMoving && !meta.isMoving) {
+                this._damagePlayer(rival, rivalMeta, p, 1, mx, my);
+              }
+              collided = true;
+              break;
+            }
+          }
+
+          if (!collided && rival.invulnTimer <= 0) {
+            const dx = rival.x - sx;
+            const dy = rival.y - sy;
+            if (dx * dx + dy * dy < bodyRSq) {
+              meta.hitCooldowns.set(rid, 0.42);
+              const drop = p.swordCount > rival.swordCount + 3 ? 2 : 1;
+              this._damagePlayer(p, meta, rival, drop, sx, sy);
+              collided = true;
+            }
           }
         }
       });
     }
-  }
-
-  _resolveSwordClash(p, pMeta, e, eid, em, cx, cy) {
-    // Respect brief spawn protection
-    if (p.invulnTimer > 1.2) return;
-
-    // Physical recoil on sword clash
-    const dx = p.x - e.x;
-    const dy = p.y - e.y;
-    const d = Math.hypot(dx, dy) || 1;
-    p.x = clamp(p.x + (dx / d) * 14, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-    p.y = clamp(p.y + (dy / d) * 14, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-    e.x = clamp(e.x - (dx / d) * 14, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-    e.y = clamp(e.y - (dy / d) * 14, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-
-    const pCount = p.swordCount ?? 0;
-    const eCount = e.swordCount ?? 0;
-
-    // In sword fights, BOTH sides lose 1 sword per clash one by one!
-    // If player has more swords than enemy, enemy hits 0 first (player wins).
-    // Otherwise player loses all swords one by one and dies when swords reach 0.
-    this.fxQueue.push({ t: 'clash', x: cx, y: cy, win: pCount > eCount ? 1 : 0 });
-
-    if (eCount > 0) {
-      this._dropEnemySword(p, e, eid, cx, cy);
-    }
-    if (pCount > 0) {
-      this._dropPlayerSword(p, pMeta, cx, cy, p.id, e);
-    }
-  }
-
-  _dropPlayerSword(p, pMeta, originX, originY, ignoreId, enemy) {
-    if ((p.swordCount ?? 0) <= 0) return;
-    p.swordCount = Math.max(0, p.swordCount - 1);
-    const droppedSkin =
-      pMeta.swordSkins && pMeta.swordSkins.length > 0 ? pMeta.swordSkins.pop() : p.skinId || 'molten_edge';
-    p.swordSkinsCsv = (pMeta.swordSkins || []).join(',');
-    pMeta.weapons.orbit = p.swordCount;
-    p.weaponsCsv = Object.entries(pMeta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
-    this._syncPlayerSwordGeometry(p);
-    this._scatterSwords(originX, originY, 1, 125 * p.scale, 195 * p.scale, {
-      ignoreId,
-      ignoreTime: 0.7,
-      skinId: droppedSkin,
-    });
-
-    if (p.swordCount <= 0) {
-      this._triggerClashDeath(p, enemy || { id: 'rival', kind: 'crimson_knight', swordCount: 1, skinId: 'molten_edge', isBoss: false });
-    }
-  }
-
-  _dropEnemySword(attacker, e, eid, originX, originY) {
-    if ((e.swordCount ?? 0) <= 0) return;
-    e.swordCount = Math.max(0, e.swordCount - 1);
-    if (e.swordCount <= 0) {
-      this._killEnemy(attacker, e, eid, { fromSwordDepletion: true });
-      return;
-    }
-    this._syncEnemySwordGeometry(e);
-    this._scatterSwords(originX, originY, 1, 85, 145, {
-      ignoreId: eid,
-      ignoreTime: 0.65,
-      skinId: e.skinId,
-    });
   }
 
   _stepWeaponTimers(p, meta, dt, isPvp) {
@@ -523,56 +619,20 @@ export class LocalSimulation {
     };
 
     const w = meta.weapons;
-    if ((w.lightning || 0) > 0) {
-      meta.attackTimers.lightning -= dt;
-      if (meta.attackTimers.lightning <= 0) {
-        meta.attackTimers.lightning = 1.5;
-        const first = findTarget(360);
-        if (first) {
-          const pts = [{ x: p.x, y: p.y }];
-          let cur = first;
-          const used = new Set();
-          for (let i = 0; i < 4 && cur; i++) {
-            used.add(cur.id);
-            pts.push({ x: cur.x, y: cur.y });
-            if (this.enemies.has(cur.id)) {
-              this._damageEnemy(p, meta, cur, cur.id, p.swordDamage * 1.05, cur.x, cur.y, false);
-            } else if (isPvp && this.players.has(cur.id)) {
-              this._damagePlayer(p, meta, cur, p.swordDamage * 0.6, cur.x, cur.y);
-            }
-            let next = null;
-            let nd = 210;
-            this.enemies.forEach((e) => {
-              if (used.has(e.id)) return;
-              const d = Math.hypot(e.x - cur.x, e.y - cur.y);
-              if (d < nd) {
-                nd = d;
-                next = e;
-              }
-            });
-            cur = next;
-          }
-          this.fxQueue.push({ t: 'lightning', pts });
-        }
-      }
-    }
     if ((w.shadow || 0) > 0) {
       meta.attackTimers.shadow -= dt;
       if (meta.attackTimers.shadow <= 0) {
-        meta.attackTimers.shadow = 1.4;
+        meta.attackTimers.shadow = 1.6;
         const t = findTarget(340);
         if (t) {
           this.fxQueue.push({ t: 'shadow', x: t.x, y: t.y });
           if (this.enemies.has(t.id)) {
             this._damageEnemy(p, meta, t, t.id, p.swordDamage * 1.75, t.x, t.y, false, true);
           } else if (isPvp && this.players.has(t.id)) {
-            this._damagePlayer(p, meta, t, p.swordDamage * 0.85, t.x, t.y);
+            this._damagePlayer(p, meta, t, 1, t.x, t.y);
           }
         }
       }
-    }
-    if ((w.blast || 0) > 0) {
-      meta.attackTimers.blast = Math.max(0, (meta.attackTimers.blast || 0) - dt);
     }
   }
 
@@ -634,7 +694,7 @@ export class LocalSimulation {
           if (consumed || rid === owner.id || !r.alive || r.invulnTimer > 0 || pm.hitSet.has(rid)) return;
           if (Math.hypot(r.x - proj.x, r.y - proj.y) < proj.radius + 24 * r.scale) {
             pm.hitSet.add(rid);
-            this._damagePlayer(owner, ownerMeta, r, pm.damage * 0.6, proj.x, proj.y);
+            this._damagePlayer(owner, ownerMeta, r, 1, proj.x, proj.y);
             pm.pierce -= 1;
             if (pm.pierce <= 0) consumed = true;
           }
@@ -649,100 +709,57 @@ export class LocalSimulation {
   }
 
   _damageEnemy(attacker, attackerMeta, enemy, eid, rawDmg, hx, hy, applyBurn, forceCrit = false) {
-    // If enemy has equal or more swords, body strike turns into a mutual sword clash (both lose 1 sword)
-    if ((enemy.swordCount ?? 0) >= (attacker.swordCount ?? 0)) {
+    if (enemy.swordCount >= attacker.swordCount) {
       const dx = enemy.x - attacker.x;
       const dy = enemy.y - attacker.y;
       const d = Math.hypot(dx, dy) || 1;
-      enemy.x = clamp(enemy.x + (dx / d) * 18, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-      enemy.y = clamp(enemy.y + (dy / d) * 18, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-      this.fxQueue.push({ t: 'clash', x: hx, y: hy, win: 0 });
-      this._dropEnemySword(attacker, enemy, eid, hx, hy);
-      this._dropPlayerSword(attacker, attackerMeta, hx, hy, attacker.id, enemy);
+      enemy.x += (dx / d) * 18;
+      enemy.y += (dy / d) * 18;
+      this._scatterPlayerSwords(attacker, attackerMeta, enemy);
       return;
     }
 
-    const isCrit = forceCrit || Math.random() < attackerMeta.critChance;
-    const advantageBonus = 1 + Math.max(0, (attacker.swordCount ?? 0) - (enemy.swordCount ?? 0)) * 0.25;
-    const dmg = Math.round(rawDmg * advantageBonus * (isCrit ? 1.85 : 1));
-    enemy.hp -= dmg;
+    const drop = Math.min(enemy.swordCount, attacker.swordCount - enemy.swordCount >= 3 ? 2 : 1);
+    enemy.swordCount = Math.max(0, enemy.swordCount - drop);
+    enemy.hp = enemy.swordCount;
 
     const dx = enemy.x - attacker.x;
     const dy = enemy.y - attacker.y;
     const d = Math.hypot(dx, dy) || 1;
-    const kb = enemy.isBoss ? 8 : 22;
-    enemy.x = clamp(enemy.x + (dx / d) * kb, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-    enemy.y = clamp(enemy.y + (dy / d) * kb, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+    const kb = enemy.isBoss ? 10 : 24;
+    enemy.x += (dx / d) * kb;
+    enemy.y += (dy / d) * kb;
 
     if (applyBurn) {
       enemy.burning = true;
       const em = this.enemyMeta.get(eid);
       if (em) {
-        em.burnTimer = 3.0;
+        em.burnTimer = 2.5;
         em.burnOwnerId = attacker.id;
       }
     }
 
-    // Apply Frost Chill power from Glacial Fang blades
-    if ((attackerMeta.weapons?.frost || 0) > 0) {
-      enemy.chilled = true;
-      const em = this.enemyMeta.get(eid);
-      if (em) em.chillTimer = 2.6;
-    }
+    this.fxQueue.push({ t: 'dmg', x: hx, y: hy, v: `-${drop}⚔`, c: forceCrit ? 1 : 0 });
 
-    // Apply Venom Toxic DoT from Venom Katana blades
-    if ((attackerMeta.weapons?.venom || 0) > 0) {
-      enemy.poisoned = true;
-      const em = this.enemyMeta.get(eid);
-      if (em) {
-        em.poisonTimer = 3.2;
-        em.poisonOwnerId = attacker.id;
-      }
-    }
-
-    // Apply Vampiric Leech healing from Blood Reaver blades
-    if ((attackerMeta.weapons?.leech || 0) > 0 && attacker.alive) {
-      attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.min(8, 2 + attackerMeta.weapons.leech));
-    }
-
-    // Trigger Blast Wave AoE shockwave from Ember Serpent blades
-    if ((attackerMeta.weapons?.blast || 0) > 0 && (attackerMeta.attackTimers?.blast || 0) <= 0) {
-      attackerMeta.attackTimers.blast = 0.85;
-      const blastR = 110;
-      this.fxQueue.push({ t: 'explosion', x: hx, y: hy, r: blastR });
-      this.enemies.forEach((ae, aeid) => {
-        if (aeid === eid) return;
-        if (Math.hypot(ae.x - hx, ae.y - hy) <= blastR + ae.radius) {
-          ae.hp -= Math.round(rawDmg * 0.55);
-          if (ae.hp <= 0) {
-            this._killEnemy(attacker, ae, aeid);
-          }
-        }
-      });
-    }
-
-    if (attacker.id === this.localId) {
-      this.fxQueue.push({ t: 'dmg', x: hx, y: hy, v: dmg, c: isCrit ? 1 : 0 });
-    }
-
-    if (enemy.hp <= 0) {
+    if (enemy.swordCount <= 0) {
       this._killEnemy(attacker, enemy, eid);
-    } else if ((enemy.swordCount ?? 0) > 0) {
-      this._dropEnemySword(attacker, enemy, eid, hx, hy);
+    } else {
+      enemy.swordRange = Math.max(68, 68 + enemy.swordCount * 3);
+      enemy.scale = Math.max(1, (enemy.isBoss ? 1.45 : 1) + Math.max(0, enemy.swordCount - 1) * 0.025);
+      this._scatterSwords(enemy.x, enemy.y, drop, 75, 145);
     }
   }
 
-  _killEnemy(attacker, enemy, eid, opts = {}) {
+  _killEnemy(attacker, enemy, eid) {
     if (!this.enemies.has(eid)) return;
+    const remainingSwords = Math.max(1, enemy.swordCount || 1);
     this.enemies.delete(eid);
     this.enemyMeta.delete(eid);
     attacker.kills += 1;
-    attacker.score += enemy.isBoss ? 500 : 40 + (enemy.swordCount || 1) * 10;
+    attacker.score += enemy.isBoss ? 500 : 40 + remainingSwords * 10;
     this.fxQueue.push({ t: 'clash', x: enemy.x, y: enemy.y, win: 1 });
 
-    // Scatter defeated enemy's remaining blades (or 1 final blade if depleted sword-by-sword)
-    const scatterCount = opts.fromSwordDepletion ? 1 : Math.min(6, Math.max(1, enemy.swordCount || 1));
-    this._scatterSwords(enemy.x, enemy.y, scatterCount, 50, 145, { skinId: enemy.skinId });
+    this._scatterSwords(enemy.x, enemy.y, Math.min(14, remainingSwords), 55, 155);
 
     if (enemy.isBoss) {
       attacker.bossKills += 1;
@@ -751,31 +768,83 @@ export class LocalSimulation {
       for (let i = 0; i < 8; i++) {
         this._spawnOrb(i % 2 === 0 ? 'xp_large' : 'coin', enemy.x + (Math.random() - 0.5) * 90, enemy.y + (Math.random() - 0.5) * 90, i % 2 === 0 ? 45 : 25);
       }
-      this._spawnOrb('heal', enemy.x, enemy.y, 45);
     } else {
       this._spawnOrb(Math.random() < 0.35 ? 'coin' : 'xp', enemy.x + (Math.random() - 0.5) * 30, enemy.y + (Math.random() - 0.5) * 30, Math.random() < 0.35 ? 10 : 18);
     }
+
+    this.fxQueue.push({
+      t: 'kill_feed',
+      killer: attacker?.name || 'Blade Rival',
+      victim: enemy.name || 'Arena Guard',
+      msg: '',
+    });
+
+    if (attacker.id === this.localId) {
+      this.fxQueue.push({
+        t: 'gratitude',
+        playerId: attacker.id,
+        text: `${attacker.name} killed ${enemy.name || 'Guard'}! ${getKillGratitude(attacker.kills)}`,
+      });
+    }
   }
 
-  _damagePlayer(attacker, attackerMeta, victim, rawDmg, hx, hy) {
-    const red = Math.min(0.55, (victim.shieldCount || 0) * 0.14);
-    const dmg = Math.max(4, Math.round(rawDmg * (1 - red)));
-    victim.hp -= dmg;
-    this.fxQueue.push({ t: 'dmg', x: hx, y: hy, v: dmg, c: 2 });
+  _damagePlayer(attacker, attackerMeta, victim, dropCountInput, hx, hy) {
+    if (!victim.alive || victim.invulnTimer > 0) return;
 
-    if (victim.hp <= 0) {
+    victim.invulnTimer = 0.55;
+    const drop = Math.min(victim.swordCount, Math.max(1, Math.min(3, Math.round(dropCountInput || 1))));
+    victim.swordCount = Math.max(0, victim.swordCount - drop);
+    victim.hp = victim.swordCount;
+    victim.maxHp = Math.max(1, victim.swordCount);
+
+    const victimMeta = this.playerMeta.get(victim.id);
+    if (victimMeta) {
+      victimMeta.weapons.orbit = victim.swordCount;
+      victim.weaponsCsv = Object.entries(victimMeta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
+    }
+    victim.swordRange = Math.max(76, 80 + victim.swordCount * 4);
+    this._recalcPlayerScale(victim);
+
+    if (drop > 0) {
+      this._scatterSwords(victim.x, victim.y, drop, 120 * victim.scale, 210 * victim.scale);
+    }
+
+    this.fxQueue.push({ t: 'dmg', x: hx, y: hy, v: `-${drop}⚔`, c: 2 });
+
+    if (attacker) {
+      const dx = victim.x - attacker.x;
+      const dy = victim.y - attacker.y;
+      const d = Math.hypot(dx, dy) || 1;
+      victim.x = clamp(victim.x + (dx / d) * 34, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+      victim.y = clamp(victim.y + (dy / d) * 34, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+    }
+
+    if (victim.swordCount <= 0) {
       victim.hp = 0;
       victim.alive = false;
-      victim.respawnTimer = 4.0;
-      attacker.pvpKills += 1;
-      attacker.kills += 1;
-      attacker.score += 250;
-      attacker.coins += 20;
+      victim.respawnTimer = Number((2 + Math.random() * 3).toFixed(2));
+      if (attacker && attacker.id !== victim.id) {
+        attacker.pvpKills += 1;
+        attacker.kills += 1;
+        attacker.score += 250;
+        attacker.coins += 20;
+        if (attacker.id === this.localId) {
+          this.fxQueue.push({
+            t: 'gratitude',
+            playerId: attacker.id,
+            text: `${attacker.name} killed ${victim.name}! ${getKillGratitude(attacker.kills)}`,
+          });
+        }
+      }
+
+      for (let i = 0; i < 4; i++) {
+        this._spawnOrb('xp_large', victim.x + (Math.random() - 0.5) * 60, victim.y + (Math.random() - 0.5) * 60, 28);
+      }
 
       const msg = attackerMeta?.deathMessage || DEFAULT_DEATH_MESSAGE;
       this.fxQueue.push({
         t: 'kill_feed',
-        killer: attacker.name,
+        killer: attacker?.name || 'Blade Rival',
         victim: victim.name,
         msg: attackerMeta?.publicKillAnnounce ? msg : '',
       });
@@ -783,10 +852,10 @@ export class LocalSimulation {
       if (victim.id === this.localId) {
         this.paused = true;
         this.onKilled?.({
-          killerId: attacker.id,
-          killerName: attacker.name,
-          killerCharacterId: attacker.characterId,
-          killerSkinId: attacker.skinId,
+          killerId: attacker?.id || 'rival',
+          killerName: attacker?.name || 'Blade Rival',
+          killerCharacterId: attacker?.characterId || 'crimson_knight',
+          killerSkinId: attacker?.skinId || 'molten_edge',
           deathMessage: msg,
           survivalTime: Math.floor(this.matchTime),
           kills: victim.kills,
@@ -807,16 +876,14 @@ export class LocalSimulation {
       p.xp -= p.xpToNext;
       p.level += 1;
       p.xpToNext = Math.round(p.xpToNext * 1.28 + 18);
-      p.maxHp += 15;
-      p.hp = Math.min(p.maxHp, p.hp + 25);
-      meta.speed = Math.min(390, Math.round(meta.speed * 1.03));
+      meta.speed = Math.min(480, Math.round(meta.speed * 1.03));
 
-      // Automatically power up blades & unlock skills on level up without interrupting gameplay
+      // Grant +1 Blade & power surge on level up (no rotating blue shields or blue enemy lines)
       this._collectSword(p, meta);
       p.swordDamage = Math.round(p.swordDamage * 1.1);
       p.swordOrbitSpeed = Math.min(9.5, Number((p.swordOrbitSpeed + 0.16).toFixed(2)));
 
-      const milestoneWeapons = ['fire', 'shield', 'lightning', 'shadow'];
+      const milestoneWeapons = ['fire', 'shadow'];
       const wId = milestoneWeapons[(p.level - 2) % milestoneWeapons.length];
       if (wId) {
         this._applyUpgrade(p, meta, { category: 'weapon', weaponId: wId });
@@ -831,12 +898,14 @@ export class LocalSimulation {
   _applyUpgrade(p, meta, choice) {
     if (choice.category === 'weapon') {
       const wId = choice.weaponId;
+      if (wId === 'shield' || wId === 'lightning') return;
       meta.weapons[wId] = (meta.weapons[wId] || 0) + 1;
       if (wId === 'orbit') {
-        p.swordCount = Math.min(24, p.swordCount + 1);
-        this._syncPlayerSwordGeometry(p);
-      } else if (wId === 'shield') {
-        p.shieldCount = Math.min(4, p.shieldCount + 1);
+        p.swordCount = Math.min(30, p.swordCount + 1);
+        p.swordRange = Math.min(220, p.swordRange + 4);
+        p.hp = p.swordCount;
+        p.maxHp = Math.max(1, p.swordCount);
+        this._recalcPlayerScale(p);
       }
       for (const evo of WEAPON_EVOLUTIONS) {
         if (!meta.evolutions.has(evo.id) && evo.requires.every((r) => (meta.weapons[r] || 0) > 0)) {
@@ -849,96 +918,43 @@ export class LocalSimulation {
     } else if (choice.category === 'stat') {
       if (choice.stat === 'damage') p.swordDamage = Math.round(p.swordDamage * 1.18);
       if (choice.stat === 'orbitSpeed') p.swordOrbitSpeed = Math.min(9.5, Number((p.swordOrbitSpeed * 1.22).toFixed(2)));
-      if (choice.stat === 'range') p.swordRange = Math.min(98, Math.round(p.swordRange * 1.1));
-      if (choice.stat === 'hp') {
-        p.maxHp += 35;
-        p.hp = Math.min(p.maxHp, p.hp + 40);
-      }
-      if (choice.stat === 'speed') meta.speed = Math.min(390, Math.round(meta.speed * 1.12));
+      if (choice.stat === 'range') p.swordRange = Math.min(220, Math.round(p.swordRange * 1.15));
+      if (choice.stat === 'speed') meta.speed = Math.min(480, Math.round(meta.speed * 1.12));
     }
     p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
   }
 
-  _syncPlayerSwordGeometry(p) {
-    const count = Math.max(0, p.swordCount ?? 0);
-    const swordFactor = count <= 1 ? 0.68 : 0.76 + (count - 2) * 0.022;
-    p.scale = Math.min(1.18, Number((swordFactor + Math.max(0, (p.level || 1) - 1) * 0.006).toFixed(3)));
-    p.swordRange = Math.round(clamp(46 + Math.max(0, count - 1) * 2.8, 46, 98));
-    // Individual sword size remains compact and constant across the game
-    p.swordScale = 0.58;
-  }
-
-  _syncEnemySwordGeometry(e) {
-    const count = Math.max(0, e.swordCount ?? 0);
-    const baseScale = e.isBoss ? 1.02 + Math.max(0, count - 4) * 0.014 : count <= 1 ? 0.68 : 0.76 + (count - 2) * 0.02;
-    e.scale = Math.max(0.66, Math.min(e.isBoss ? 1.24 : 1.12, Number(baseScale.toFixed(3))));
-    e.swordRange = e.isBoss
-      ? Math.round(clamp(62 + count * 2.0, 62, 102))
-      : Math.round(clamp(44 + Math.max(0, count - 1) * 2.6, 44, 92));
-    // Individual enemy sword size remains compact and constant
-    e.swordScale = e.isBoss ? 0.68 : 0.56;
-  }
-
   _recalcPlayerScale(p) {
-    this._syncPlayerSwordGeometry(p);
+    p.scale = Math.min(2.35, Number((1 + Math.max(0, p.swordCount - 2) * 0.045 + Math.max(0, p.level - 1) * 0.02).toFixed(3)));
   }
 
-  _spawnOrb(kind, x, y, value, opts = {}) {
-    if (this.orbs.size >= 240 && kind !== 'sword') return;
-    if (this.orbs.size >= 380) return;
+  _spawnOrb(kind, x, y, value) {
+    if (this.orbs.size >= 320 && kind !== 'sword') return;
+    if (this.orbs.size >= 520) return;
     const id = `lo_${this.nextId++}`;
-    const skinId =
-      kind === 'sword'
-        ? opts.skinId || SWORD_SKINS[Math.floor(Math.random() * SWORD_SKINS.length)].id
-        : '';
     this.orbs.set(id, {
       id,
       kind,
-      skinId,
       x: clamp(x, -ARENA_RADIUS + 40, ARENA_RADIUS - 40),
       y: clamp(y, -ARENA_RADIUS + 40, ARENA_RADIUS - 40),
-      vx: opts.vx || 0,
-      vy: opts.vy || 0,
-      flying: Boolean(opts.vx || opts.vy),
-      ignoreId: opts.ignoreId || '',
-      ignoreTimer: opts.ignoreTime || 0,
       value,
     });
   }
 
-  _stepOrbs(dt) {
-    const drag = Math.pow(0.025, dt);
-    this.orbs.forEach((orb) => {
-      if (orb.ignoreTimer > 0) {
-        orb.ignoreTimer = Math.max(0, orb.ignoreTimer - dt);
-      }
-      if (orb.flying) {
-        orb.x = clamp(orb.x + orb.vx * dt, -ARENA_RADIUS + 40, ARENA_RADIUS - 40);
-        orb.y = clamp(orb.y + orb.vy * dt, -ARENA_RADIUS + 40, ARENA_RADIUS - 40);
-        orb.vx *= drag;
-        orb.vy *= drag;
-        if (Math.hypot(orb.vx, orb.vy) < 18) {
-          orb.vx = 0;
-          orb.vy = 0;
-          orb.flying = false;
-        }
-      }
-    });
-  }
-
-  _scatterSwords(x, y, count, minDist = 65, maxDist = 145, opts = {}) {
+  _scatterSwords(x, y, count, minDist = 65, maxDist = 145) {
+    if (count <= 0) return;
     const baseAng = Math.random() * Math.PI * 2;
+    const pts = [];
     for (let i = 0; i < count; i++) {
-      const ang = baseAng + (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const ang = baseAng + (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
       const dist = minDist + Math.random() * (maxDist - minDist);
-      const speed = dist * 3.5;
-      this._spawnOrb('sword', x, y, 1, {
-        vx: Math.cos(ang) * speed,
-        vy: Math.sin(ang) * speed,
-        ignoreId: opts.ignoreId || '',
-        ignoreTime: opts.ignoreTime || 0,
-        skinId: opts.skinId,
-      });
+      const tx = clamp(x + Math.cos(ang) * dist, -ARENA_RADIUS + 45, ARENA_RADIUS - 45);
+      const ty = clamp(y + Math.sin(ang) * dist, -ARENA_RADIUS + 45, ARENA_RADIUS - 45);
+      this._spawnOrb('sword', tx, ty, 1);
+      pts.push({ x: Math.round(tx), y: Math.round(ty) });
+    }
+    if (pts.length > 0) {
+      this.fxQueue.push({ t: 'scatter_swords', ox: Math.round(x), oy: Math.round(y), pts });
     }
   }
 
@@ -947,24 +963,22 @@ export class LocalSimulation {
     if (!isStationaryHit && p.invulnTimer > 0) return;
     if (isStationaryHit && p.invulnTimer > 1.0) return;
 
-    if (!isStationaryHit) {
-      p.invulnTimer = 0.42;
-    }
+    p.invulnTimer = isStationaryHit ? 0.55 : 0.65;
 
-    const dropCount = (p.swordCount ?? 0) > 0 ? 1 : 0;
+    const diff = Math.max(1, (enemy?.swordCount || p.swordCount) - p.swordCount + 1);
+    const maxDrop = isStationaryHit ? 1 : Math.max(1, Math.min(3, Math.ceil(diff / 2)));
+    const dropCount = Math.min(p.swordCount, maxDrop);
+
     if (dropCount > 0) {
       p.swordCount = Math.max(0, p.swordCount - dropCount);
-      const droppedSkin =
-        meta.swordSkins && meta.swordSkins.length > 0 ? meta.swordSkins.pop() : p.skinId || 'molten_edge';
-      p.swordSkinsCsv = (meta.swordSkins || []).join(',');
+      p.hp = p.swordCount;
+      p.maxHp = Math.max(1, p.swordCount);
+      p.swordRange = Math.max(76, 80 + p.swordCount * 4);
       meta.weapons.orbit = p.swordCount;
       p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
-      this._syncPlayerSwordGeometry(p);
-      this._scatterSwords(p.x, p.y, dropCount, 120 * p.scale, 185 * p.scale, {
-        ignoreId: p.id,
-        ignoreTime: 0.65,
-        skinId: droppedSkin,
-      });
+      this._recalcPlayerScale(p);
+      this._scatterSwords(p.x, p.y, dropCount, 125 * p.scale, 205 * p.scale);
+      this.fxQueue.push({ t: 'dmg', x: p.x, y: p.y - 14, v: `-${dropCount}⚔`, c: 2 });
     }
 
     if (enemy) {
@@ -972,10 +986,10 @@ export class LocalSimulation {
       const dy = p.y - enemy.y;
       const d = Math.hypot(dx, dy) || 1;
       if (!isStationaryHit) {
-        p.x = clamp(p.x + (dx / d) * 26, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-        p.y = clamp(p.y + (dy / d) * 26, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-        enemy.x = clamp(enemy.x - (dx / d) * 26, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
-        enemy.y = clamp(enemy.y - (dy / d) * 26, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+        p.x = clamp(p.x + (dx / d) * 34, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+        p.y = clamp(p.y + (dy / d) * 34, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+        enemy.x = clamp(enemy.x - (dx / d) * 38, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
+        enemy.y = clamp(enemy.y - (dy / d) * 38, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
       } else {
         enemy.x = clamp(enemy.x - (dx / d) * 10, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
         enemy.y = clamp(enemy.y - (dy / d) * 10, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
@@ -983,106 +997,61 @@ export class LocalSimulation {
     }
     this.fxQueue.push({ t: 'clash', x: p.x, y: p.y, win: 0 });
 
-    if ((p.swordCount ?? 0) <= 0) {
-      this._triggerClashDeath(p, enemy || { id: 'rival', kind: 'crimson_knight', swordCount: 1, skinId: 'molten_edge', isBoss: false });
+    if (p.swordCount <= 0) {
+      this._triggerClashDeath(p, enemy || { id: 'monster', kind: 'crimson_knight', swordCount: 1, isBoss: false });
     }
   }
 
-  _grantSkinPower(p, meta, skinId, showFx = true) {
-    const skin = SWORD_SKINS.find((s) => s.id === skinId) || SWORD_SKINS[0];
-    if (!skin?.powerId) return;
-    const pid = skin.powerId;
-    meta.weapons[pid] = Math.min(8, (meta.weapons[pid] || 0) + 1);
-
-    if (pid === 'shield') {
-      p.shieldCount = Math.min(4, p.shieldCount + 1);
-      p.hp = Math.min(p.maxHp, p.hp + 12);
-    } else if (pid === 'shadow') {
-      meta.critChance = Math.min(0.65, Number((meta.critChance + 0.04).toFixed(2)));
-    } else if (pid === 'venom') {
-      meta.speed = Math.min(410, Math.round(meta.speed * 1.03));
-      p.swordOrbitSpeed = Math.min(9.8, Number((p.swordOrbitSpeed + 0.18).toFixed(2)));
-    } else if (pid === 'leech') {
-      p.swordDamage = Math.round(p.swordDamage * 1.05);
-      p.hp = Math.min(p.maxHp, p.hp + 8);
-    } else if (pid === 'fire' || pid === 'blast') {
-      p.swordDamage += 2;
-    }
-
-    for (const evo of WEAPON_EVOLUTIONS) {
-      if (!meta.evolutions.has(evo.id) && evo.requires.every((r) => (meta.weapons[r] || 0) > 0)) {
-        meta.evolutions.add(evo.id);
-        p.swordDamage = Math.round(p.swordDamage * 1.2);
-        p.evolutionsCsv = Array.from(meta.evolutions).join(',');
-        this.fxQueue.push({ t: 'evo', playerId: p.id, name: evo.name });
-      }
-    }
-
-    p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
-    if (showFx && p.id === this.localId) {
-      this.fxQueue.push({ t: 'power', x: p.x, y: p.y - 28, label: `+${skin.powerName}`, color: skin.powerColor || '#FBBF24' });
-    }
-  }
-
-  _collectSword(p, meta, skinId = null) {
-    const pickedSkin = skinId || p.skinId || 'molten_edge';
-    if (!Array.isArray(meta.swordSkins)) meta.swordSkins = [];
-
-    if (p.swordCount < 24) {
+  _collectSword(p, meta) {
+    if (p.swordCount < 30) {
       p.swordCount += 1;
-      meta.swordSkins.push(pickedSkin);
-      p.swordSkinsCsv = meta.swordSkins.join(',');
+      p.hp = p.swordCount;
+      p.maxHp = Math.max(1, p.swordCount);
+      p.swordRange = Math.min(220, p.swordRange + 4);
       meta.weapons.orbit = p.swordCount;
+      p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
     } else {
       p.swordDamage += 3;
     }
-
-    this._grantSkinPower(p, meta, pickedSkin, true);
-    this._syncPlayerSwordGeometry(p);
+    this._recalcPlayerScale(p);
     p.swordDamage += 2;
-    p.swordOrbitSpeed = Math.min(9.8, Number((p.swordOrbitSpeed + 0.12).toFixed(2)));
+    p.swordOrbitSpeed = Math.min(9.5, Number((p.swordOrbitSpeed + 0.12).toFixed(2)));
     p.score += 25;
   }
 
   _collectEnemySword(e) {
     if (e.swordCount < 25) {
       e.swordCount += 1;
-      this._syncEnemySwordGeometry(e);
+      e.hp = e.swordCount;
+      e.maxHp = Math.max(e.maxHp, e.swordCount);
+      e.swordRange = Math.min(165, e.swordRange + 3);
+      e.scale = Math.min(1.6, (e.isBoss ? 1.45 : 1) + (e.swordCount - 1) * 0.025);
     }
     e.swordOrbitSpeed = Math.min(8.8, Number((e.swordOrbitSpeed + 0.12).toFixed(2)));
-    e.maxHp += 15;
-    e.hp += 15;
   }
 
   _getMaxEnemiesForLevel(level) {
     if (level <= 1) return 1;
     if (level === 2) return 2;
-    if (level === 3) return 4;
-    if (level === 4) return 6;
-    if (level === 5) return 9;
-    return Math.min(45, 9 + (level - 5) * 3);
+    if (level === 3) return 3;
+    if (level === 4) return 4;
+    return Math.min(8, level);
   }
 
-  _stepSpawning(dt) {
+  _stepSpawning(dt, swordOrbsCount) {
     const local = this.players.get(this.localId);
     if (!local) return;
     const threatLevel = Math.max(1, local.level || 1);
 
-    // Keep diverse skinned swords scattered around the arena
     this.swordSpawnTimer -= dt;
     if (this.swordSpawnTimer <= 0) {
-      this.swordSpawnTimer = 0.85;
-      let swordOrbs = 0;
-      this.orbs.forEach((o) => {
-        if (o.kind === 'sword') swordOrbs++;
-      });
-      if (swordOrbs < 65) {
-        const toSpawn = Math.min(4, 65 - swordOrbs);
+      this.swordSpawnTimer = 0.75;
+      if (swordOrbsCount < 165) {
+        const toSpawn = Math.min(10, 165 - swordOrbsCount);
         for (let i = 0; i < toSpawn; i++) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 100 + Math.random() * (ARENA_RADIUS - 180);
-          const randomSkin = SWORD_SKINS[Math.floor(Math.random() * SWORD_SKINS.length)].id;
-          this._spawnOrb('sword', Math.cos(ang) * r, Math.sin(ang) * r, 1, { skinId: randomSkin });
+          const r = 140 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 260);
+          this._spawnOrb('sword', Math.cos(ang) * r, Math.sin(ang) * r, 1);
         }
       }
     }
@@ -1139,44 +1108,37 @@ export class LocalSimulation {
       : 1 + Math.floor(Math.random() * maxSwords);
 
     const swordSkin = SWORD_SKINS[Math.floor(Math.random() * SWORD_SKINS.length)].id;
-    const maxHp = isBoss ? Math.round(700 * ws) : Math.round((45 + initialSwords * 10) * ws);
+
     const enemyName = isBoss
       ? kind === 'void_warlord'
         ? 'Void Champion'
         : kind === 'frost_warden'
         ? 'Frost Sovereign'
         : 'Molten Warlord'
-      : BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)] || 'Rival';
-    const enemyLevel = isBoss ? Math.max(2, threatLevel + 1) : Math.max(1, threatLevel);
+      : BOT_NAMES[(this.nextId + Math.floor(Math.random() * BOT_NAMES.length)) % BOT_NAMES.length];
 
-    const enemyObj = {
+    this.enemies.set(id, {
       id,
       name: enemyName,
-      level: enemyLevel,
       kind,
       skinId: swordSkin,
       isBoss,
       x,
       y,
-      hp: maxHp,
-      maxHp,
-      radius: isBoss ? 28 : 19,
-      scale: 0.76,
+      hp: initialSwords,
+      maxHp: Math.max(1, initialSwords),
+      radius: isBoss ? 36 : 24,
+      scale: isBoss ? 1.45 : 1 + (initialSwords - 1) * 0.025,
       swordCount: initialSwords,
       swordOrbitSpeed: 4.2 + Math.min(3.0, initialSwords * 0.14),
-      swordRange: 46,
-      swordScale: 0.56,
+      swordRange: isBoss ? 98 : 68 + initialSwords * 3,
       orbitAngle: Math.random() * Math.PI * 2,
       burning: false,
-      chilled: false,
-      poisoned: false,
       telegraphTimer: 0,
       telegraphX: 0,
       telegraphY: 0,
       telegraphRadius: 0,
-    };
-    this._syncEnemySwordGeometry(enemyObj);
-    this.enemies.set(id, enemyObj);
+    });
     const baseSpeed = isBoss ? 132 : 148;
     this.enemyMeta.set(id, {
       speed: Math.round(baseSpeed * speedMult),
@@ -1184,34 +1146,19 @@ export class LocalSimulation {
       burnTimer: 0,
       burnTick: 0,
       burnOwnerId: null,
-      chillTimer: 0,
-      poisonTimer: 0,
-      poisonTick: 0,
-      poisonOwnerId: null,
       attackCooldown: 0,
-      swordClashCd: new Map(),
       bossAbilityTimer: 4.5,
       targetSwordCount: Math.max(initialSwords + 1, Math.min(14, threatLevel + 1)),
     });
   }
 
-  _stepEnemies(dt) {
+  _stepEnemies(dt, alivePlayers, swordOrbs) {
     this.enemies.forEach((e, eid) => {
       const em = this.enemyMeta.get(eid);
       if (!em) return;
       if (em.attackCooldown > 0) em.attackCooldown -= dt;
-      em.swordClashCd.forEach((t, k) => {
-        if (t - dt <= 0) em.swordClashCd.delete(k);
-        else em.swordClashCd.set(k, t - dt);
-      });
 
-      if (em.chillTimer > 0) {
-        em.chillTimer -= dt;
-        if (em.chillTimer <= 0) e.chilled = false;
-      }
-
-      const chillSpinMult = e.chilled ? 0.65 : 1;
-      e.orbitAngle = (e.orbitAngle + e.swordOrbitSpeed * chillSpinMult * dt) % (Math.PI * 2);
+      e.orbitAngle = (e.orbitAngle + e.swordOrbitSpeed * dt) % (Math.PI * 2);
 
       if (em.burnTimer > 0) {
         em.burnTimer -= dt;
@@ -1228,35 +1175,23 @@ export class LocalSimulation {
         if (em.burnTimer <= 0) e.burning = false;
       }
 
-      if (em.poisonTimer > 0) {
-        em.poisonTimer -= dt;
-        em.poisonTick -= dt;
-        if (em.poisonTick <= 0) {
-          em.poisonTick = 0.6;
-          e.hp -= 10;
-          if (e.hp <= 0) {
-            const owner = this.players.get(em.poisonOwnerId);
-            if (owner) this._killEnemy(owner, e, eid);
-            return;
-          }
-        }
-        if (em.poisonTimer <= 0) e.poisoned = false;
-      }
-
       if (e.isBoss) {
         if (e.telegraphTimer > 0) {
           e.telegraphTimer -= dt;
           if (e.telegraphTimer <= 0) {
             e.telegraphTimer = 0;
             this.fxQueue.push({ t: 'boss_slam', x: e.telegraphX, y: e.telegraphY, r: e.telegraphRadius });
-            this.players.forEach((p) => {
-              if (!p.alive || p.invulnTimer > 0) return;
-              if (Math.hypot(p.x - e.telegraphX, p.y - e.telegraphY) <= e.telegraphRadius) {
-                if (e.swordCount < p.swordCount) return;
+            const rSq = e.telegraphRadius * e.telegraphRadius;
+            for (let i = 0; i < alivePlayers.length; i++) {
+              const p = alivePlayers[i];
+              if (!p.alive || p.invulnTimer > 0 || e.swordCount < p.swordCount) continue;
+              const dx = p.x - e.telegraphX;
+              const dy = p.y - e.telegraphY;
+              if (dx * dx + dy * dy <= rSq) {
                 const om = this.playerMeta.get(p.id);
                 if (om) this._scatterPlayerSwords(p, om, e);
               }
-            });
+            }
             e.telegraphRadius = 0;
           }
         } else {
@@ -1271,165 +1206,115 @@ export class LocalSimulation {
         }
       }
 
-      // Enemy collects sword pickups around the arena (respecting brief drop ignoreTimer)
-      const ePickupR = 56 * e.scale;
-      this.orbs.forEach((orb, oid) => {
-        if (orb.kind !== 'sword') return;
-        if (orb.ignoreTimer > 0 && orb.ignoreId === eid) return;
-        if (Math.hypot(orb.x - e.x, orb.y - e.y) < ePickupR) {
-          this._collectEnemySword(e);
-          this.orbs.delete(oid);
-        }
-      });
-
-      // Find nearest alive player and nearest sword orb
-      let targetPlayer = null;
-      let bestPlayerD = Infinity;
-      this.players.forEach((p) => {
-        if (!p.alive) return;
-        const d = Math.hypot(p.x - e.x, p.y - e.y);
-        if (d < bestPlayerD) {
-          bestPlayerD = d;
-          targetPlayer = p;
-        }
-      });
-
+      const ePickupR = 58 * e.scale;
+      const ePickupRSq = ePickupR * ePickupR;
       let nearSword = null;
-      let bestSwordD = 420;
-      this.orbs.forEach((orb) => {
-        if (orb.kind !== 'sword') return;
-        if (orb.ignoreTimer > 0 && orb.ignoreId === eid) return;
-        const d = Math.hypot(orb.x - e.x, orb.y - e.y);
-        if (d < bestSwordD) {
-          bestSwordD = d;
+      let bestSwordDSq = 420 * 420;
+      const ex = e.x;
+      const ey = e.y;
+
+      for (let i = swordOrbs.length - 1; i >= 0; i--) {
+        const entry = swordOrbs[i];
+        const orb = entry.orb;
+        const dx = orb.x - ex;
+        const dy = orb.y - ey;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < ePickupRSq) {
+          this._collectEnemySword(e);
+          this.orbs.delete(entry.id);
+          swordOrbs.splice(i, 1);
+        } else if (dSq < bestSwordDSq) {
+          bestSwordDSq = dSq;
           nearSword = orb;
         }
-      });
+      }
 
-      // Stationary players are vulnerable: enemies rush in close to weaken and kill them
+      let targetPlayer = null;
+      let bestPlayerDSq = Infinity;
+      for (let i = 0; i < alivePlayers.length; i++) {
+        const p = alivePlayers[i];
+        if (!p.alive) continue;
+        const dx = p.x - ex;
+        const dy = p.y - ey;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestPlayerDSq) {
+          bestPlayerDSq = dSq;
+          targetPlayer = p;
+        }
+      }
+
       const targetStationary = targetPlayer ? !this.playerMeta.get(targetPlayer.id)?.isMoving : false;
       const shouldSeekSword =
         nearSword &&
-        !(targetStationary && bestPlayerD < 520) &&
-        (e.swordCount < em.targetSwordCount || (targetPlayer && e.swordCount <= targetPlayer.swordCount && bestSwordD < bestPlayerD * 0.9));
+        !(targetStationary && bestPlayerDSq < 520 * 520) &&
+        (e.swordCount < em.targetSwordCount || (targetPlayer && e.swordCount <= targetPlayer.swordCount && bestSwordDSq < bestPlayerDSq * 0.81));
 
       const moveTarget = shouldSeekSword ? nearSword : targetPlayer;
       if (moveTarget) {
-        const dx = moveTarget.x - e.x;
-        const dy = moveTarget.y - e.y;
-        const d = Math.hypot(dx, dy) || 1;
+        const dx = moveTarget.x - ex;
+        const dy = moveTarget.y - ey;
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
         const eSizeSlow = Math.max(0.55, 1 / (1 + Math.max(0, e.scale - 1) * 0.45));
-        const chillMoveMult = e.chilled ? 0.65 : 1;
-        e.x += (dx / d) * em.speed * eSizeSlow * chillMoveMult * dt;
-        e.y += (dy / d) * em.speed * eSizeSlow * chillMoveMult * dt;
+        e.x += (dx / d) * em.speed * eSizeSlow * dt;
+        e.y += (dy / d) * em.speed * eSizeSlow * dt;
       }
 
-      // Clamp inside arena
-      const distCenter = Math.hypot(e.x, e.y);
-      if (distCenter > ARENA_RADIUS - 32) {
-        const r = (ARENA_RADIUS - 32) / distCenter;
+      const distSqCenter = e.x * e.x + e.y * e.y;
+      const maxR = ARENA_RADIUS - 32;
+      if (distSqCenter > maxR * maxR) {
+        const r = maxR / Math.sqrt(distSqCenter);
         e.x *= r;
         e.y *= r;
       }
 
-      // Enemy Sword Collider vs Player Body + Direct Body Collision
-      const eSwords = this._getSwordColliders(e, e.swordScale || 0.56);
-      this.players.forEach((p) => {
-        if (!p.alive || !this.enemies.has(eid)) return;
-        const pMeta = this.playerMeta.get(p.id);
-        if (!pMeta) return;
-
-        // Check if any enemy sword collider strikes player body
-        if (em.attackCooldown <= 0) {
-          const pBodyR = 20 * p.scale;
-          for (const es of eSwords) {
-            const dMid = Math.hypot(p.x - es.mx, p.y - es.my);
-            const dTip = Math.hypot(p.x - es.tx, p.y - es.ty);
-            if (Math.min(dMid, dTip) < es.radius + pBodyR) {
-              em.attackCooldown = 0.34;
-              if ((e.swordCount ?? 0) >= (p.swordCount ?? 0)) {
-                this._resolveSwordClash(p, pMeta, e, eid, em, es.tx, es.ty);
-              } else if (p.invulnTimer <= 0) {
-                p.invulnTimer = 0.35;
-                this._applyMonsterDamage(p, Math.round(em.damage * 0.55), e.kind);
-              }
-              break;
+      for (let i = 0; i < alivePlayers.length; i++) {
+        const p = alivePlayers[i];
+        if (!p.alive || !this.enemies.has(eid)) continue;
+        const dx = p.x - e.x;
+        const dy = p.y - e.y;
+        const collisionDist = e.radius * 0.95 + 22 * p.scale;
+        if (dx * dx + dy * dy < collisionDist * collisionDist) {
+          const pMeta = this.playerMeta.get(p.id);
+          if (!pMeta) continue;
+          if (!pMeta.isMoving) {
+            if (em.attackCooldown <= 0) {
+              em.attackCooldown = 0.55;
+              this._scatterPlayerSwords(p, pMeta, e, { stationaryHit: true, rawDmg: em.damage });
             }
+          } else if (e.swordCount < p.swordCount) {
+            this._killEnemy(p, e, eid);
+          } else {
+            this._scatterPlayerSwords(p, pMeta, e, { rawDmg: em.damage });
           }
         }
-
-        if (!p.alive || !this.enemies.has(eid)) return;
-
-        // Direct Player <-> Enemy body collision: swords clash one-by-one
-        const dist = Math.hypot(p.x - e.x, p.y - e.y);
-        const collisionDist = e.radius * Math.max(0.85, (e.scale || 1) * 0.8) + 20 * p.scale;
-        if (dist < collisionDist && em.attackCooldown <= 0) {
-          em.attackCooldown = 0.32;
-          const cx = (p.x + e.x) * 0.5;
-          const cy = (p.y + e.y) * 0.5;
-          this._resolveSwordClash(p, pMeta, e, eid, em, cx, cy);
-        }
-      });
+      }
     });
   }
 
   _triggerClashDeath(p, enemy) {
     p.hp = 0;
+    p.swordCount = 0;
     p.alive = false;
     p.respawnTimer = 4.0;
     this.fxQueue.push({ t: 'clash', x: p.x, y: p.y, win: 0 });
 
     if (p.id === this.localId) {
       const charInfo = CHARACTERS.find((c) => c.id === enemy.kind) || CHARACTERS[0];
-      const killerName = enemy.isBoss ? `${charInfo.name} Champion` : charInfo.name;
       this.paused = true;
       this.onKilled?.({
         killerId: enemy.id,
-        killerName,
+        killerName: enemy.isBoss ? `${charInfo.name} Champion` : charInfo.name,
         killerCharacterId: enemy.kind,
         killerSkinId: enemy.skinId || 'molten_edge',
-        deathMessage:
-          (p.swordCount ?? 0) <= 0
-            ? `Out of blades! ${killerName} shattered your last sword.`
-            : `Outbladed! Enemy had ⚔${enemy.swordCount} swords vs your ⚔${p.swordCount}.`,
+        deathMessage: `0 Swords Left! Outbladed by ⚔${enemy.swordCount || 1}.`,
         survivalTime: Math.floor(this.matchTime),
         kills: p.kills,
         bossKills: p.bossKills,
         pvpKills: p.pvpKills,
         score: p.score,
         coins: p.coins,
-        canRespawn: false,
+        canRespawn: true,
       });
-    }
-  }
-
-  _applyMonsterDamage(p, rawDmg, kind) {
-    const red = Math.min(0.55, (p.shieldCount || 0) * 0.14);
-    const dmg = Math.max(3, Math.round(rawDmg * (1 - red)));
-    p.hp -= dmg;
-    this.fxQueue.push({ t: 'dmg', x: p.x, y: p.y - 14, v: dmg, c: 2 });
-
-    if (p.hp <= 0) {
-      p.hp = 0;
-      p.alive = false;
-      p.respawnTimer = 4.0;
-      if (p.id === this.localId) {
-        this.paused = true;
-        this.onKilled?.({
-          killerId: 'monster',
-          killerName: 'Blade Rival',
-          killerCharacterId: kind || 'crimson_knight',
-          killerSkinId: 'molten_edge',
-          deathMessage: 'Collect more swords before clashing!',
-          survivalTime: Math.floor(this.matchTime),
-          kills: p.kills,
-          bossKills: p.bossKills,
-          pvpKills: p.pvpKills,
-          score: p.score,
-          coins: p.coins,
-          canRespawn: false,
-        });
-      }
     }
   }
 }

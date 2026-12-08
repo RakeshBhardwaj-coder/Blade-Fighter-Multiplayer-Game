@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Coins,
+  Loader2,
   Play,
   Settings,
   ShoppingBag,
@@ -23,58 +24,184 @@ import {
   ShopModal,
 } from './components/Modals.jsx';
 import { crazyGames } from './crazygames/CrazyGamesSDK.js';
-import { getGratitudeTitle } from './data/gameConfig.js';
-import { recordLeaderboardResult } from './data/LocalLeaderboard.js';
+import { ARENA_MAPS, CHARACTERS, SWORD_SKINS } from './data/gameConfig.js';
 import { applyMatchRewards, createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
+import { multiplayerClient } from './multiplayer/MultiplayerClient.js';
 import { LocalSimulation } from './systems/LocalSimulation.js';
-import heroArenaImg from './assets/images/menu_hero_arena_1795857454130.jpg';
+import { sanitizeUsername } from './utils/sanitize.js';
 
-const HERO_ART_URL = heroArenaImg;
+const HERO_ART_URL = '/src/assets/images/menu_hero_arena_1795857454130.jpg';
+
+function pickRandomMapId() {
+  return ARENA_MAPS[Math.floor(Math.random() * ARENA_MAPS.length)]?.id || 'forest';
+}
 
 export default function App() {
   const [profile, setProfile] = useState(createDefaultProfile);
   const [screen, setScreen] = useState('menu'); // 'menu' | 'playing'
   const [activeModal, setActiveModal] = useState(null); // 'chars' | 'armory' | 'shop' | 'leaderboard' | 'settings'
-  const [selectedMap, setSelectedMap] = useState('forest');
+  const [selectedMap, setSelectedMap] = useState(pickRandomMapId);
 
-  // Game state
+  // Room & Game state
+  const [isMultiplayer, setIsMultiplayer] = useState(false);
+  const [joiningOnline, setJoiningOnline] = useState(false);
   const [hud, setHud] = useState(null);
   const [deathData, setDeathData] = useState(null);
   const [paused, setPaused] = useState(false);
   const [killFeed, setKillFeed] = useState([]);
   const [banner, setBanner] = useState('');
   const [adPreview, setAdPreview] = useState(null);
+  const [adLoading, setAdLoading] = useState(false);
+  const [adNotice, setAdNotice] = useState('');
+  const [hasAdblock, setHasAdblock] = useState(false);
   const [sdkMuted, setSdkMuted] = useState(false);
+  const [inviteToast, setInviteToast] = useState('');
+  const [nameInput, setNameInput] = useState(() => createDefaultProfile().username);
 
   const localSimRef = useRef(null);
   const sceneRef = useRef(null);
+  const bannerTimerRef = useRef(null);
+  const boostRef = useRef(false);
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
   const updateProfile = useCallback((nextProfile) => {
     setProfile(nextProfile);
+    setNameInput(nextProfile.username);
     soundEngine.applySettings(nextProfile.settings);
     savePlayerProfile(nextProfile);
   }, []);
 
-  // Init CrazyGames SDK & Profile
+  const commitPlayerName = useCallback(
+    (rawName) => {
+      const clean = sanitizeUsername(typeof rawName === 'string' ? rawName : nameInput);
+      setNameInput(clean);
+      if (clean !== profileRef.current.username) {
+        updateProfile({ ...profileRef.current, username: clean });
+      }
+      return clean;
+    },
+    [nameInput, updateProfile]
+  );
+
+  const syncRoomToSdk = useCallback(() => {
+    const share = multiplayerClient.getRoomShareInfo();
+    if (!share) return;
+    crazyGames.updateRoom({
+      roomId: share.roomId,
+      isJoinable: share.isJoinable,
+      inviteParams: {
+        roomId: share.roomId,
+        roomCode: share.roomCode,
+        mapId: share.mapId,
+      },
+    });
+  }, []);
+
+  const joinFriendInvite = useCallback(
+    async (invite, loadedProfile = profileRef.current) => {
+      const targetCode = invite?.roomId || invite?.roomCode;
+      if (!targetCode) return false;
+      setInviteToast(`Joining friend's arena...`);
+      try {
+        await multiplayerClient.leave();
+        const room = await multiplayerClient.joinByCode(targetCode, {
+          username: loadedProfile.username,
+          characterId: loadedProfile.selectedCharacter,
+          skinId: loadedProfile.selectedSkin,
+          deathMessage: loadedProfile.deathMessage,
+          publicKillAnnounce: loadedProfile.publicKillAnnounce,
+        });
+        if (!room) {
+          setInviteToast(multiplayerClient.lastError || 'Friend room is full or no longer available.');
+          setTimeout(() => setInviteToast(''), 3500);
+          return false;
+        }
+        localSimRef.current = null;
+        boostRef.current = false;
+        setDeathData(null);
+        setPaused(false);
+        setKillFeed([]);
+        setActiveModal(null);
+        setIsMultiplayer(true);
+        setSelectedMap(room.state?.mapId || invite.mapId || pickRandomMapId());
+        setScreen('playing');
+        setInviteToast('');
+        syncRoomToSdk();
+        crazyGames.gameplayStart();
+        return true;
+      } catch {
+        setInviteToast('Friend room is full or no longer available.');
+        setTimeout(() => setInviteToast(''), 3500);
+        return false;
+      }
+    },
+    [syncRoomToSdk]
+  );
+
+  // Init CrazyGames SDK, Profile, Invite Link Auto-Join, Instant Multiplayer, and Runtime JoinRoom/Auth Listeners
   useEffect(() => {
     let mounted = true;
     crazyGames.loadingStart();
 
     (async () => {
       await crazyGames.init();
-      const loaded = await loadPlayerProfile();
+      const [loaded] = await Promise.all([loadPlayerProfile(), soundEngine.restoreCustomMusic()]);
       if (!mounted) return;
       setProfile(loaded);
+      setNameInput(loaded.username);
       soundEngine.applySettings(loaded.settings);
       setSdkMuted(Boolean(crazyGames.muteAudio));
       crazyGames.loadingStop();
+
+      const invite = crazyGames.getInviteParams();
+      if (invite.roomId) {
+        await joinFriendInvite(invite, loaded);
+      } else if (crazyGames.isInstantMultiplayer) {
+        // Instant Multiplayer: immediately enter a joinable party arena without extra menus
+        const randomMap = pickRandomMapId();
+        setSelectedMap(randomMap);
+        try {
+          const room = await multiplayerClient.createInstantFriendsRoom({
+            username: loaded.username,
+            characterId: loaded.selectedCharacter,
+            skinId: loaded.selectedSkin,
+            deathMessage: loaded.deathMessage,
+            publicKillAnnounce: loaded.publicKillAnnounce,
+            mode: 'battle_arena',
+            mapId: randomMap,
+          });
+          if (mounted && room) {
+            localSimRef.current = null;
+            setIsMultiplayer(true);
+            setSelectedMap(room.state?.mapId || randomMap);
+            setScreen('playing');
+            syncRoomToSdk();
+            crazyGames.gameplayStart();
+          }
+        } catch {
+          // Stay on menu if room server unavailable
+        }
+      }
     })();
 
     const unsubSettings = crazyGames.onSettingsChange((s) => {
       setSdkMuted(Boolean(s.muteAudio));
       soundEngine.setSdkMuted(Boolean(s.muteAudio));
+    });
+
+    const unsubJoinRoom = crazyGames.onJoinRoom((invite) => {
+      if (invite?.roomId) {
+        joinFriendInvite(invite, profileRef.current);
+      }
+    });
+
+    const unsubAuth = crazyGames.onAuthChange((user) => {
+      if (user?.username) {
+        const clean = sanitizeUsername(user.username);
+        setNameInput(clean);
+        updateProfile({ ...profileRef.current, username: clean });
+      }
     });
 
     const unlockAudio = () => {
@@ -87,12 +214,14 @@ export default function App() {
     return () => {
       mounted = false;
       unsubSettings?.();
+      unsubJoinRoom?.();
+      unsubAuth?.();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
-  }, []);
+  }, [joinFriendInvite, syncRoomToSdk, updateProfile]);
 
-  // Sync lobby/battle music
+  // Sync lobby / battle music
   useEffect(() => {
     if (screen === 'menu') {
       soundEngine.setMusicTrack('lobby');
@@ -107,80 +236,221 @@ export default function App() {
   }, []);
 
   const handleBanner = useCallback((text) => {
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     setBanner(text);
-    setTimeout(() => setBanner(''), 2800);
+    bannerTimerRef.current = setTimeout(() => {
+      bannerTimerRef.current = null;
+      setBanner('');
+    }, 2400);
   }, []);
 
-  // Start Single-Player Endless Survival
-  const startEndlessMatch = useCallback(() => {
-    soundEngine.unlock();
-    soundEngine.play('roomJoin');
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    };
+  }, []);
 
-    setDeathData(null);
-    setPaused(false);
-    setKillFeed([]);
-
-    localSimRef.current = new LocalSimulation({
-      mode: 'endless',
-      mapId: selectedMap,
-      username: profile.username,
-      characterId: profile.selectedCharacter,
-      skinId: profile.selectedSkin,
-      deathMessage: profile.deathMessage,
-      publicKillAnnounce: profile.publicKillAnnounce,
-      onFx: (batch) => sceneRef.current?.handleFxBatch(batch),
-      onLevelUp: (payload) => {
-        soundEngine.play('levelUp');
-        if (payload?.level) handleBanner(`LEVEL ${payload.level}! +1 Blade & Power Surge`);
-      },
-      onKilled: (payload) => {
-        soundEngine.play('playerDeath');
-        crazyGames.gameplayStop();
-        setDeathData(payload);
-
-        const pSnap = localSimRef.current?.players?.get(localSimRef.current.localId);
-        const updated = applyMatchRewards(profileRef.current, {
-          score: payload.score,
-          survivalTime: payload.survivalTime,
-          kills: payload.kills,
-          bossKills: payload.bossKills,
-          pvpKills: payload.pvpKills,
-          maxBlades: pSnap?.swordCount || 2,
-          coinsEarned: Math.max(12, (payload.coins || 0) + Math.floor((payload.score || 0) / 35)),
-          xpEarned: Math.max(20, Math.floor((payload.score || 0) / 10)),
+  // Subscribe to Colyseus room events
+  useEffect(() => {
+    const unsubState = multiplayerClient.on('state', (st) => {
+      if (st.mapId) {
+        setSelectedMap((prev) => (prev !== st.mapId ? st.mapId : prev));
+      }
+      syncRoomToSdk();
+      if (st.phase === 'playing') {
+        setScreen((prev) => {
+          if (prev !== 'playing') {
+            crazyGames.gameplayStart();
+          }
+          return prev === 'playing' ? prev : 'playing';
         });
-        updateProfile(updated);
-
-        recordLeaderboardResult({
-          name: profileRef.current.username,
-          score: payload.score,
-          survivalTime: payload.survivalTime,
-          kills: payload.kills,
-          bossKills: payload.bossKills,
-        });
-      },
+      }
     });
 
-    setActiveModal(null);
-    setScreen('playing');
-    crazyGames.gameplayStart();
-  }, [profile, selectedMap, updateProfile, handleBanner]);
+    const unsubLevel = multiplayerClient.on('level_up', (payload) => {
+      soundEngine.play('levelUp');
+      if (payload?.level) handleBanner(`LEVEL ${payload.level}! +1 Blade & Power Surge`);
+    });
 
-  // Rewarded Ad handler (CrazyGames SDK v3 with non-portal preview fallback)
-  const triggerRewardedAd = (label, onSuccess) => {
-    soundEngine.setSdkMuted(true);
+    const unsubKilled = multiplayerClient.on('player_killed', (payload) => {
+      soundEngine.play('playerDeath');
+      crazyGames.gameplayStop();
+      setDeathData(payload);
+
+      const updated = applyMatchRewards(profileRef.current, {
+        score: payload.score,
+        survivalTime: payload.survivalTime,
+        kills: payload.kills,
+        bossKills: payload.bossKills,
+        pvpKills: payload.pvpKills,
+        coinsEarned: Math.max(10, (payload.coins || 0) + Math.floor((payload.score || 0) / 40)),
+        xpEarned: Math.max(20, Math.floor((payload.score || 0) / 10)),
+      });
+      updateProfile(updated);
+    });
+
+    const unsubLeave = multiplayerClient.on('leave', () => {
+      // Room connection closed
+    });
+
+    return () => {
+      unsubState?.();
+      unsubLevel?.();
+      unsubKilled?.();
+      unsubLeave?.();
+    };
+  }, [updateProfile, handleBanner]);
+
+  const getJoinOptions = (mapId, overrideName) => ({
+    username: overrideName || profile.username,
+    characterId: profile.selectedCharacter,
+    skinId: profile.selectedSkin,
+    deathMessage: profile.deathMessage,
+    publicKillAnnounce: profile.publicKillAnnounce,
+    mode: 'battle_arena',
+    mapId,
+  });
+
+  // Fallback simulation with fake online players if WebSocket room fails
+  const startLocalOnlineFallback = useCallback(
+    (mapId, overrideName) => {
+      multiplayerClient.leave();
+      setIsMultiplayer(false);
+      setDeathData(null);
+      setPaused(false);
+      setKillFeed([]);
+
+      localSimRef.current = new LocalSimulation({
+        mode: 'solo',
+        mapId,
+        username: overrideName || profile.username,
+        characterId: profile.selectedCharacter,
+        skinId: profile.selectedSkin,
+        deathMessage: profile.deathMessage,
+        publicKillAnnounce: profile.publicKillAnnounce,
+        onFx: (batch) => sceneRef.current?.handleFxBatch(batch),
+        onLevelUp: (payload) => {
+          soundEngine.play('levelUp');
+          if (payload?.level) handleBanner(`LEVEL ${payload.level}! +1 Blade & Power Surge`);
+        },
+        onKilled: (payload) => {
+          soundEngine.play('playerDeath');
+          crazyGames.gameplayStop();
+          setDeathData(payload);
+
+          const pSnap = localSimRef.current?.players?.get(localSimRef.current.localId);
+          const updated = applyMatchRewards(profileRef.current, {
+            score: payload.score,
+            survivalTime: payload.survivalTime,
+            kills: payload.kills,
+            bossKills: payload.bossKills,
+            pvpKills: payload.pvpKills,
+            maxBlades: pSnap?.swordCount || 2,
+            coinsEarned: Math.max(12, (payload.coins || 0) + Math.floor((payload.score || 0) / 35)),
+            xpEarned: Math.max(20, Math.floor((payload.score || 0) / 10)),
+          });
+          updateProfile(updated);
+
+          fetch('/api/leaderboard', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: profileRef.current.username,
+              score: payload.score,
+              survivalTime: payload.survivalTime,
+              kills: payload.kills,
+              bossKills: payload.bossKills,
+              characterId: profileRef.current.selectedCharacter,
+            }),
+          }).catch(() => {});
+        },
+      });
+
+      setActiveModal(null);
+      setScreen('playing');
+      crazyGames.gameplayStart();
+    },
+    [profile, handleBanner, updateProfile]
+  );
+
+  // Single-click Online Play (joins open online room or creates one filled with fake online players)
+  const handlePlayOnline = async () => {
+    if (joiningOnline) return;
+    soundEngine.unlock();
+    soundEngine.play('roomJoin');
+    setJoiningOnline(true);
+
+    const playerName = commitPlayerName(nameInput);
+    const randomMap = pickRandomMapId();
+    setSelectedMap(randomMap);
+
+    try {
+      await multiplayerClient.leave();
+      const room = await multiplayerClient.playOnline(getJoinOptions(randomMap, playerName));
+      if (room) {
+        localSimRef.current = null;
+        boostRef.current = false;
+        setIsMultiplayer(true);
+        setSelectedMap(room.state?.mapId || randomMap);
+        setDeathData(null);
+        setPaused(false);
+        setKillFeed([]);
+        setActiveModal(null);
+        setScreen('playing');
+        syncRoomToSdk();
+        crazyGames.gameplayStart();
+        setJoiningOnline(false);
+        return;
+      }
+    } catch {
+      // Fall back cleanly below
+    }
+
+    setJoiningOnline(false);
+    startLocalOnlineFallback(randomMap, playerName);
+  };
+
+  // Rewarded Ad handler: mutes ONLY when ad actually starts, blocks UI while loading, never rewards on adError
+  const triggerRewardedAd = (label, onSuccess, successBanner = 'Reward Claimed!') => {
+    setAdNotice('');
+    if (crazyGames.isAdBlocked()) {
+      setHasAdblock(true);
+      setAdNotice('Ads are unavailable while AdBlocker is active.');
+      return;
+    }
+
+    const wasPaused = Boolean(localSimRef.current?.paused);
+    if (localSimRef.current) localSimRef.current.paused = true;
+    setAdLoading(true);
+
     crazyGames.requestAd('rewarded', {
       onStarted: (meta) => {
+        setAdLoading(false);
+        // Only mute game audio when the video advertisement actually starts playing
+        soundEngine.setSdkMuted(true);
         if (meta?.fallbackPreview) {
-          setAdPreview({ label, onSuccess });
+          setAdPreview({ label, onSuccess, successBanner });
         }
       },
       onFinished: () => {
+        setAdLoading(false);
         soundEngine.setSdkMuted(Boolean(crazyGames.muteAudio));
+        if (localSimRef.current) localSimRef.current.paused = wasPaused;
         onSuccess();
+        handleBanner(successBanner);
       },
-      onError: () => {
+      onError: (err) => {
+        setAdLoading(false);
         soundEngine.setSdkMuted(Boolean(crazyGames.muteAudio));
+        if (localSimRef.current) localSimRef.current.paused = wasPaused;
+        if (!err?.fallbackPreview) {
+          if (err?.code === 'adblock' || err?.adBlocked) {
+            setHasAdblock(true);
+            setAdNotice('Ads are unavailable while AdBlocker is enabled.');
+          } else {
+            setAdNotice('No video ad available right now. Try again later or use Coins.');
+          }
+        }
       },
     });
   };
@@ -194,13 +464,109 @@ export default function App() {
     });
   };
 
-  const handleLeaveMatch = () => {
-    soundEngine.play('click');
+  const finishLeaveToMenu = async () => {
+    boostRef.current = false;
     crazyGames.gameplayStop();
+    crazyGames.leftRoom();
     localSimRef.current = null;
+    await multiplayerClient.leave();
     setDeathData(null);
     setPaused(false);
+    setAdNotice('');
     setScreen('menu');
+  };
+
+  const handleLeaveMatch = async () => {
+    soundEngine.play('click');
+    const playedSec = Math.max(hud?.matchTime || 0, deathData?.survivalTime || 0);
+    // Opportune post-match midgame transition only after meaningful gameplay (>= 25s)
+    if (playedSec >= 25 && crazyGames.isPortalActive() && !crazyGames.isAdBlocked()) {
+      if (localSimRef.current) localSimRef.current.paused = true;
+      setAdLoading(true);
+      crazyGames.requestAd('midgame', {
+        onStarted: () => {
+          setAdLoading(false);
+          soundEngine.setSdkMuted(true);
+        },
+        onFinished: () => {
+          setAdLoading(false);
+          soundEngine.setSdkMuted(Boolean(crazyGames.muteAudio));
+          finishLeaveToMenu();
+        },
+        onError: () => {
+          setAdLoading(false);
+          soundEngine.setSdkMuted(Boolean(crazyGames.muteAudio));
+          finishLeaveToMenu();
+        },
+      });
+      return;
+    }
+    await finishLeaveToMenu();
+  };
+
+  const handleCopyInvite = async () => {
+    soundEngine.play('click');
+    const share = multiplayerClient.getRoomShareInfo();
+    if (!share) return;
+    const link = crazyGames.createInviteLink({
+      roomId: share.roomCode || share.roomId,
+      mapId: share.mapId,
+    });
+    try {
+      await navigator.clipboard?.writeText?.(link);
+      handleBanner(`Invite Link Copied! Room ${share.roomCode}`);
+    } catch {
+      handleBanner(`Room Code: ${share.roomCode}`);
+    }
+  };
+
+  const handleRespawnOrRetry = async () => {
+    soundEngine.play('click');
+    setDeathData(null);
+    setAdNotice('');
+    if (isMultiplayer) {
+      if (multiplayerClient.room) {
+        multiplayerClient.respawn();
+        crazyGames.gameplayStart();
+        return;
+      }
+      const reconnected = await multiplayerClient.tryReconnect();
+      if (reconnected) {
+        multiplayerClient.respawn();
+        crazyGames.gameplayStart();
+        return;
+      }
+    }
+    if (localSimRef.current) {
+      localSimRef.current.respawnLocal();
+      localSimRef.current.paused = false;
+      crazyGames.gameplayStart();
+      return;
+    }
+    const randomMap = pickRandomMapId();
+    setSelectedMap(randomMap);
+    startLocalOnlineFallback(randomMap);
+  };
+
+  const handleWatchAdRespawn = () => {
+    soundEngine.play('click');
+    triggerRewardedAd(
+      'Watch video to respawn in the same arena',
+      () => {
+        handleRespawnOrRetry();
+      },
+      'Reward Claimed: Back in the Arena!'
+    );
+  };
+
+  const handleCoinRespawn = () => {
+    const cost = 40;
+    if (profileRef.current.coins < cost) return;
+    updateProfile({
+      ...profileRef.current,
+      coins: profileRef.current.coins - cost,
+    });
+    handleRespawnOrRetry();
   };
 
   const isMuted = sdkMuted || (!profile.settings.musicEnabled && !profile.settings.sfxEnabled);
@@ -214,28 +580,23 @@ export default function App() {
           <div className="fixed inset-0 pointer-events-none">
             <img
               src={HERO_ART_URL}
-              alt="Blade Fight Arena"
+              alt="BLADE Fight Arena"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-45"
+              className="w-full h-full object-cover opacity-40"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F17] via-[#0B0F17]/75 to-[#0B0F17]/70" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F17] via-[#0B0F17]/75 to-[#0B0F17]/65" />
           </div>
 
           {/* Top Bar */}
-          <header className="relative z-10 flex flex-wrap items-center justify-center sm:justify-between gap-2 sm:gap-4 px-3 sm:px-8 py-3 border-b border-slate-800/70 bg-[#0B0F17]/75 backdrop-blur-md text-center">
-            <div className="flex items-center justify-center gap-2 sm:gap-3 text-xs text-slate-200 flex-wrap">
-              <span className="font-semibold text-white">{profile.username}</span>
-              <span className="text-slate-600">·</span>
-              <span className="text-slate-300">{getGratitudeTitle(profile.bestScore, profile.totalBossKills)}</span>
-              <span className="text-slate-600">·</span>
-              <span className="font-mono-num text-orange-400 font-bold">Best {profile.bestScore}</span>
+          <header className="relative z-10 flex items-center justify-between gap-2 px-4 sm:px-8 py-3.5 border-b border-slate-800/70 bg-[#0B0F17]/75 backdrop-blur-md">
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="px-2.5 py-1.5 rounded-xl bg-[#141B29] border border-slate-800 flex items-center gap-1.5 text-xs font-mono-num font-bold text-amber-400">
+                <Coins className="w-3.5 h-3.5" />
+                {profile.coins}
+              </div>
             </div>
 
-            <div className="flex items-center justify-center gap-2 shrink-0">
-              <div className="px-3 py-1.5 rounded-xl bg-[#141B29] border border-slate-800 flex items-center justify-center gap-1.5 text-xs font-mono-num font-bold text-amber-400">
-                <Coins className="w-3.5 h-3.5" />
-                <span>{profile.coins}</span>
-              </div>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => {
                   soundEngine.unlock();
@@ -260,29 +621,71 @@ export default function App() {
             </div>
           </header>
 
-          {/* Centered Title & Play Button Only */}
-          <main className="relative z-10 flex-1 w-full flex flex-col items-center justify-center text-center px-4 py-8">
-            <div className="w-full max-w-md mx-auto flex flex-col items-center justify-center gap-6 sm:gap-8">
-              <h1 className="font-display text-5xl sm:text-7xl font-extrabold tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] text-center">
-                Blade <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">Fight</span>
-              </h1>
-
-              <button
-                onClick={startEndlessMatch}
-                className="w-full max-w-[260px] py-4 px-8 rounded-2xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-lg sm:text-xl shadow-xl shadow-orange-950/60 hover:brightness-110 active:scale-[0.98] transition flex items-center justify-center gap-2.5 cursor-pointer"
-              >
-                <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
-                <span>Play</span>
-              </button>
+          {inviteToast && (
+            <div className="relative z-20 mx-auto mt-3 px-4 py-2 rounded-xl bg-orange-500/20 border border-orange-500/50 text-xs font-semibold text-orange-200 text-center">
+              {inviteToast}
             </div>
+          )}
+
+          {/* Centered Main Hero Content */}
+          <main className="relative z-10 flex-1 w-full max-w-xl mx-auto px-4 sm:px-6 py-6 flex flex-col items-center justify-center text-center gap-5">
+            <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-[1.08] text-balance">
+              ENDLESS <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">SURVIVAL</span>
+            </h1>
+
+            {/* Compact Centered Player Name + Stats Card */}
+            <div className="w-full max-w-sm bg-[#111826]/90 backdrop-blur-md border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3.5 text-center">
+              <div className="space-y-1">
+                <label htmlFor="player-name-input" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                  Your Name
+                </label>
+                <input
+                  id="player-name-input"
+                  type="text"
+                  maxLength={16}
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value.slice(0, 16))}
+                  onBlur={() => commitPlayerName(nameInput)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                      handlePlayOnline();
+                    }
+                  }}
+                  placeholder="Enter your name"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 focus:border-orange-500 outline-none text-sm font-bold text-white text-center placeholder:text-slate-500 transition"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-center">
+                <div className="bg-[#161F30] rounded-xl p-2.5">
+                  <div className="text-[10px] text-slate-400">Kills</div>
+                  <div className="font-mono-num text-sm sm:text-base font-bold text-rose-400">{profile.totalKills}</div>
+                </div>
+                <div className="bg-[#161F30] rounded-xl p-2.5">
+                  <div className="text-[10px] text-slate-400">Coins</div>
+                  <div className="font-mono-num text-sm sm:text-base font-bold text-amber-400">{profile.coins}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Single-Click Play Online Button */}
+            <button
+              onClick={handlePlayOnline}
+              disabled={joiningOnline}
+              className="w-full max-w-sm py-4 px-6 rounded-2xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-lg shadow-xl shadow-orange-950/60 hover:brightness-110 active:scale-[0.98] disabled:opacity-70 transition flex items-center justify-center gap-2.5 cursor-pointer"
+            >
+              <Play className="w-5 h-5 fill-current" />
+              <span>{joiningOnline ? 'Entering Arena...' : 'Play Online'}</span>
+            </button>
           </main>
 
-          {/* Bottom Navigation Bar (Single-Player Sections Only) */}
-          <footer className="relative z-10 border-t border-slate-800/80 bg-[#0B0F17]/85 backdrop-blur-md px-2 sm:px-8 py-2.5">
-            <nav className="max-w-2xl mx-auto grid grid-cols-5 gap-1 sm:gap-2">
+          {/* Compact Mobile-Friendly Bottom Navigation */}
+          <footer className="relative z-10 border-t border-slate-800/80 bg-[#0B0F17]/85 backdrop-blur-md px-2 sm:px-8 py-2">
+            <nav className="max-w-lg mx-auto grid grid-cols-5 gap-1 sm:gap-2">
               {[
                 { id: 'chars', label: 'Warriors', icon: User, action: () => setActiveModal('chars') },
-                { id: 'armory', label: 'Weapons', icon: Swords, action: () => setActiveModal('armory') },
+                { id: 'armory', label: 'Blades', icon: Swords, action: () => setActiveModal('armory') },
                 { id: 'shop', label: 'Shop', icon: ShoppingBag, action: () => setActiveModal('shop') },
                 { id: 'leaderboard', label: 'Ranks', icon: Trophy, action: () => setActiveModal('leaderboard') },
                 { id: 'settings', label: 'Settings', icon: Settings, action: () => setActiveModal('settings') },
@@ -296,10 +699,10 @@ export default function App() {
                       soundEngine.play('click');
                       item.action();
                     }}
-                    className="py-2 px-1 rounded-xl hover:bg-slate-800/70 text-slate-200 hover:text-white flex flex-col items-center justify-center text-center gap-1 transition cursor-pointer"
+                    className="py-2 px-1 rounded-xl hover:bg-slate-800/70 text-slate-300 hover:text-white flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer"
                   >
                     <Icon className="w-4 h-4 sm:w-5 sm:h-5 text-orange-400" />
-                    <span className="text-[11px] sm:text-xs font-semibold truncate max-w-full text-center">{item.label}</span>
+                    <span className="text-[10px] sm:text-xs font-semibold truncate max-w-full">{item.label}</span>
                   </button>
                 );
               })}
@@ -312,9 +715,10 @@ export default function App() {
       {screen === 'playing' && (
         <>
           <GameCanvas
-            mode="endless"
+            mode="battle_arena"
             mapId={selectedMap}
             localSimRef={localSimRef}
+            boostRef={boostRef}
             reducedParticles={profile.settings.reducedParticles}
             orientationPref={profile.settings.orientationPref}
             onHudUpdate={setHud}
@@ -331,6 +735,11 @@ export default function App() {
             banner={banner}
             paused={paused}
             muted={isMuted}
+            canInvite={Boolean(isMultiplayer && multiplayerClient.room)}
+            onCopyInvite={handleCopyInvite}
+            onBoostChange={(active) => {
+              boostRef.current = Boolean(active);
+            }}
             onTogglePause={handleTogglePause}
             onToggleMute={() => {
               const nextMute = profile.settings.musicEnabled || profile.settings.sfxEnabled;
@@ -349,8 +758,12 @@ export default function App() {
         <DeathScreen
           deathData={deathData}
           bestScore={profile.bestScore}
-          onRespawnOrRetry={startEndlessMatch}
-          onHome={handleLeaveMatch}
+          coins={profile.coins}
+          hasAdblock={hasAdblock}
+          adNotice={adNotice}
+          onRespawnWithAd={handleWatchAdRespawn}
+          onRespawnWithCoins={handleCoinRespawn}
+          onLeaveArena={handleLeaveMatch}
         />
       )}
 
@@ -358,6 +771,8 @@ export default function App() {
       {activeModal === 'chars' && (
         <CharactersModal
           profile={profile}
+          hasAdblock={hasAdblock}
+          adNotice={adNotice}
           onSelectChar={(id) => updateProfile({ ...profile, selectedCharacter: id })}
           onUnlockCharWithCoins={(char) => {
             if (profile.coins < char.unlockCoins) return;
@@ -369,26 +784,30 @@ export default function App() {
             });
           }}
           onUnlockCharWithAd={(char) => {
-            triggerRewardedAd(`Unlock progress for ${char.name}`, () => {
-              const cur = (profileRef.current.adProgress?.[char.id] || 0) + 1;
-              const unlocked = cur >= char.unlockAds;
-              updateProfile({
-                ...profileRef.current,
-                adProgress: { ...profileRef.current.adProgress, [char.id]: cur },
-                unlockedCharacters: unlocked
-                  ? Array.from(new Set([...profileRef.current.unlockedCharacters, char.id]))
-                  : profileRef.current.unlockedCharacters,
-                selectedCharacter: unlocked ? char.id : profileRef.current.selectedCharacter,
-              });
-            });
+            triggerRewardedAd(
+              `Unlock ${char.name}`,
+              () => {
+                updateProfile({
+                  ...profileRef.current,
+                  unlockedCharacters: Array.from(new Set([...profileRef.current.unlockedCharacters, char.id])),
+                  selectedCharacter: char.id,
+                });
+              },
+              `Reward Claimed: Unlocked ${char.name}!`
+            );
           }}
-          onClose={() => setActiveModal(null)}
+          onClose={() => {
+            setAdNotice('');
+            setActiveModal(null);
+          }}
         />
       )}
 
       {activeModal === 'armory' && (
         <ArmoryAndTauntModal
           profile={profile}
+          hasAdblock={hasAdblock}
+          adNotice={adNotice}
           onSelectSkin={(id) => updateProfile({ ...profile, selectedSkin: id })}
           onUnlockSkinWithCoins={(skin) => {
             if (profile.coins < skin.unlockCoins) return;
@@ -400,38 +819,56 @@ export default function App() {
             });
           }}
           onUnlockSkinWithAd={(skin) => {
-            triggerRewardedAd(`Unlock ${skin.name} sword skin`, () => {
-              const cur = (profileRef.current.adProgress?.[skin.id] || 0) + 1;
-              const unlocked = cur >= skin.unlockAds;
-              updateProfile({
-                ...profileRef.current,
-                adProgress: { ...profileRef.current.adProgress, [skin.id]: cur },
-                unlockedSkins: unlocked
-                  ? Array.from(new Set([...profileRef.current.unlockedSkins, skin.id]))
-                  : profileRef.current.unlockedSkins,
-                selectedSkin: unlocked ? skin.id : profileRef.current.selectedSkin,
-              });
-            });
+            triggerRewardedAd(
+              `Unlock ${skin.name} sword skin`,
+              () => {
+                updateProfile({
+                  ...profileRef.current,
+                  unlockedSkins: Array.from(new Set([...profileRef.current.unlockedSkins, skin.id])),
+                  selectedSkin: skin.id,
+                });
+              },
+              `Reward Claimed: Unlocked ${skin.name}!`
+            );
           }}
           onSaveDeathMessage={(deathMessage, publicKillAnnounce) => {
             updateProfile({ ...profile, deathMessage, publicKillAnnounce });
+            multiplayerClient.updateDeathMessage(deathMessage, publicKillAnnounce);
           }}
-          onClose={() => setActiveModal(null)}
+          onClose={() => {
+            setAdNotice('');
+            setActiveModal(null);
+          }}
         />
       )}
 
       {activeModal === 'shop' && (
         <ShopModal
           profile={profile}
+          hasAdblock={hasAdblock}
+          adNotice={adNotice}
           onRewardCoins={() => {
-            triggerRewardedAd('Claim +150 Gold Coins', () => {
-              updateProfile({ ...profileRef.current, coins: profileRef.current.coins + 150 });
-              soundEngine.play('coin');
-            });
+            triggerRewardedAd(
+              'Claim +150 Gold Coins',
+              () => {
+                updateProfile({ ...profileRef.current, coins: profileRef.current.coins + 150 });
+                soundEngine.play('coin');
+              },
+              'Reward Claimed: +150 Gold Coins!'
+            );
           }}
-          onOpenChars={() => setActiveModal('chars')}
-          onOpenSkins={() => setActiveModal('armory')}
-          onClose={() => setActiveModal(null)}
+          onOpenChars={() => {
+            setAdNotice('');
+            setActiveModal('chars');
+          }}
+          onOpenSkins={() => {
+            setAdNotice('');
+            setActiveModal('armory');
+          }}
+          onClose={() => {
+            setAdNotice('');
+            setActiveModal(null);
+          }}
         />
       )}
 
@@ -440,8 +877,6 @@ export default function App() {
       {activeModal === 'settings' && (
         <SettingsModal
           profile={profile}
-          selectedMap={selectedMap}
-          onSelectMap={(mapId) => setSelectedMap(mapId)}
           onUpdateProfile={updateProfile}
           onClose={() => setActiveModal(null)}
         />
@@ -451,11 +886,28 @@ export default function App() {
         adState={adPreview}
         onComplete={() => {
           const cb = adPreview?.onSuccess;
+          const successText = adPreview?.successBanner;
           setAdPreview(null);
+          soundEngine.setSdkMuted(Boolean(crazyGames.muteAudio));
+          if (localSimRef.current && screen === 'playing') localSimRef.current.paused = paused;
           cb?.();
+          if (successText) handleBanner(successText);
         }}
-        onCancel={() => setAdPreview(null)}
+        onCancel={() => {
+          setAdPreview(null);
+          soundEngine.setSdkMuted(Boolean(crazyGames.muteAudio));
+          if (localSimRef.current && screen === 'playing') localSimRef.current.paused = paused;
+        }}
       />
+
+      {adLoading && (
+        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#111826] border border-slate-700 rounded-2xl px-6 py-5 flex flex-col items-center gap-3 text-center shadow-2xl">
+            <Loader2 className="w-8 h-8 text-orange-400 animate-spin" />
+            <div className="font-display text-sm font-bold text-white">Loading advertisement...</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

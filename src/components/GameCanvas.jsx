@@ -1,11 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import { ArenaScene } from '../scenes/ArenaScene.js';
 
-export default function GameCanvas({
+const GameCanvas = memo(function GameCanvas({
   mode,
   mapId,
   localSimRef,
+  boostRef,
   reducedParticles,
   orientationPref,
   onHudUpdate,
@@ -42,6 +43,7 @@ export default function GameCanvas({
       getMapId: () => mapId,
       getMode: () => mode,
       getLocalSim: () => localSimRef.current,
+      getBoost: () => Boolean(boostRef?.current),
       isReducedParticles: () => reducedParticles,
       attachScene: (scene) => callbacksRef.current.onSceneReady?.(scene),
       onHudUpdate: (hud) => callbacksRef.current.onHudUpdate?.(hud),
@@ -60,9 +62,16 @@ export default function GameCanvas({
         mode: Phaser.Scale.RESIZE,
         autoCenter: Phaser.Scale.CENTER_BOTH,
       },
+      fps: {
+        target: 60,
+        smoothStep: true,
+      },
       render: {
         antialias: true,
         pixelArt: false,
+        roundPixels: false,
+        powerPreference: 'high-performance',
+        batchSize: 4096,
       },
       scene: [],
     };
@@ -90,4 +99,6 @@ export default function GameCanvas({
       <div ref={containerRef} className="w-full h-full touch-none" />
     </div>
   );
-}
+});
+
+export default GameCanvas;

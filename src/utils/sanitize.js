@@ -68,3 +68,13 @@ export function sanitizeRoomCode(input) {
   if (typeof input !== 'string') return '';
   return input.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
 }
+
+export function sanitizeRoomLookup(input) {
+  if (typeof input !== 'string') return '';
+  let raw = input.trim();
+  const roomParam = raw.match(/[?&]room=([^&#]+)/i);
+  if (roomParam?.[1]) {
+    raw = decodeURIComponent(roomParam[1]);
+  }
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+}

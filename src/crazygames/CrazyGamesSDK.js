@@ -1,6 +1,6 @@
 // Official CrazyGames HTML5 SDK v3 integration wrapper
-// Dynamically loads crazygames-sdk-v3.js when available and exposes safe lifecycle,
-// data persistence, invite links, audio settings, and ad hooks.
+// Supports Play with Friends (updateRoom, leftRoom, addJoinRoomListener, isInstantMultiplayer,
+// inviteParams, inviteLink), User module (getUser, addAuthListener, listFriends), Data, and Ads.
 
 const SDK_SCRIPT_URL = 'https://sdk.crazygames.com/crazygames-sdk-v3.js';
 const MAX_DATA_BYTES = 1000000; // Stay safely under CrazyGames 1 MB data limit
@@ -11,9 +11,14 @@ class CrazyGamesBridge {
     this.environment = 'disabled'; // 'crazygames' | 'local' | 'disabled'
     this.user = null;
     this.muteAudio = false;
+    this.isInstantMultiplayer = false;
     this.settingsListeners = new Set();
+    this.joinRoomListeners = new Set();
+    this.authListeners = new Set();
     this.adBusy = false;
+    this.hasAdblock = false;
     this._initPromise = null;
+    this._lastRoomPayloadKey = '';
   }
 
   async init() {
@@ -34,26 +39,58 @@ class CrazyGamesBridge {
         this.initialized = true;
 
         try {
-          const settings = window.CrazyGames.SDK.game?.settings;
-          if (settings && typeof settings.muteAudio === 'boolean') {
-            this.muteAudio = settings.muteAudio;
-          }
-          window.CrazyGames.SDK.game?.addSettingsChangeListener?.((newSettings) => {
-            if (typeof newSettings.muteAudio === 'boolean') {
-              this.muteAudio = newSettings.muteAudio;
-              this.settingsListeners.forEach((cb) => cb(newSettings));
+          const gameMod = window.CrazyGames.SDK.game;
+          if (gameMod) {
+            this.isInstantMultiplayer = Boolean(gameMod.isInstantMultiplayer);
+            const settings = gameMod.settings;
+            if (settings && typeof settings.muteAudio === 'boolean') {
+              this.muteAudio = settings.muteAudio;
             }
-          });
+            gameMod.addSettingsChangeListener?.((newSettings) => {
+              if (typeof newSettings.muteAudio === 'boolean') {
+                this.muteAudio = newSettings.muteAudio;
+                this.settingsListeners.forEach((cb) => cb(newSettings));
+              }
+            });
+            gameMod.addJoinRoomListener?.((inviteParams) => {
+              const normalized = this._normalizeInviteParams(inviteParams);
+              this.joinRoomListeners.forEach((cb) => {
+                try {
+                  cb(normalized);
+                } catch {}
+              });
+            });
+          }
         } catch {
-          // Ignore settings listener errors outside QA
+          // Ignore game module listener errors outside QA
         }
 
         try {
-          if (window.CrazyGames.SDK.user?.isUserAccountAvailable) {
-            this.user = await window.CrazyGames.SDK.user.getUser();
+          const userMod = window.CrazyGames.SDK.user;
+          if (userMod) {
+            if (userMod.isUserAccountAvailable) {
+              this.user = await userMod.getUser();
+            }
+            userMod.addAuthListener?.((nextUser) => {
+              this.user = nextUser || null;
+              this.authListeners.forEach((cb) => {
+                try {
+                  cb(this.user);
+                } catch {}
+              });
+            });
           }
         } catch {
           this.user = null;
+        }
+
+        try {
+          const adMod = window.CrazyGames.SDK.ad;
+          if (adMod && typeof adMod.hasAdblock === 'function') {
+            this.hasAdblock = Boolean(await adMod.hasAdblock());
+          }
+        } catch {
+          this.hasAdblock = false;
         }
       }
     } catch {
@@ -85,8 +122,21 @@ class CrazyGamesBridge {
     });
   }
 
+  _normalizeInviteParams(raw = {}) {
+    return {
+      roomId: String(raw?.roomId || raw?.room || ''),
+      roomCode: String(raw?.roomCode || ''),
+      mode: String(raw?.mode || ''),
+      mapId: String(raw?.mapId || ''),
+    };
+  }
+
   isPortalActive() {
     return this.initialized && this.environment !== 'disabled';
+  }
+
+  isAdBlocked() {
+    return Boolean(this.hasAdblock);
   }
 
   isDataModuleAvailable() {
@@ -96,6 +146,16 @@ class CrazyGamesBridge {
   onSettingsChange(cb) {
     this.settingsListeners.add(cb);
     return () => this.settingsListeners.delete(cb);
+  }
+
+  onJoinRoom(cb) {
+    this.joinRoomListeners.add(cb);
+    return () => this.joinRoomListeners.delete(cb);
+  }
+
+  onAuthChange(cb) {
+    this.authListeners.add(cb);
+    return () => this.authListeners.delete(cb);
   }
 
   loadingStart() {
@@ -132,28 +192,88 @@ class CrazyGamesBridge {
     try {
       if (this.isPortalActive() && window.CrazyGames?.SDK?.user?.showAuthPrompt) {
         const user = await window.CrazyGames.SDK.user.showAuthPrompt();
-        if (user) this.user = user;
+        if (user) {
+          this.user = user;
+          this.authListeners.forEach((cb) => cb(user));
+        }
         return user;
       }
     } catch {}
     return null;
   }
 
+  async listFriends(page = 0, size = 20) {
+    try {
+      if (this.isPortalActive() && window.CrazyGames?.SDK?.user?.listFriends) {
+        return await window.CrazyGames.SDK.user.listFriends({ page, size });
+      }
+    } catch {}
+    return { friends: [], hasMore: false };
+  }
+
   getInviteParams() {
     const params = new URLSearchParams(window.location.search);
-    let roomId = params.get('roomId') || '';
+    let roomId = params.get('roomId') || params.get('room') || '';
+    let roomCode = params.get('roomCode') || '';
     let mode = params.get('mode') || '';
     let mapId = params.get('mapId') || '';
 
     try {
-      if (this.isPortalActive() && window.CrazyGames?.SDK?.game?.getInviteParam) {
-        roomId = window.CrazyGames.SDK.game.getInviteParam('roomId') || roomId;
-        mode = window.CrazyGames.SDK.game.getInviteParam('mode') || mode;
-        mapId = window.CrazyGames.SDK.game.getInviteParam('mapId') || mapId;
+      const gameMod = window.CrazyGames?.SDK?.game;
+      if (this.isPortalActive() && gameMod) {
+        if (gameMod.inviteParams && typeof gameMod.inviteParams === 'object') {
+          roomId = gameMod.inviteParams.roomId || roomId;
+          roomCode = gameMod.inviteParams.roomCode || roomCode;
+          mode = gameMod.inviteParams.mode || mode;
+          mapId = gameMod.inviteParams.mapId || mapId;
+        }
+        if (gameMod.getInviteParam) {
+          roomId = gameMod.getInviteParam('roomId') || roomId;
+          roomCode = gameMod.getInviteParam('roomCode') || roomCode;
+          mode = gameMod.getInviteParam('mode') || mode;
+          mapId = gameMod.getInviteParam('mapId') || mapId;
+        }
       }
     } catch {}
 
-    return { roomId, mode, mapId };
+    return { roomId: roomId || roomCode, roomCode, mode, mapId };
+  }
+
+  updateRoom({ roomId, isJoinable = true, inviteParams = {} }) {
+    if (!roomId) return;
+    const key = `${roomId}:${Boolean(isJoinable)}:${inviteParams.roomCode || ''}:${inviteParams.mapId || ''}`;
+    if (this._lastRoomPayloadKey === key) return;
+    this._lastRoomPayloadKey = key;
+
+    try {
+      const gameMod = window.CrazyGames?.SDK?.game;
+      if (!this.isPortalActive() || !gameMod) return;
+      if (typeof gameMod.updateRoom === 'function') {
+        gameMod.updateRoom({
+          roomId: String(roomId),
+          isJoinable: Boolean(isJoinable),
+          inviteParams,
+        });
+      } else if (isJoinable && typeof gameMod.showInviteButton === 'function') {
+        gameMod.showInviteButton(inviteParams);
+      } else if (!isJoinable && typeof gameMod.hideInviteButton === 'function') {
+        gameMod.hideInviteButton();
+      }
+    } catch {}
+  }
+
+  leftRoom() {
+    this._lastRoomPayloadKey = '';
+    try {
+      const gameMod = window.CrazyGames?.SDK?.game;
+      if (!this.isPortalActive() || !gameMod) return;
+      if (typeof gameMod.leftRoom === 'function') {
+        gameMod.leftRoom();
+      }
+      if (typeof gameMod.hideInviteButton === 'function') {
+        gameMod.hideInviteButton();
+      }
+    } catch {}
   }
 
   createInviteLink(params) {
@@ -218,6 +338,11 @@ class CrazyGamesBridge {
 
   requestAd(adType = 'rewarded', { onStarted, onFinished, onError } = {}) {
     if (this.adBusy) return;
+    if (this.hasAdblock && adType === 'rewarded') {
+      onError?.({ code: 'adblock', adBlocked: true });
+      return;
+    }
+
     this.adBusy = true;
 
     const finish = (ok, err) => {
@@ -231,7 +356,12 @@ class CrazyGamesBridge {
         window.CrazyGames.SDK.ad.requestAd(adType, {
           adStarted: () => onStarted?.(),
           adFinished: () => finish(true),
-          adError: (error) => finish(false, error),
+          adError: (error) => {
+            if (error?.code === 'adblock') {
+              this.hasAdblock = true;
+            }
+            finish(false, error);
+          },
         });
         return;
       } catch (e) {
@@ -240,7 +370,11 @@ class CrazyGamesBridge {
       }
     }
 
-    // Outside CrazyGames portal, notify caller to display non-portal preview sponsor modal
+    // Outside CrazyGames portal, allow local dev preview for rewarded flows; skip midgame smoothly
+    if (adType === 'midgame') {
+      finish(false, { code: 'outside_portal' });
+      return;
+    }
     onStarted?.({ fallbackPreview: true });
     finish(false, { code: 'outside_portal', fallbackPreview: true });
   }

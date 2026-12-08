@@ -29,6 +29,9 @@ export function createDefaultProfile() {
     settings: {
       musicEnabled: true,
       sfxEnabled: true,
+      musicMode: 'game', // 'game' | 'custom' | 'off'
+      customMusicName: '',
+      onlyMySounds: true,
       musicVolume: 0.55,
       sfxVolume: 0.75,
       reducedParticles: false,
@@ -53,6 +56,9 @@ export async function loadPlayerProfile() {
         adProgress: parsed.adProgress || {},
       };
       merged.username = sanitizeUsername(merged.username);
+      if (crazyGames.user?.username && /^Blade\d{3}$/.test(merged.username)) {
+        merged.username = sanitizeUsername(crazyGames.user.username);
+      }
       merged.deathMessage = sanitizeDeathMessage(merged.deathMessage);
       return checkScoreUnlocks(merged);
     }

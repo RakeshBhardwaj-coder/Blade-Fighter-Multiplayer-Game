@@ -1,62 +1,19 @@
 // Core game definitions for BLADE Fight: ENDLESS SURVIVAL
-import charCrimsonImg from '../assets/images/char_crimson_knight_1795857455116.jpg';
-import charFrostImg from '../assets/images/char_frost_warden_1795857455185.jpg';
-import charShadowImg from '../assets/images/char_shadow_reaper_1795857455087.jpg';
 
-export const ARENA_RADIUS = 1350;
+export const ARENA_RADIUS = 4200;
 export const MAX_ROOM_PARTICIPANTS = 10;
 export const MATCHMAKING_WAIT_SECONDS = 15;
 
 export const GAME_MODES = [
   {
-    id: 'endless',
-    name: 'Endless Survival',
-    shortLabel: 'Endless',
-    description: 'Survive infinite monster waves and periodic titans for top score.',
-    pvp: false,
-    coop: false,
-    icon: 'Infinity',
-    accent: '#F97316',
-  },
-  {
-    id: 'coop',
-    name: 'Co-Op Survival',
-    shortLabel: 'Co-Op',
-    description: 'Fight alongside allies and bots against massive shared swarms.',
-    pvp: false,
-    coop: true,
-    icon: 'Shield',
-    accent: '#10B981',
-  },
-  {
-    id: 'boss_rush',
-    name: 'Boss Rush',
-    shortLabel: 'Boss Rush',
-    description: 'Confront colossal bosses back-to-back with rapid power surges.',
-    pvp: false,
-    coop: true,
-    icon: 'Skull',
-    accent: '#EF4444',
-  },
-  {
     id: 'battle_arena',
-    name: 'Battle Arena',
-    shortLabel: 'Arena PvP',
-    description: 'Outblade rival warriors and bots while farming monsters for upgrades.',
+    name: 'Online Arena',
+    shortLabel: 'Online',
+    description: 'Battle live players and rivals across random fantasy arenas.',
     pvp: true,
     coop: false,
-    icon: 'Swords',
-    accent: '#F59E0B',
-  },
-  {
-    id: 'solo',
-    name: 'Solo Bot Mode',
-    shortLabel: 'Solo Bots',
-    description: 'Instant offline arena against smart AI opponents and monsters.',
-    pvp: true,
-    coop: false,
-    icon: 'Bot',
-    accent: '#38BDF8',
+    icon: 'Globe',
+    accent: '#F97316',
   },
 ];
 
@@ -146,7 +103,7 @@ export const CHARACTERS = [
     id: 'crimson_knight',
     name: 'Crimson Knight',
     title: 'Vanguard Blade',
-    portrait: charCrimsonImg,
+    portrait: '/src/assets/images/char_crimson_knight_1795857455116.jpg',
     primaryColor: 0xdc2626,
     secondaryColor: 0x94a3b8,
     visorColor: 0xfbbf24,
@@ -154,14 +111,14 @@ export const CHARACTERS = [
     unlockScore: 0,
     unlockCoins: 0,
     unlockAds: 0,
-    bonuses: { maxHp: 130, speed: 235, damageMult: 1.05, startingSwords: 2, critChance: 0.1 },
-    perkLabel: '+10% Max HP · Balanced Steel',
+    bonuses: { maxHp: 130, speed: 345, damageMult: 1.05, startingSwords: 2, critChance: 0.1 },
+    perkLabel: '+5% Blade DMG · Balanced Steel',
   },
   {
     id: 'frost_warden',
     name: 'Frost Warden',
     title: 'Cryo Blade Dancer',
-    portrait: charFrostImg,
+    portrait: '/src/assets/images/char_frost_warden_1795857455185.jpg',
     primaryColor: 0x0284c7,
     secondaryColor: 0xe0f2fe,
     visorColor: 0x38bdf8,
@@ -169,14 +126,14 @@ export const CHARACTERS = [
     unlockScore: 1500,
     unlockCoins: 450,
     unlockAds: 0,
-    bonuses: { maxHp: 115, speed: 265, damageMult: 1.0, startingSwords: 2, critChance: 0.12 },
+    bonuses: { maxHp: 115, speed: 380, damageMult: 1.0, startingSwords: 2, critChance: 0.12 },
     perkLabel: '+14% Move Speed · Agile Orbit',
   },
   {
     id: 'shadow_reaper',
     name: 'Shadow Reaper',
     title: 'Phantom Executioner',
-    portrait: charShadowImg,
+    portrait: '/src/assets/images/char_shadow_reaper_1795857455087.jpg',
     primaryColor: 0x6d28d9,
     secondaryColor: 0x1e293b,
     visorColor: 0xc084fc,
@@ -184,7 +141,7 @@ export const CHARACTERS = [
     unlockScore: 3500,
     unlockCoins: 850,
     unlockAds: 0,
-    bonuses: { maxHp: 110, speed: 255, damageMult: 1.12, startingSwords: 2, critChance: 0.22 },
+    bonuses: { maxHp: 110, speed: 365, damageMult: 1.12, startingSwords: 2, critChance: 0.22 },
     perkLabel: '+22% Crit Rate · Shadow Strikes',
   },
   {
@@ -199,7 +156,7 @@ export const CHARACTERS = [
     unlockScore: 0,
     unlockCoins: 700,
     unlockAds: 1,
-    bonuses: { maxHp: 145, speed: 225, damageMult: 1.15, startingSwords: 2, critChance: 0.1 },
+    bonuses: { maxHp: 145, speed: 330, damageMult: 1.15, startingSwords: 2, critChance: 0.1 },
     perkLabel: '+15% Blade Damage · Heavy Armor',
   },
   {
@@ -214,7 +171,7 @@ export const CHARACTERS = [
     unlockScore: 6000,
     unlockCoins: 1200,
     unlockAds: 0,
-    bonuses: { maxHp: 125, speed: 260, damageMult: 1.1, startingSwords: 3, critChance: 0.15 },
+    bonuses: { maxHp: 125, speed: 372, damageMult: 1.1, startingSwords: 3, critChance: 0.15 },
     perkLabel: 'Starts w/ 3 Blades · Fast Spin',
   },
   {
@@ -228,8 +185,8 @@ export const CHARACTERS = [
     unlockType: 'ad_or_coins',
     unlockScore: 0,
     unlockCoins: 1800,
-    unlockAds: 2,
-    bonuses: { maxHp: 155, speed: 245, damageMult: 1.2, startingSwords: 3, critChance: 0.18 },
+    unlockAds: 1,
+    bonuses: { maxHp: 155, speed: 355, damageMult: 1.2, startingSwords: 3, critChance: 0.18 },
     perkLabel: '+3 Starting Blades · +20% Power',
   },
 ];
@@ -238,15 +195,9 @@ export const SWORD_SKINS = [
   {
     id: 'molten_edge',
     name: 'Molten Edge',
-    style: 'longsword',
     bladeColor: 0xcbd5e1,
     edgeColor: 0xf97316,
     coreColor: 0xef4444,
-    guardColor: 0x64748b,
-    powerId: 'fire',
-    powerName: 'Ignite Burn',
-    powerColor: '#EF4444',
-    powerDesc: 'Scorches foes with burning fire damage over time.',
     unlockType: 'free',
     unlockScore: 0,
     unlockCoins: 0,
@@ -255,15 +206,9 @@ export const SWORD_SKINS = [
   {
     id: 'glacial_fang',
     name: 'Glacial Fang',
-    style: 'rapier',
     bladeColor: 0xe0f2fe,
     edgeColor: 0x38bdf8,
     coreColor: 0x0284c7,
-    guardColor: 0x93c5fd,
-    powerId: 'frost',
-    powerName: 'Frost Chill',
-    powerColor: '#38BDF8',
-    powerDesc: 'Freezes enemy momentum, slowing chase and spin speed.',
     unlockType: 'score_or_coins',
     unlockScore: 1000,
     unlockCoins: 350,
@@ -272,15 +217,9 @@ export const SWORD_SKINS = [
   {
     id: 'ember_serpent',
     name: 'Ember Serpent',
-    style: 'scimitar',
-    bladeColor: 0x475569,
+    bladeColor: 0x334155,
     edgeColor: 0xfbbf24,
     coreColor: 0xdc2626,
-    guardColor: 0xd97706,
-    powerId: 'blast',
-    powerName: 'Blast Wave',
-    powerColor: '#F59E0B',
-    powerDesc: 'Unleashes fiery AoE shockwaves on blade strikes.',
     unlockType: 'ad_or_coins',
     unlockScore: 0,
     unlockCoins: 500,
@@ -289,15 +228,9 @@ export const SWORD_SKINS = [
   {
     id: 'storm_caller',
     name: 'Storm Caller',
-    style: 'stormblade',
     bladeColor: 0xf1f5f9,
     edgeColor: 0x22d3ee,
     coreColor: 0x3b82f6,
-    guardColor: 0x38bdf8,
-    powerId: 'lightning',
-    powerName: 'Chain Lightning',
-    powerColor: '#22D3EE',
-    powerDesc: 'Arcs high-voltage lightning across nearby enemies.',
     unlockType: 'score_or_coins',
     unlockScore: 2500,
     unlockCoins: 650,
@@ -306,15 +239,9 @@ export const SWORD_SKINS = [
   {
     id: 'void_cleaver',
     name: 'Void Cleaver',
-    style: 'runeblade',
-    bladeColor: 0x334155,
+    bladeColor: 0x1e293b,
     edgeColor: 0xc084fc,
     coreColor: 0x7c3aed,
-    guardColor: 0x6d28d9,
-    powerId: 'shadow',
-    powerName: 'Shadow Crit',
-    powerColor: '#A855F7',
-    powerDesc: 'Boosts Crit Rate and triggers phantom shadow slashes.',
     unlockType: 'score_or_coins',
     unlockScore: 5000,
     unlockCoins: 1100,
@@ -323,87 +250,35 @@ export const SWORD_SKINS = [
   {
     id: 'celestial_gold',
     name: 'Celestial Gold',
-    style: 'claymore',
     bladeColor: 0xfef08a,
     edgeColor: 0xf59e0b,
     coreColor: 0xffffff,
-    guardColor: 0xfbbf24,
-    powerId: 'shield',
-    powerName: 'Aegis Guard',
-    powerColor: '#60A5FA',
-    powerDesc: 'Grants armored shield blades and restores HP on pickup.',
     unlockType: 'ad_or_coins',
     unlockScore: 0,
     unlockCoins: 1400,
-    unlockAds: 2,
-  },
-  {
-    id: 'venom_fang',
-    name: 'Venom Katana',
-    style: 'katana',
-    bladeColor: 0xd1fae5,
-    edgeColor: 0x10b981,
-    coreColor: 0x059669,
-    guardColor: 0x34d399,
-    powerId: 'venom',
-    powerName: 'Venom Swift',
-    powerColor: '#10B981',
-    powerDesc: 'Boosts movement & spin speed while poisoning foes.',
-    unlockType: 'score_or_coins',
-    unlockScore: 1800,
-    unlockCoins: 550,
-    unlockAds: 0,
-  },
-  {
-    id: 'blood_reaver',
-    name: 'Blood Reaver',
-    style: 'reaver',
-    bladeColor: 0x94a3b8,
-    edgeColor: 0xf43f5e,
-    coreColor: 0xbe123c,
-    guardColor: 0x9f1239,
-    powerId: 'leech',
-    powerName: 'Vampiric Leech',
-    powerColor: '#F43F5E',
-    powerDesc: 'Increases blade damage and steals HP on hits and kills.',
-    unlockType: 'score_or_coins',
-    unlockScore: 3500,
-    unlockCoins: 900,
-    unlockAds: 0,
+    unlockAds: 1,
   },
 ];
 
 export const WEAPON_TYPES = [
-  { id: 'orbit', name: 'Orbiting Swords', short: 'Orbit', color: '#F97316', desc: 'Spinning forged blades guard your perimeter.' },
-  { id: 'fire', name: 'Ignite Burn', short: 'Burn', color: '#EF4444', desc: 'Molten Edge power: scorches targets with burning DoT.' },
-  { id: 'frost', name: 'Frost Chill', short: 'Frost', color: '#38BDF8', desc: 'Glacial Fang power: chills and slows nearby enemies.' },
-  { id: 'blast', name: 'Blast Wave', short: 'Blast', color: '#F59E0B', desc: 'Ember Serpent power: triggers explosive AoE waves.' },
-  { id: 'lightning', name: 'Chain Lightning', short: 'Chain', color: '#22D3EE', desc: 'Storm Caller power: arcs shockwaves between enemies.' },
-  { id: 'shield', name: 'Aegis Guard', short: 'Aegis', color: '#60A5FA', desc: 'Celestial Gold power: armored shield blades & healing.' },
-  { id: 'shadow', name: 'Shadow Crit', short: 'Shadow', color: '#A855F7', desc: 'Void Cleaver power: blink-strikes foes with high crits.' },
-  { id: 'venom', name: 'Venom Swift', short: 'Venom', color: '#10B981', desc: 'Venom Katana power: faster spin/speed & toxic DoT.' },
-  { id: 'leech', name: 'Vampiric Leech', short: 'Leech', color: '#F43F5E', desc: 'Blood Reaver power: steals HP on every strike.' },
+  { id: 'orbit', name: 'Orbiting Swords', short: 'Orbit', color: '#F97316', desc: 'Spinning metallic blades guard your perimeter and clash with rivals.' },
+  { id: 'fire', name: 'Fire Blades', short: 'Burn', color: '#EF4444', desc: 'Scorches targets with burning DoT embers.' },
+  { id: 'shadow', name: 'Shadow Blades', short: 'Shadow', color: '#A855F7', desc: 'Blink-strikes nearby foes with high crit while running.' },
 ];
 
 export const WEAPON_EVOLUTIONS = [
   { id: 'inferno_halo', name: 'Inferno Halo', requires: ['orbit', 'fire'], color: '#FB923C', desc: 'Blazing ring of scorching molten swords.' },
-  { id: 'storm_aegis', name: 'Storm Aegis', requires: ['shield', 'lightning'], color: '#38BDF8', desc: 'Electrified guard ring shocks nearby foes.' },
-  { id: 'shadow_tempest', name: 'Shadow Tempest', requires: ['shadow', 'lightning'], color: '#C084FC', desc: 'High-voltage shadow strikes cleave packs.' },
-  { id: 'cryo_nova', name: 'Cryo Nova', requires: ['frost', 'blast'], color: '#7DD3FC', desc: 'Shattering frost shockwaves freeze and blast packs.' },
-  { id: 'crimson_eclipse', name: 'Crimson Eclipse', requires: ['leech', 'venom'], color: '#FB7185', desc: 'Toxic vampiric blades drain life rapidly.' },
+  { id: 'phantom_tempest', name: 'Phantom Tempest', requires: ['orbit', 'shadow'], color: '#C084FC', desc: 'High-crit shadow strikes cleave rivals.' },
 ];
 
 export const UPGRADE_POOL = [
   { id: 'add_orbit', category: 'weapon', weaponId: 'orbit', title: '+1 Orbiting Sword', desc: 'Adds a razor blade & grows blade size.', rarity: 'common', color: '#F97316' },
-  { id: 'unlock_fire', category: 'weapon', weaponId: 'fire', title: 'Fire Blades', desc: 'Ignites enemies for 3s burning damage.', rarity: 'rare', color: '#EF4444' },
-  { id: 'unlock_lightning', category: 'weapon', weaponId: 'lightning', title: 'Lightning Swords', desc: 'Zaps and chains lightning between targets.', rarity: 'rare', color: '#22D3EE' },
-  { id: 'unlock_shield', category: 'weapon', weaponId: 'shield', title: 'Shield Swords', desc: 'Reduces damage taken & knocks foes back.', rarity: 'uncommon', color: '#60A5FA' },
+  { id: 'unlock_fire', category: 'weapon', weaponId: 'fire', title: 'Fire Blades', desc: 'Ignites enemies for burning damage.', rarity: 'rare', color: '#EF4444' },
   { id: 'unlock_shadow', category: 'weapon', weaponId: 'shadow', title: 'Shadow Blades', desc: 'Blinks behind enemies for lethal crits.', rarity: 'epic', color: '#A855F7' },
   { id: 'stat_damage', category: 'stat', stat: 'damage', title: 'Forged Edge (+18% DMG)', desc: 'Increases all sword & skill damage.', rarity: 'common', color: '#F97316' },
   { id: 'stat_spin', category: 'stat', stat: 'orbitSpeed', title: 'Whirlwind Spin (+20%)', desc: 'Boosts blade rotation & attack cadence.', rarity: 'common', color: '#FBBF24' },
   { id: 'stat_range', category: 'stat', stat: 'range', title: 'Extended Reach (+15%)', desc: 'Expands orbit radius & blade size.', rarity: 'common', color: '#38BDF8' },
-  { id: 'stat_hp', category: 'stat', stat: 'hp', title: 'Titan Vitality (+35 HP)', desc: 'Increases Max HP & heals 40 HP instantly.', rarity: 'common', color: '#10B981' },
-  { id: 'stat_speed', category: 'stat', stat: 'speed', title: 'Windstep (+12% Speed)', desc: 'Move faster to dodge bosses and swarms.', rarity: 'common', color: '#60A5FA' },
+  { id: 'stat_speed', category: 'stat', stat: 'speed', title: 'Windstep (+12% Speed)', desc: 'Move faster to collect blades and dodge swarms.', rarity: 'common', color: '#60A5FA' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -419,7 +294,25 @@ export const BOT_NAMES = [
   'Kaelen', 'Vexx99', 'RivenBlade', 'NovaStrike', 'Mira_K',
   'Thorne', 'Zeph7', 'KiraX', 'DanteV', 'LyraMoon',
   'Soren_X', 'AshValk', 'Draven9', 'NyxShadow', 'OrionBlade',
+  'ShadowFox', 'Blaze_07', 'AlexPlayz', 'Kairo24', 'Samurai77',
 ];
+
+export const KILL_GRATITUDE_CALLOUTS = [
+  'WOW! AWESOME!',
+  'FANTASTIC SLAY!',
+  'BRILLIANT BLADE!',
+  'INCREDIBLE!',
+  'UNSTOPPABLE!',
+  'LEGENDARY!',
+];
+
+export function getKillGratitude(kills = 1) {
+  if (kills >= 10) return 'GODLIKE! UNSTOPPABLE!';
+  if (kills === 5) return 'RAMPAGE! AWESOME!';
+  if (kills === 3) return 'TRIPLE SLAY! WOW!';
+  if (kills === 2) return 'DOUBLE KILL! AWESOME!';
+  return KILL_GRATITUDE_CALLOUTS[(Math.max(1, kills) - 1) % KILL_GRATITUDE_CALLOUTS.length];
+}
 
 export function getGratitudeTitle(score, bossKills = 0) {
   if (score >= 10000 || bossKills >= 10) return 'Immortal Blade Sovereign';

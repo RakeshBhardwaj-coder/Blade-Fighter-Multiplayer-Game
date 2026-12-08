@@ -1,266 +1,51 @@
 import Phaser from 'phaser';
 import { ARENA_MAPS, CHARACTERS, SWORD_SKINS } from '../data/gameConfig.js';
 
-function shadeHexColor(hexInt, factor) {
-  const r = Math.max(0, Math.min(255, Math.round(((hexInt >> 16) & 0xff) * factor)));
-  const g = Math.max(0, Math.min(255, Math.round(((hexInt >> 8) & 0xff) * factor)));
-  const b = Math.max(0, Math.min(255, Math.round((hexInt & 0xff) * factor)));
-  return (r << 16) | (g << 8) | b;
+function hexCss(num, alpha = 1) {
+  const hex = (num >>> 0).toString(16).padStart(6, '0');
+  if (alpha >= 1) return `#${hex}`;
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function drawRealisticSword(g, skin) {
-  const lightBlade = skin.bladeColor;
-  const darkBlade = shadeHexColor(skin.bladeColor, 0.65);
-  const brightEdge = shadeHexColor(skin.bladeColor, 1.2);
-  const guardCol = skin.guardColor || 0x64748b;
-  const style = skin.style || 'longsword';
-
-  // Build custom blade geometry per style (centered around x=16, y=4..64)
-  let leftPoly;
-  let rightPoly;
-  let outlinePoly;
-  let guardPoly;
-
-  if (style === 'rapier') {
-    leftPoly = [{ x: 16, y: 3 }, { x: 12.8, y: 18 }, { x: 12.5, y: 64 }, { x: 16, y: 64 }];
-    rightPoly = [{ x: 16, y: 3 }, { x: 19.2, y: 18 }, { x: 19.5, y: 64 }, { x: 16, y: 64 }];
-    outlinePoly = [{ x: 16, y: 3 }, { x: 19.2, y: 18 }, { x: 19.5, y: 64 }, { x: 12.5, y: 64 }, { x: 12.8, y: 18 }];
-    guardPoly = [
-      { x: 4, y: 58 }, { x: 9, y: 64 }, { x: 23, y: 64 }, { x: 28, y: 58 },
-      { x: 26, y: 68 }, { x: 19, y: 71 }, { x: 13, y: 71 }, { x: 6, y: 68 },
-    ];
-  } else if (style === 'scimitar') {
-    leftPoly = [{ x: 20, y: 4 }, { x: 11, y: 19 }, { x: 11, y: 46 }, { x: 13, y: 64 }, { x: 16, y: 64 }];
-    rightPoly = [{ x: 20, y: 4 }, { x: 23, y: 20 }, { x: 20, y: 46 }, { x: 19, y: 64 }, { x: 16, y: 64 }];
-    outlinePoly = [{ x: 20, y: 4 }, { x: 23, y: 20 }, { x: 20, y: 46 }, { x: 19, y: 64 }, { x: 13, y: 64 }, { x: 11, y: 46 }, { x: 11, y: 19 }];
-    guardPoly = [
-      { x: 4, y: 60 }, { x: 11, y: 64 }, { x: 22, y: 64 }, { x: 29, y: 62 },
-      { x: 26, y: 69 }, { x: 19, y: 70 }, { x: 12, y: 70 }, { x: 6, y: 67 },
-    ];
-  } else if (style === 'stormblade') {
-    leftPoly = [{ x: 16, y: 3 }, { x: 9.5, y: 16 }, { x: 11.5, y: 34 }, { x: 9.5, y: 48 }, { x: 11, y: 64 }, { x: 16, y: 64 }];
-    rightPoly = [{ x: 16, y: 3 }, { x: 22.5, y: 16 }, { x: 20.5, y: 34 }, { x: 22.5, y: 48 }, { x: 21, y: 64 }, { x: 16, y: 64 }];
-    outlinePoly = [{ x: 16, y: 3 }, { x: 22.5, y: 16 }, { x: 20.5, y: 34 }, { x: 22.5, y: 48 }, { x: 21, y: 64 }, { x: 11, y: 64 }, { x: 9.5, y: 48 }, { x: 11.5, y: 34 }, { x: 9.5, y: 16 }];
-    guardPoly = [
-      { x: 2, y: 63 }, { x: 8, y: 61 }, { x: 24, y: 61 }, { x: 30, y: 63 },
-      { x: 27, y: 69 }, { x: 19, y: 70 }, { x: 13, y: 70 }, { x: 5, y: 69 },
-    ];
-  } else if (style === 'runeblade') {
-    leftPoly = [{ x: 16, y: 4 }, { x: 9, y: 15 }, { x: 9, y: 64 }, { x: 16, y: 64 }];
-    rightPoly = [{ x: 16, y: 4 }, { x: 23, y: 15 }, { x: 21, y: 36 }, { x: 23, y: 44 }, { x: 22, y: 64 }, { x: 16, y: 64 }];
-    outlinePoly = [{ x: 16, y: 4 }, { x: 23, y: 15 }, { x: 21, y: 36 }, { x: 23, y: 44 }, { x: 22, y: 64 }, { x: 9, y: 64 }, { x: 9, y: 15 }];
-    guardPoly = [
-      { x: 2, y: 67 }, { x: 8, y: 62 }, { x: 24, y: 62 }, { x: 30, y: 67 },
-      { x: 26, y: 70 }, { x: 6, y: 70 },
-    ];
-  } else if (style === 'claymore') {
-    leftPoly = [{ x: 16, y: 3 }, { x: 10.5, y: 15 }, { x: 10.5, y: 64 }, { x: 16, y: 64 }];
-    rightPoly = [{ x: 16, y: 3 }, { x: 21.5, y: 15 }, { x: 21.5, y: 64 }, { x: 16, y: 64 }];
-    outlinePoly = [{ x: 16, y: 3 }, { x: 21.5, y: 15 }, { x: 21.5, y: 64 }, { x: 10.5, y: 64 }, { x: 10.5, y: 15 }];
-    guardPoly = [
-      { x: 3, y: 59 }, { x: 10, y: 63 }, { x: 22, y: 63 }, { x: 29, y: 59 },
-      { x: 27, y: 68 }, { x: 20, y: 71 }, { x: 12, y: 71 }, { x: 5, y: 68 },
-    ];
-  } else if (style === 'katana') {
-    leftPoly = [{ x: 18, y: 4 }, { x: 13.5, y: 16 }, { x: 12.5, y: 64 }, { x: 16, y: 64 }];
-    rightPoly = [{ x: 18, y: 4 }, { x: 20.5, y: 17 }, { x: 19, y: 64 }, { x: 16, y: 64 }];
-    outlinePoly = [{ x: 18, y: 4 }, { x: 20.5, y: 17 }, { x: 19, y: 64 }, { x: 12.5, y: 64 }, { x: 13.5, y: 16 }];
-    guardPoly = [
-      { x: 8, y: 63 }, { x: 24, y: 63 }, { x: 25, y: 67 }, { x: 7, y: 67 },
-    ];
-  } else if (style === 'reaver') {
-    leftPoly = [{ x: 16, y: 3 }, { x: 10, y: 18 }, { x: 12, y: 31 }, { x: 9.5, y: 44 }, { x: 11, y: 64 }, { x: 16, y: 64 }];
-    rightPoly = [{ x: 16, y: 3 }, { x: 22, y: 17 }, { x: 21, y: 64 }, { x: 16, y: 64 }];
-    outlinePoly = [{ x: 16, y: 3 }, { x: 22, y: 17 }, { x: 21, y: 64 }, { x: 11, y: 64 }, { x: 9.5, y: 44 }, { x: 12, y: 31 }, { x: 10, y: 18 }];
-    guardPoly = [
-      { x: 2, y: 59 }, { x: 9, y: 64 }, { x: 23, y: 64 }, { x: 30, y: 59 },
-      { x: 27, y: 69 }, { x: 19, y: 70 }, { x: 13, y: 70 }, { x: 5, y: 69 },
-    ];
-  } else {
-    // Classic forged longsword
-    leftPoly = [{ x: 16, y: 4 }, { x: 11.5, y: 17 }, { x: 10.5, y: 64 }, { x: 16, y: 64 }];
-    rightPoly = [{ x: 16, y: 4 }, { x: 20.5, y: 17 }, { x: 21.5, y: 64 }, { x: 16, y: 64 }];
-    outlinePoly = [{ x: 16, y: 4 }, { x: 20.5, y: 17 }, { x: 21.5, y: 64 }, { x: 10.5, y: 64 }, { x: 11.5, y: 17 }];
-    guardPoly = [
-      { x: 3, y: 61 }, { x: 9, y: 64 }, { x: 23, y: 64 }, { x: 29, y: 61 },
-      { x: 27, y: 68 }, { x: 20, y: 70 }, { x: 12, y: 70 }, { x: 5, y: 68 },
-    ];
-  }
-
-  // Subtle edge aura
-  g.fillStyle(skin.edgeColor, 0.24);
-  g.fillPoints(outlinePoly, true);
-
-  // Left steel bevel (lit) & Right steel bevel (shaded)
-  g.fillStyle(lightBlade, 1);
-  g.fillPoints(leftPoly, true);
-  g.fillStyle(darkBlade, 1);
-  g.fillPoints(rightPoly, true);
-
-  // Colored razor edge highlight
-  g.lineStyle(1.4, brightEdge, 0.85);
-  g.beginPath();
-  g.moveTo(leftPoly[0].x, leftPoly[0].y + 0.5);
-  for (let i = 1; i < leftPoly.length - 1; i++) {
-    g.lineTo(leftPoly[i].x, leftPoly[i].y);
-  }
-  g.strokePath();
-
-  g.lineStyle(1.5, skin.edgeColor, 0.9);
-  g.beginPath();
-  g.moveTo(rightPoly[0].x, rightPoly[0].y + 0.5);
-  for (let i = 1; i < rightPoly.length - 1; i++) {
-    g.lineTo(rightPoly[i].x, rightPoly[i].y);
-  }
-  g.strokePath();
-
-  // Crisp dark steel blade outline
-  g.lineStyle(1.8, 0x090d16, 1);
-  g.strokePoints(outlinePoly, true);
-
-  // Fuller & enchanted spine core
-  g.fillStyle(0x0f172a, 0.55);
-  g.fillRect(14.8, 17, 2.4, 43);
-  g.fillStyle(skin.coreColor, 0.92);
-  g.fillRect(15.3, 18, 1.4, 40);
-
-  // Crossguard
-  g.lineStyle(1.8, 0x090d16, 1);
-  g.fillStyle(guardCol, 1);
-  g.fillPoints(guardPoly, true);
-  g.strokePoints(guardPoly, true);
-
-  // Guard gem
-  g.fillStyle(skin.edgeColor, 1);
-  g.fillCircle(16, 66.5, 2.5);
-  g.lineStyle(1, 0x090d16, 1);
-  g.strokeCircle(16, 66.5, 2.5);
-
-  // Leather grip
-  g.fillStyle(0x451a03, 1);
-  g.fillRoundedRect(13.3, 69.5, 5.4, 15.5, 1.5);
-  g.lineStyle(1.5, 0x090d16, 1);
-  g.strokeRoundedRect(13.3, 69.5, 5.4, 15.5, 1.5);
-
-  g.lineStyle(1.2, 0x78350f, 0.95);
-  for (let wy = 72.5; wy <= 82; wy += 3) {
-    g.beginPath();
-    g.moveTo(13.6, wy);
-    g.lineTo(18.4, wy + 1.2);
-    g.strokePath();
-  }
-
-  // Pommel
-  g.lineStyle(1.6, 0x090d16, 1);
-  g.fillStyle(guardCol, 1);
-  g.fillPoints(
-    [
-      { x: 16, y: 84 },
-      { x: 20.5, y: 88.5 },
-      { x: 16, y: 94 },
-      { x: 11.5, y: 88.5 },
-    ],
-    true
-  );
-  g.strokePoints(
-    [
-      { x: 16, y: 84 },
-      { x: 20.5, y: 88.5 },
-      { x: 16, y: 94 },
-      { x: 11.5, y: 88.5 },
-    ],
-    true
-  );
-  g.fillStyle(skin.edgeColor, 1);
-  g.fillCircle(16, 89, 1.8);
+function shadeHex(num, factor) {
+  const r = Math.max(0, Math.min(255, Math.round(((num >> 16) & 0xff) * factor)));
+  const g = Math.max(0, Math.min(255, Math.round(((num >> 8) & 0xff) * factor)));
+  const b = Math.max(0, Math.min(255, Math.round((num & 0xff) * factor)));
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
-function drawCollectibleSwordIcon(g, skin) {
-  const lightBlade = skin.bladeColor;
-  const darkBlade = shadeHexColor(skin.bladeColor, 0.65);
-  const guardCol = skin.guardColor || 0x64748b;
-
-  // Soft, subtle ground shimmer aura (no chunky cartoon ring)
-  g.fillStyle(skin.edgeColor, 0.16);
-  g.fillCircle(17, 17, 14);
-  g.fillStyle(skin.coreColor, 0.14);
-  g.fillCircle(17, 17, 9);
-
-  // Crisp angled miniature forged blade (bottom-left 8,26 -> top-right 29,5)
-  g.fillStyle(lightBlade, 1);
-  g.fillPoints(
-    [
-      { x: 29, y: 5 },
-      { x: 24, y: 6.5 },
-      { x: 11.5, y: 19 },
-      { x: 13.5, y: 21 },
-    ],
-    true
-  );
-  g.fillStyle(darkBlade, 1);
-  g.fillPoints(
-    [
-      { x: 29, y: 5 },
-      { x: 27.5, y: 10 },
-      { x: 15, y: 22.5 },
-      { x: 13.5, y: 21 },
-    ],
-    true
-  );
-  g.lineStyle(1.3, 0x090d16, 1);
-  g.strokePoints(
-    [
-      { x: 29, y: 5 },
-      { x: 27.5, y: 10 },
-      { x: 15, y: 22.5 },
-      { x: 11.5, y: 19 },
-      { x: 24, y: 6.5 },
-    ],
-    true
-  );
-
-  // Glowing fuller vein
-  g.lineStyle(1.2, skin.edgeColor, 0.95);
-  g.beginPath();
-  g.moveTo(25.5, 8.5);
-  g.lineTo(14, 20);
-  g.strokePath();
-
-  // Compact crossguard
-  g.lineStyle(1.2, 0x090d16, 1);
-  g.fillStyle(guardCol, 1);
-  g.fillPoints(
-    [
-      { x: 8.5, y: 17.5 },
-      { x: 16.5, y: 25.5 },
-      { x: 14.5, y: 27 },
-      { x: 7, y: 19.5 },
-    ],
-    true
-  );
-  g.strokePoints(
-    [
-      { x: 8.5, y: 17.5 },
-      { x: 16.5, y: 25.5 },
-      { x: 14.5, y: 27 },
-      { x: 7, y: 19.5 },
-    ],
-    true
-  );
-
-  // Grip & jewel pommel
-  g.lineStyle(2.6, 0x451a03, 1);
-  g.beginPath();
-  g.moveTo(11, 23);
-  g.lineTo(6.8, 27.2);
-  g.strokePath();
-  g.fillStyle(skin.edgeColor, 1);
-  g.fillCircle(6, 28, 2.2);
-  g.lineStyle(1, 0x090d16, 1);
-  g.strokeCircle(6, 28, 2.2);
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
 }
 
-// Generates crisp textures into Phaser's texture cache once on boot.
+function makeSmoothCanvas(scene, key, w, h, drawFn) {
+  const canvasTex = scene.textures.createCanvas(key, w, h);
+  const ctx = canvasTex.getContext();
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  drawFn(ctx, w, h);
+  canvasTex.refresh();
+  if (Phaser.Textures?.FilterMode?.LINEAR !== undefined) {
+    canvasTex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+  }
+}
+
+// Generates crisp cartoon-style textures into Phaser's texture cache once on boot.
 export function generateGameTextures(scene) {
   if (scene.textures.exists('particle_spark')) return;
 
@@ -292,19 +77,138 @@ export function generateGameTextures(scene) {
   makeOrb('orb_coin', 0xfbbf24, 0xd97706);
   makeOrb('orb_heal', 0xf43f5e, 0xbe123c);
 
-  // Compact Professional Collectible Sword Pickups (34x34 per skin + default)
-  for (const skin of SWORD_SKINS) {
-    const g = scene.make.graphics({ x: 0, y: 0, add: false });
-    drawCollectibleSwordIcon(g, skin);
-    g.generateTexture(`orb_sword_${skin.id}`, 34, 34);
-    g.destroy();
-  }
-  {
-    const g = scene.make.graphics({ x: 0, y: 0, add: false });
-    drawCollectibleSwordIcon(g, SWORD_SKINS[0]);
-    g.generateTexture('orb_sword', 34, 34);
-    g.destroy();
-  }
+  // Collectible Sword Pickup (96x96 HD supersampled unmistakable gleaming sword)
+  makeSmoothCanvas(scene, 'orb_sword', 96, 96, (ctx) => {
+    // Soft radial aura behind the sword (no harsh coin circle)
+    const aura = ctx.createRadialGradient(48, 48, 4, 48, 48, 44);
+    aura.addColorStop(0, 'rgba(251, 191, 36, 0.42)');
+    aura.addColorStop(0.55, 'rgba(249, 115, 22, 0.16)');
+    aura.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(48, 48, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(48, 49);
+    ctx.rotate(Math.PI * 0.23);
+
+    // Subtle glowing edge aura around sword silhouette
+    ctx.shadowColor = 'rgba(251, 191, 36, 0.75)';
+    ctx.shadowBlur = 10;
+
+    // Blade left bright bevel
+    ctx.beginPath();
+    ctx.moveTo(0, -38);
+    ctx.lineTo(-6.8, -22);
+    ctx.lineTo(-8, 12);
+    ctx.lineTo(0, 12);
+    ctx.closePath();
+    const leftGrad = ctx.createLinearGradient(-8, -36, 0, 12);
+    leftGrad.addColorStop(0, '#ffffff');
+    leftGrad.addColorStop(0.5, '#f1f5f9');
+    leftGrad.addColorStop(1, '#cbd5e1');
+    ctx.fillStyle = leftGrad;
+    ctx.fill();
+
+    // Blade right shaded bevel
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(0, -38);
+    ctx.lineTo(6.8, -22);
+    ctx.lineTo(8, 12);
+    ctx.lineTo(0, 12);
+    ctx.closePath();
+    const rightGrad = ctx.createLinearGradient(0, -36, 8, 12);
+    rightGrad.addColorStop(0, '#cbd5e1');
+    rightGrad.addColorStop(1, '#64748b');
+    ctx.fillStyle = rightGrad;
+    ctx.fill();
+
+    // Glowing molten/gold fuller down center
+    const coreGrad = ctx.createLinearGradient(0, -28, 0, 10);
+    coreGrad.addColorStop(0, '#fef08a');
+    coreGrad.addColorStop(1, '#f97316');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -27);
+    ctx.lineTo(2, -16);
+    ctx.lineTo(2, 10);
+    ctx.lineTo(-2, 10);
+    ctx.lineTo(-2, -16);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp dark outline around blade
+    ctx.strokeStyle = '#0b0f17';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -38);
+    ctx.lineTo(6.8, -22);
+    ctx.lineTo(8, 12);
+    ctx.lineTo(-8, 12);
+    ctx.lineTo(-6.8, -22);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Leather-wrapped grip
+    ctx.fillStyle = '#7c2d12';
+    ctx.strokeStyle = '#0b0f17';
+    ctx.lineWidth = 2.2;
+    roundRectPath(ctx, -3.6, 15, 7.2, 15, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Grip wrap ridges
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1.5;
+    for (let ry = 19; ry <= 27; ry += 4) {
+      ctx.beginPath();
+      ctx.moveTo(-2.6, ry);
+      ctx.lineTo(2.6, ry - 1.5);
+      ctx.stroke();
+    }
+
+    // Winged Golden Crossguard perpendicular to blade
+    const guardGrad = ctx.createLinearGradient(-17, 10, 17, 18);
+    guardGrad.addColorStop(0, '#f59e0b');
+    guardGrad.addColorStop(0.5, '#fde047');
+    guardGrad.addColorStop(1, '#d97706');
+    ctx.fillStyle = guardGrad;
+    ctx.strokeStyle = '#0b0f17';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-17, 10);
+    ctx.quadraticCurveTo(0, 14.5, 17, 10);
+    ctx.lineTo(13, 17.5);
+    ctx.quadraticCurveTo(0, 19.5, -13, 17.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Ruby center jewel on crossguard
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(0, 14.5, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Golden Pommel
+    ctx.fillStyle = '#fbbf24';
+    ctx.strokeStyle = '#0b0f17';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 32, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp glint highlight near tip
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-2.5, -24, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  });
 
   // 3. Hand-painted Arena Ground Tiles (256x256 seamless)
   for (const map of ARENA_MAPS) {
@@ -313,6 +217,7 @@ export function generateGameTextures(scene) {
     g.fillStyle(map.groundColor, 1);
     g.fillRect(0, 0, 256, 256);
 
+    // Flagstone / natural tile slabs
     g.lineStyle(2, Phaser.Display.Color.HexStringToColor(map.tileLine).color, 0.55);
     const slabs = [
       [8, 8, 112, 112],
@@ -326,6 +231,7 @@ export function generateGameTextures(scene) {
       g.strokeRoundedRect(x, y, w, h, 10);
     }
 
+    // Subtle painted veins / moss / runes
     g.lineStyle(2, map.accentHex, 0.22);
     g.beginPath();
     g.moveTo(40, 44);
@@ -350,28 +256,34 @@ export function generateGameTextures(scene) {
   // 4. Characters (64x64 top-down cartoon fantasy heroes)
   for (const ch of CHARACTERS) {
     const g = scene.make.graphics({ x: 0, y: 0, add: false });
+    // Shadow
     g.fillStyle(0x000000, 0.35);
     g.fillEllipse(32, 42, 42, 26);
 
+    // Cape
     g.lineStyle(2.5, 0x090d16, 1);
     g.fillStyle(ch.primaryColor, 1);
     g.fillRoundedRect(16, 30, 32, 24, 8);
     g.strokeRoundedRect(16, 30, 32, 24, 8);
 
+    // Pauldrons (shoulders)
     g.fillStyle(ch.secondaryColor, 1);
     g.fillCircle(16, 30, 10);
     g.strokeCircle(16, 30, 10);
     g.fillCircle(48, 30, 10);
     g.strokeCircle(48, 30, 10);
 
+    // Torso / Chestplate
     g.fillStyle(ch.primaryColor, 1);
     g.fillCircle(32, 32, 15);
     g.strokeCircle(32, 32, 15);
 
+    // Helmet / Head
     g.fillStyle(ch.secondaryColor, 1);
     g.fillCircle(32, 24, 13);
     g.strokeCircle(32, 24, 13);
 
+    // Glowing Visor / Eyes
     g.fillStyle(0x0f172a, 1);
     g.fillRoundedRect(23, 21, 18, 7, 3);
     g.fillStyle(ch.visorColor, 1);
@@ -382,33 +294,179 @@ export function generateGameTextures(scene) {
     g.destroy();
   }
 
-  // 5. Realistic Forged Sword Skins (32x96 beveled steel longswords)
+  // 5. Sword Skins (64x144 HD supersampled anti-aliased blades with bevels & glowing edge)
   for (const skin of SWORD_SKINS) {
-    const g = scene.make.graphics({ x: 0, y: 0, add: false });
-    drawRealisticSword(g, skin);
-    g.generateTexture(`sword_${skin.id}`, 32, 96);
-    g.destroy();
+    makeSmoothCanvas(scene, `sword_${skin.id}`, 64, 144, (ctx) => {
+      const edgeCss = hexCss(skin.edgeColor);
+      const coreCss = hexCss(skin.coreColor);
+      const bladeLight = shadeHex(skin.bladeColor, 1.15);
+      const bladeBase = hexCss(skin.bladeColor);
+      const bladeDark = shadeHex(skin.bladeColor, 0.68);
+
+      // Soft outer aura
+      ctx.save();
+      ctx.shadowColor = hexCss(skin.edgeColor, 0.85);
+      ctx.shadowBlur = 12;
+
+      // Left beveled facet
+      ctx.beginPath();
+      ctx.moveTo(32, 7);
+      ctx.lineTo(20, 30);
+      ctx.lineTo(18.5, 97);
+      ctx.lineTo(32, 97);
+      ctx.closePath();
+      const lg = ctx.createLinearGradient(18, 7, 32, 97);
+      lg.addColorStop(0, bladeLight);
+      lg.addColorStop(1, bladeBase);
+      ctx.fillStyle = lg;
+      ctx.fill();
+      ctx.restore();
+
+      // Right shaded facet
+      ctx.beginPath();
+      ctx.moveTo(32, 7);
+      ctx.lineTo(44, 30);
+      ctx.lineTo(45.5, 97);
+      ctx.lineTo(32, 97);
+      ctx.closePath();
+      const rg = ctx.createLinearGradient(32, 7, 46, 97);
+      rg.addColorStop(0, bladeBase);
+      rg.addColorStop(1, bladeDark);
+      ctx.fillStyle = rg;
+      ctx.fill();
+
+      // Glowing molten/rune central edge ridge
+      const cg = ctx.createLinearGradient(32, 16, 32, 95);
+      cg.addColorStop(0, '#ffffff');
+      cg.addColorStop(0.25, edgeCss);
+      cg.addColorStop(1, coreCss);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(32, 16);
+      ctx.lineTo(35.5, 34);
+      ctx.lineTo(35, 94);
+      ctx.lineTo(29, 94);
+      ctx.lineTo(28.5, 34);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crisp blade outline
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(32, 7);
+      ctx.lineTo(44, 30);
+      ctx.lineTo(45.5, 97);
+      ctx.lineTo(18.5, 97);
+      ctx.lineTo(20, 30);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Grip
+      ctx.fillStyle = '#5c2810';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 2.4;
+      roundRectPath(ctx, 27.5, 104, 9, 24, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.6;
+      for (let gy = 110; gy <= 122; gy += 5) {
+        ctx.beginPath();
+        ctx.moveTo(28.5, gy);
+        ctx.lineTo(35.5, gy - 2);
+        ctx.stroke();
+      }
+
+      // Winged Crossguard
+      const guardGrad = ctx.createLinearGradient(10, 96, 54, 108);
+      guardGrad.addColorStop(0, '#475569');
+      guardGrad.addColorStop(0.5, '#cbd5e1');
+      guardGrad.addColorStop(1, '#334155');
+      ctx.fillStyle = guardGrad;
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(10, 94);
+      ctx.quadraticCurveTo(32, 100, 54, 94);
+      ctx.lineTo(49, 105);
+      ctx.quadraticCurveTo(32, 108, 15, 105);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Crossguard center jewel
+      ctx.fillStyle = edgeCss;
+      ctx.beginPath();
+      ctx.arc(32, 100.5, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glowing Pommel
+      ctx.fillStyle = edgeCss;
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(32, 132, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
   }
 
-  // Giant Spinning Greatsword
-  {
-    const g = scene.make.graphics({ x: 0, y: 0, add: false });
-    g.fillStyle(0xf43f5e, 0.35);
-    g.fillTriangle(20, 2, 36, 78, 4, 78);
-    g.lineStyle(2.5, 0x090d16, 1);
-    g.fillStyle(0xe2e8f0, 1);
-    g.fillTriangle(20, 6, 31, 78, 9, 78);
-    g.strokeTriangle(20, 6, 31, 78, 9, 78);
-    g.fillStyle(0xf97316, 0.95);
-    g.fillTriangle(20, 16, 24, 75, 16, 75);
-    g.fillStyle(0xf59e0b, 1);
-    g.fillRoundedRect(6, 76, 28, 8, 3);
-    g.strokeRoundedRect(6, 76, 28, 8, 3);
-    g.fillStyle(0x334155, 1);
-    g.fillRect(16, 84, 8, 16);
-    g.generateTexture('sword_giant', 40, 104);
-    g.destroy();
-  }
+  // Giant Spinning Greatsword (88x208 HD)
+  makeSmoothCanvas(scene, 'sword_giant', 88, 208, (ctx) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(244, 63, 94, 0.75)';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = '#f1f5f9';
+    ctx.beginPath();
+    ctx.moveTo(44, 10);
+    ctx.lineTo(25, 44);
+    ctx.lineTo(24, 148);
+    ctx.lineTo(44, 148);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(44, 10);
+    ctx.lineTo(63, 44);
+    ctx.lineTo(64, 148);
+    ctx.lineTo(44, 148);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.moveTo(44, 24);
+    ctx.lineTo(49, 48);
+    ctx.lineTo(49, 144);
+    ctx.lineTo(39, 144);
+    ctx.lineTo(39, 48);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(44, 10);
+    ctx.lineTo(63, 44);
+    ctx.lineTo(64, 148);
+    ctx.lineTo(24, 148);
+    ctx.lineTo(25, 44);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(38, 156, 12, 34);
+    ctx.strokeRect(38, 156, 12, 34);
+
+    ctx.fillStyle = '#f59e0b';
+    roundRectPath(ctx, 14, 146, 60, 14, 5);
+    ctx.fill();
+    ctx.stroke();
+  });
 
   // Shield Sword
   {
@@ -440,7 +498,7 @@ export function generateGameTextures(scene) {
   makeProj('proj_piercing', 0xf8fafc, 0xcbd5e1);
   makeProj('proj_explosive', 0xf97316, 0xfef08a);
 
-  // 6. Champion / Boss Crown Badge
+  // 6. Champion / Boss Crown Badge (used on boss Blade Warriors)
   {
     const g = scene.make.graphics({ x: 0, y: 0, add: false });
     g.lineStyle(2, 0x090d16, 1);
