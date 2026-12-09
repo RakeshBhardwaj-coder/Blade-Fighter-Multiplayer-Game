@@ -27,7 +27,7 @@ export const PlayerState = schema({
   scale: t.float32().default(1),
   swordCount: t.uint8().default(2),
   swordOrbitSpeed: t.float32().default(4.4),
-  swordRange: t.float32().default(86),
+  swordRange: t.float32().default(52),
   swordDamage: t.float32().default(22),
   shieldCount: t.uint8().default(0),
   orbitAngle: t.float32().default(0),

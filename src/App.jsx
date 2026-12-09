@@ -237,7 +237,11 @@ export default function App() {
   }, [screen, selectedMap]);
 
   const handleKillFeed = useCallback((kf) => {
-    setKillFeed((prev) => [{ ...kf, id: `${Date.now()}_${Math.random()}` }, ...prev].slice(0, 5));
+    const id = `${Date.now()}_${Math.random()}`;
+    setKillFeed((prev) => [{ ...kf, id }, ...prev].slice(0, 4));
+    setTimeout(() => {
+      setKillFeed((prev) => prev.filter((item) => item.id !== id));
+    }, 1000);
   }, []);
 
   const handleKillConfirm = useCallback((kc) => {
@@ -246,7 +250,7 @@ export default function App() {
     killConfirmTimerRef.current = setTimeout(() => {
       killConfirmTimerRef.current = null;
       setKillConfirm(null);
-    }, 2800);
+    }, 1000);
   }, []);
 
   const handleBanner = useCallback((text) => {

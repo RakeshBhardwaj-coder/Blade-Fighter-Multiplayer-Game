@@ -66,6 +66,7 @@ export class ArenaScene extends Phaser.Scene {
     this.transientRings = [];
     this.scatterAnims = [];
     this.recentScatterSpots = [];
+    this.pendingScatterTargets = [];
 
     // Virtual joystick graphics (screen-space via setScrollFactor(0))
     this.joyGraphics = this.add.graphics();
@@ -194,25 +195,23 @@ export class ArenaScene extends Phaser.Scene {
       } else if (fx.t === 'scatter_swords' && Array.isArray(fx.pts)) {
         const ox = fx.ox ?? 0;
         const oy = fx.oy ?? 0;
-        const duration = 0.36;
+        const duration = 0.42;
         const until = now + duration * 1000;
         this.particlePool.burst(ox, oy, 0xfbbf24, 6, 150, reduced);
-        for (let j = 0; j < fx.pts.length && this.scatterAnims.length < 48; j++) {
+        const skinKey = fx.skinId && this.textures.exists(`sword_${fx.skinId}`)
+          ? `sword_${fx.skinId}`
+          : (this.textures.exists('sword_molten_edge') ? 'sword_molten_edge' : 'orb_sword');
+        for (let j = 0; j < fx.pts.length && this.pendingScatterTargets.length < 64; j++) {
           const pt = fx.pts[j];
           this.recentScatterSpots.push({ x: pt.x, y: pt.y, until });
-          const sprite = this.add.image(ox, oy, 'orb_sword');
-          sprite.setDepth(68);
-          sprite.setScale(0.56);
-          this.scatterAnims.push({
-            sprite,
-            sx: ox,
-            sy: oy,
+          this.pendingScatterTargets.push({
+            ox,
+            oy,
             tx: pt.x,
             ty: pt.y,
-            elapsed: 0,
-            duration,
-            arcH: 44 + Math.random() * 34,
-            spin: (Math.random() < 0.5 ? -1 : 1) * (15 + Math.random() * 8),
+            skinKey,
+            until,
+            born: now,
           });
         }
         if (this.recentScatterSpots.length > 64) {
@@ -289,6 +288,16 @@ export class ArenaScene extends Phaser.Scene {
         this.particlePool.burst(fx.x, fx.y, fx.win ? 0x4ade80 : 0xfbbf24, fx.win ? 10 : 7, 190, reduced);
         if (audible) {
           soundEngine.play('clash');
+        }
+      } else if (fx.t === 'player_death') {
+        this.transientRings.push({ x: fx.x, y: fx.y, r: 70, color: 0xffffff, life: 0.32, maxLife: 0.32 });
+        this.transientRings.push({ x: fx.x, y: fx.y, r: 150, color: 0xef4444, life: 0.45, maxLife: 0.45 });
+        this.particlePool.burst(fx.x, fx.y, 0xef4444, 24, 290, reduced);
+        this.particlePool.burst(fx.x, fx.y, 0xfbbf24, 18, 230, reduced);
+        if (fx.isLocal || audible) {
+          this.shakeTrauma = Math.min(0.75, this.shakeTrauma + 0.45);
+          this.killZoomPunch = 1.32;
+          soundEngine.play('playerHit');
         }
       } else if (fx.t === 'sfx') {
         soundEngine.play(fx.name);
@@ -457,28 +466,142 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
+  _claimScatterTarget(cx, cy, defaultSkinKey) {
+    let bestIdx = -1;
+    let bestDist = 320 * 320;
+    for (let i = 0; i < this.pendingScatterTargets.length; i++) {
+      const tgt = this.pendingScatterTargets[i];
+      const dx = tgt.ox - cx;
+      const dy = tgt.oy - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestDist) {
+        bestDist = d2;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== -1) {
+      return this.pendingScatterTargets.splice(bestIdx, 1)[0];
+    }
+    const ang = Math.random() * TWO_PI;
+    const dist = 75 + Math.random() * 85;
+    const maxBound = ARENA_RADIUS - 50;
+    const tx = Phaser.Math.Clamp(cx + Math.cos(ang) * dist, -maxBound, maxBound);
+    const ty = Phaser.Math.Clamp(cy + Math.sin(ang) * dist, -maxBound, maxBound);
+    const until = performance.now() + 450;
+    this.recentScatterSpots.push({ x: tx, y: ty, until });
+    return {
+      ox: cx,
+      oy: cy,
+      tx,
+      ty,
+      skinKey: defaultSkinKey,
+      until,
+      born: performance.now(),
+    };
+  }
+
+  _spawnLostSword(cx, cy, sw, skinKey, pScale, isLocal) {
+    if (!sw) return;
+    const wx = cx + sw.x;
+    const wy = cy + sw.y;
+    const target = this._claimScatterTarget(cx, cy, skinKey);
+    const texKey = (sw.texture && sw.texture.key) ? sw.texture.key : (target.skinKey || skinKey || 'sword_molten_edge');
+    const lostSprite = this.add.image(wx, wy, texKey);
+    lostSprite.setDepth(68);
+    lostSprite.setScale(sw.scaleX || 0.22);
+    lostSprite.setRotation(sw.rotation);
+    lostSprite.setOrigin(0.5, 0.7);
+
+    const reduced = Boolean(this.bridge?.isReducedParticles?.());
+    this.particlePool.burst(wx, wy, 0xfde047, 4, 110, reduced);
+
+    if (isLocal) {
+      soundEngine.play('swordBreak');
+    }
+
+    this.scatterAnims.push({
+      sprite: lostSprite,
+      sx: wx,
+      sy: wy,
+      tx: target.tx,
+      ty: target.ty,
+      startScale: sw.scaleX || 0.22,
+      targetScale: 0.52,
+      elapsed: 0,
+      duration: 0.42 + Math.random() * 0.08,
+      arcH: 34 + Math.random() * 26,
+      spin: (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 8),
+      trailTimer: 0,
+    });
+
+    sw.destroy();
+  }
+
   _updateScatterAnims(dt) {
     const reduced = Boolean(this.bridge?.isReducedParticles?.());
+    const now = performance.now();
+
+    // Flush any pending scatter targets that were not claimed by detached blades
+    if (this.pendingScatterTargets && this.pendingScatterTargets.length > 0) {
+      for (let j = this.pendingScatterTargets.length - 1; j >= 0; j--) {
+        const tgt = this.pendingScatterTargets[j];
+        if (now - tgt.born > 50 || this.scatterAnims.length < 32) {
+          this.pendingScatterTargets.splice(j, 1);
+          const sprite = this.add.image(tgt.ox, tgt.oy, tgt.skinKey || 'orb_sword');
+          sprite.setDepth(68);
+          sprite.setScale(0.52);
+          this.scatterAnims.push({
+            sprite,
+            sx: tgt.ox,
+            sy: tgt.oy,
+            tx: tgt.tx,
+            ty: tgt.ty,
+            startScale: 0.52,
+            targetScale: 0.52,
+            elapsed: 0,
+            duration: 0.38 + Math.random() * 0.06,
+            arcH: 36 + Math.random() * 28,
+            spin: (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 8),
+            trailTimer: 0,
+          });
+        }
+      }
+    }
+
     for (let i = this.scatterAnims.length - 1; i >= 0; i--) {
       const a = this.scatterAnims[i];
       a.elapsed += dt;
       const t = Math.min(1, a.elapsed / a.duration);
-      const ease = 1 - Math.pow(1 - t, 2);
+      // Smooth cubic ease-out for elegant deceleration
+      const ease = 1 - Math.pow(1 - t, 3);
       const x = a.sx + (a.tx - a.sx) * ease;
       const y = a.sy + (a.ty - a.sy) * ease - Math.sin(t * Math.PI) * a.arcH;
       a.sprite.setPosition(x, y);
+
+      // Decelerate spin gracefully with air drag
+      a.spin *= Math.exp(-2.2 * dt);
       a.sprite.rotation += a.spin * dt;
-      a.sprite.setScale(0.56 + Math.sin(t * Math.PI) * 0.14);
+
+      // Smooth scale interpolation from initial blade size to orb size
+      const baseScale = a.startScale + (a.targetScale - a.startScale) * ease;
+      a.sprite.setScale(baseScale + Math.sin(t * Math.PI) * 0.08);
+
+      // Spark trail during flight
+      a.trailTimer = (a.trailTimer || 0) + dt;
+      if (a.trailTimer >= 0.052 && !reduced && t < 0.85) {
+        a.trailTimer = 0;
+        this.particlePool.burst(x, y, 0xfde047, 1, 35, true);
+      }
 
       if (t >= 1) {
-        this.particlePool.burst(a.tx, a.ty, 0xfbbf24, 3, 95, reduced);
+        this.particlePool.burst(a.tx, a.ty, 0xfbbf24, 3, 75, reduced);
         a.sprite.destroy();
         this.scatterAnims.splice(i, 1);
       }
     }
 
-    const now = performance.now();
-    while (this.recentScatterSpots.length > 0 && this.recentScatterSpots[0].until <= now) {
+    const nowClean = performance.now();
+    while (this.recentScatterSpots.length > 0 && this.recentScatterSpots[0].until <= nowClean) {
       this.recentScatterSpots.shift();
     }
   }
@@ -508,12 +631,13 @@ export class ArenaScene extends Phaser.Scene {
         const isKing = Boolean(p.isKing);
         const nameTxt = this.add.text(0, -40, p.name || 'Warrior', {
           fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: '13px',
+          fontSize: '10px',
           fontStyle: 'bold',
           color: id === localId ? '#FDE047' : isKing ? '#FBBF24' : '#FFFFFF',
           stroke: '#090D16',
-          strokeThickness: 4,
+          strokeThickness: 2.5,
         }).setOrigin(0.5);
+        nameTxt.setVisible(false);
         const crown = this.add.image(0, -60, 'boss_crown');
         crown.setScale(0.85);
         crown.setVisible(isKing);
@@ -526,6 +650,7 @@ export class ArenaScene extends Phaser.Scene {
           stroke: '#090D16',
           strokeThickness: 3,
         }).setOrigin(0.5);
+        lvlBadge.setVisible(false);
 
         container.add([nitroAura, nitroFlame, body, crown, nameTxt, lvlBadge]);
         view = {
@@ -814,16 +939,23 @@ export class ArenaScene extends Phaser.Scene {
       view.lastSkinKey = skinKey;
 
       let addedSword = false;
+      const cx = view.container.x;
+      const cy = view.container.y;
+      const stepAng = sCount > 0 ? TWO_PI / sCount : 0;
+
       while (view.swords.length < sCount) {
         const s = this.add.image(0, 0, skinKey);
         s.setOrigin(0.5, 0.7);
         s.setDepth(45);
+        const initIdx = view.swords.length;
+        s.curAngOffset = stepAng > 0 ? initIdx * stepAng : 0;
         view.container.add(s);
         view.swords.push(s);
         addedSword = true;
       }
       while (view.swords.length > sCount) {
-        view.swords.pop().destroy();
+        const lostSw = view.swords.pop();
+        this._spawnLostSword(cx, cy, lostSw, skinKey, pScale, isLocal);
       }
       if (addedSword) {
         if (view.crown) view.container.bringToTop(view.crown);
@@ -832,13 +964,19 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       if (sCount > 0) {
-        const range = p.swordRange || 86;
+        const range = p.swordRange || 52;
         const sScale = (0.52 + Math.min(0.20, (pScale - 1) * 0.10 + sCount * 0.006)) * 0.36;
-        const stepAng = TWO_PI / sCount;
         for (let i = 0; i < sCount; i++) {
-          const ang = view.orbitAngle + i * stepAng;
           const sw = view.swords[i];
           if (skinChanged) sw.setTexture(skinKey);
+          const targetOffset = i * stepAng;
+          if (sw.curAngOffset === undefined) {
+            sw.curAngOffset = targetOffset;
+          } else {
+            const diff = Phaser.Math.Angle.Wrap(targetOffset - sw.curAngOffset);
+            sw.curAngOffset += diff * Math.min(1, 14 * dt);
+          }
+          const ang = view.orbitAngle + sw.curAngOffset;
           sw.setPosition(Math.cos(ang) * range, Math.sin(ang) * range);
           sw.setRotation(ang + HALF_PI);
           if (Math.abs(sw.scaleX - sScale) > 0.005) sw.setScale(sScale);
@@ -877,12 +1015,13 @@ export class ArenaScene extends Phaser.Scene {
         const enemyName = e.name || 'Guard';
         const nameTxt = this.add.text(0, e.isBoss ? -52 : -40, enemyName, {
           fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: e.isBoss ? '13px' : '12px',
+          fontSize: e.isBoss ? '11px' : '9.5px',
           fontStyle: 'bold',
           color: isKing || e.isBoss ? '#FBBF24' : '#FCA5A5',
           stroke: '#090D16',
-          strokeThickness: 4,
+          strokeThickness: 2.5,
         }).setOrigin(0.5);
+        nameTxt.setVisible(false);
 
         const lvlBadge = this.add.text(0, e.isBoss ? 44 : 32, `Lv.${Math.max(1, eSwords)}`, {
           fontFamily: 'JetBrains Mono, monospace',
@@ -892,6 +1031,7 @@ export class ArenaScene extends Phaser.Scene {
           stroke: '#090D16',
           strokeThickness: 3.5,
         }).setOrigin(0.5);
+        lvlBadge.setVisible(false);
 
         const crown = this.add.image(0, -68, 'boss_crown');
         crown.setScale(e.isBoss ? 1.1 : 0.9);
@@ -1014,16 +1154,23 @@ export class ArenaScene extends Phaser.Scene {
       view.lastSkinKey = skinKey;
 
       let addedEnemySword = false;
+      const ecx = view.container.x;
+      const ecy = view.container.y;
+      const stepAng = eSwords > 0 ? TWO_PI / eSwords : 0;
+
       while (view.swords.length < eSwords) {
         const sw = this.add.image(0, 0, skinKey);
         sw.setOrigin(0.5, 0.7);
         sw.setDepth(32);
+        const initIdx = view.swords.length;
+        sw.curAngOffset = stepAng > 0 ? initIdx * stepAng : 0;
         view.container.add(sw);
         view.swords.push(sw);
         addedEnemySword = true;
       }
       while (view.swords.length > eSwords) {
-        view.swords.pop().destroy();
+        const lostSw = view.swords.pop();
+        this._spawnLostSword(ecx, ecy, lostSw, skinKey, e.scale || 1, false);
       }
       if (addedEnemySword) {
         view.container.bringToTop(view.nameTxt);
@@ -1032,13 +1179,19 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       if (eSwords > 0) {
-        const range = e.swordRange || 70;
+        const range = e.swordRange || 52;
         const sScale = ((e.isBoss ? 1.05 : 0.72) + Math.min(0.45, eSwords * 0.025)) * 0.46;
-        const stepAng = TWO_PI / eSwords;
         for (let i = 0; i < eSwords; i++) {
-          const ang = view.orbitAngle + i * stepAng;
           const sw = view.swords[i];
           if (skinChanged) sw.setTexture(skinKey);
+          const targetOffset = i * stepAng;
+          if (sw.curAngOffset === undefined) {
+            sw.curAngOffset = targetOffset;
+          } else {
+            const diff = Phaser.Math.Angle.Wrap(targetOffset - sw.curAngOffset);
+            sw.curAngOffset += diff * Math.min(1, 14 * dt);
+          }
+          const ang = view.orbitAngle + sw.curAngOffset;
           sw.setPosition(Math.cos(ang) * range, Math.sin(ang) * range);
           sw.setRotation(ang + HALF_PI);
           if (Math.abs(sw.scaleX - sScale) > 0.005) sw.setScale(sScale);
@@ -1072,7 +1225,7 @@ export class ArenaScene extends Phaser.Scene {
             : 'orb_coin';
         const img = this.add.image(o.x, o.y, tex);
         img.setDepth(o.kind === 'sword' ? 24 : 20);
-        img.setScale(o.kind === 'sword' ? 0.56 : o.kind === 'coin_large' ? 0.88 : 0.68);
+        img.setScale(o.kind === 'sword' ? 0.56 : 0.68);
         item = { img, stamp, kind: o.kind };
         this.orbViews.set(id, item);
       }
@@ -1103,7 +1256,7 @@ export class ArenaScene extends Phaser.Scene {
         item.img.setScale(sc);
         item.img.rotation = Math.sin(bobBase + (o.x + o.y) * 0.008) * 0.07;
       } else {
-        const baseScale = item.kind === 'coin_large' ? 0.88 : 0.68;
+        const baseScale = 0.68;
         item.img.setScale(baseScale + Math.sin(swordPulseBase + (o.x + o.y) * 0.015) * 0.04);
       }
     });

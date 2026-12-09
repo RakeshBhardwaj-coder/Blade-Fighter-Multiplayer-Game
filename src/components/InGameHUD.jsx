@@ -41,7 +41,6 @@ export default function InGameHUD({
               <Swords className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
               <span className="font-mono-num font-bold">{swordCount} {swordCount === 1 ? 'Blade' : 'Blades'}</span>
             </span>
-            <span className="font-mono-num text-[10px] sm:text-[11px] font-bold text-sky-400">LV.{hud?.level ?? 1}</span>
           </div>
           <div className="h-1.5 sm:h-2 w-full bg-slate-800 rounded-full overflow-hidden mb-1">
             <div
@@ -54,42 +53,8 @@ export default function InGameHUD({
           </div>
         </div>
 
-        {/* Top-center: Timer, Wave, Swords & Boss Bar (hidden briefly when top callout or kill badge shows) */}
-        <div className="flex flex-col items-center gap-1 justify-self-center text-center">
-          {!banner && !killConfirm && (
-            <div className="bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 flex flex-col items-center gap-0.5 shadow-lg">
-              <div className="flex items-center justify-center gap-1.5 sm:gap-3">
-                <span className="font-mono-num text-xs sm:text-base font-bold text-white">
-                  {formatTime(hud?.matchTime)}
-                </span>
-                <span className="text-slate-600">·</span>
-                <span className="text-[11px] sm:text-xs font-semibold text-orange-400 whitespace-nowrap">
-                  W{hud?.wave ?? 1}
-                </span>
-                <span className="text-slate-600">·</span>
-                <span className="flex items-center gap-1 font-mono-num text-xs sm:text-sm font-bold text-amber-300 whitespace-nowrap">
-                  <Swords className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-orange-400" />
-                  {swordCount}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {hud?.boss && (
-            <div className="w-36 sm:w-68 bg-[#1A0B0E]/90 border border-rose-500/60 rounded-xl px-2.5 sm:px-3 py-1 shadow-lg text-center mt-1">
-              <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-bold text-rose-300 mb-0.5">
-                <span className="truncate">{hud.boss.name}</span>
-                <span className="font-mono-num">⚔{hud.boss.swordCount}</span>
-              </div>
-              <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-red-600 to-orange-500 transition-[width] duration-150"
-                  style={{ width: `${Math.max(0, Math.min(100, (hud.boss.swordCount / Math.max(1, hud.boss.maxSwords)) * 100))}%` }}
-                />
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Top-center: Clear Viewport */}
+        <div className="flex flex-col items-center justify-self-center text-center" />
 
         {/* Top-right: Kills, Coins, Invite Friends & Action Buttons */}
         <div className="flex items-center gap-1 sm:gap-2 pointer-events-auto justify-self-end">
@@ -230,29 +195,28 @@ export default function InGameHUD({
         )}
 
         {killFeed.length > 0 && (
-          <div className="flex flex-col items-end gap-1 max-w-[168px] sm:max-w-[260px]">
-            {killFeed.slice(0, 4).map((kf) => (
+          <div className="flex flex-col items-end gap-1 max-w-[150px] sm:max-w-[260px] opacity-85">
+            {killFeed.slice(0, 3).map((kf) => (
               <div
                 key={kf.id}
-                className={`rounded-lg px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] shadow backdrop-blur-sm border ${
+                className={`animate-kill-feed rounded-lg px-2 sm:px-2.5 py-0.5 sm:py-1 text-[9.5px] sm:text-[11px] shadow backdrop-blur-md border ${
                   kf.isMine
-                    ? 'bg-amber-950/85 border-amber-400/70 text-white'
-                    : 'bg-[#0B0F17]/82 border-slate-700/50 text-slate-200'
+                    ? 'bg-amber-950/65 border-amber-400/50 text-white'
+                    : 'bg-[#0B0F17]/60 border-slate-700/40 text-slate-200'
                 }`}
               >
-                <div className="flex items-center gap-1.5">
-                  <span className={`font-bold truncate max-w-[74px] sm:max-w-[96px] ${kf.isMine ? 'text-yellow-300' : 'text-orange-400'}`}>
+                <div className="flex items-center gap-1">
+                  <span className={`font-bold truncate max-w-[64px] sm:max-w-[96px] ${kf.isMine ? 'text-yellow-300' : 'text-orange-400'}`}>
                     {kf.killer}
                   </span>
-                  <Swords className="w-3 h-3 text-slate-400 shrink-0" />
-                  {kf.isKing && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
-                  {kf.isBoss && <Skull className="w-3 h-3 text-rose-400 shrink-0" />}
-                  <span className="font-bold text-rose-300 truncate max-w-[74px] sm:max-w-[96px]">{kf.victim}</span>
+                  <Swords className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                  {kf.isKing && <Crown className="w-2.5 h-2.5 text-amber-400 shrink-0" />}
+                  {kf.isBoss && <Skull className="w-2.5 h-2.5 text-rose-400 shrink-0" />}
+                  <span className="font-bold text-rose-300 truncate max-w-[64px] sm:max-w-[96px]">{kf.victim}</span>
                 </div>
-                {(kf.badge || kf.msg) && (
-                  <div className="flex items-center justify-end gap-1.5 text-[9px] font-bold text-amber-300 mt-0.5 truncate">
-                    {kf.badge && <span>{kf.badge}</span>}
-                    {kf.msg && <span className="italic font-normal text-slate-300 truncate">"{kf.msg}"</span>}
+                {kf.badge && (
+                  <div className="flex items-center justify-end gap-1 text-[8.5px] font-bold text-amber-300 truncate">
+                    <span>{kf.badge}</span>
                   </div>
                 )}
               </div>

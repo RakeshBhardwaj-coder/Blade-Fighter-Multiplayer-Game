@@ -415,6 +415,7 @@ class SoundEngine {
       roomJoin: 150,
       countdown: 180,
       nitro: 320,
+      swordBreak: 80,
       kill_confirm: 70,
       kill_double: 70,
       kill_triple: 70,
@@ -426,6 +427,10 @@ class SoundEngine {
     const dest = this.sfxGain;
 
     switch (name) {
+      case 'swordBreak':
+        this._tone(1760 + Math.random() * 200, 'triangle', now, 0.08, 0.16, dest);
+        this._sweep(920, 340, 'sawtooth', now + 0.02, 0.14, 0.12, dest, 1800);
+        break;
       case 'click':
         this._tone(640, 'triangle', now, 0.055, 0.24, dest);
         break;

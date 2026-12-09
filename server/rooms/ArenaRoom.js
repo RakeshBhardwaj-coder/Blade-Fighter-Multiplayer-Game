@@ -282,7 +282,7 @@ export class ArenaRoom extends Room {
     player.xp = 0;
     player.xpToNext = 40;
     player.swordOrbitSpeed = 4.4;
-    player.swordRange = 86;
+    player.swordRange = 52;
     player.swordDamage = Math.round(22 * charCfg.bonuses.damageMult);
     player.shieldCount = 0;
     player.scale = 1;
@@ -1046,7 +1046,7 @@ export class ArenaRoom extends Room {
         } else {
           enemy.swordRange = Math.max(68, 68 + enemy.swordCount * 3);
           enemy.scale = Math.max(1, (enemy.isBoss ? 1.45 : 1) + Math.max(0, enemy.swordCount - 1) * 0.025);
-          this._scatterSwords(enemy.x, enemy.y, chip, 75, 145);
+          this._scatterSwords(enemy.x, enemy.y, chip, 75, 145, enemy.swordSkin || 'iron_broadsword');
         }
       }
       return;
@@ -1085,7 +1085,7 @@ export class ArenaRoom extends Room {
     } else {
       enemy.swordRange = Math.max(68, 68 + enemy.swordCount * 3);
       enemy.scale = Math.max(1, (enemy.isBoss ? 1.45 : 1) + Math.max(0, enemy.swordCount - 1) * 0.025);
-      this._scatterSwords(enemy.x, enemy.y, drop, 75, 145);
+      this._scatterSwords(enemy.x, enemy.y, drop, 75, 145, enemy.swordSkin || 'iron_broadsword');
     }
   }
 
@@ -1226,7 +1226,7 @@ export class ArenaRoom extends Room {
     this.fxBuffer.push({ t: 'clash', x: enemy.x, y: enemy.y, win: 1 });
 
     // Scatter defeated enemy's remaining swords across the arena
-    this._scatterSwords(enemy.x, enemy.y, Math.min(14, remainingSwords), 55, 155);
+    this._scatterSwords(enemy.x, enemy.y, Math.min(14, remainingSwords), 55, 155, enemy.swordSkin || 'iron_broadsword');
 
     if (enemy.isBoss) {
       attacker.bossKills += 1;
@@ -1297,7 +1297,7 @@ export class ArenaRoom extends Room {
     victim.swordRange = Math.min(265, Math.max(minOrbit, 80 + victim.swordCount * 4));
 
     if (drop > 0) {
-      this._scatterSwords(victim.x, victim.y, drop, 120 * victim.scale, 210 * victim.scale);
+      this._scatterSwords(victim.x, victim.y, drop, 120 * victim.scale, 210 * victim.scale, victim.skinId || 'default');
     }
 
     if (this.fxBuffer.length < 36) {
@@ -1408,14 +1408,14 @@ export class ArenaRoom extends Room {
     player.swordCount = Math.max(charCfg.bonuses.startingSwords, 2);
     player.hp = player.swordCount;
     player.maxHp = Math.max(1, player.swordCount);
-    player.swordRange = 86;
+    player.swordRange = 52;
     meta.weapons.orbit = player.swordCount;
     player.weaponsCsv = Object.entries(meta.weapons)
       .map(([k, v]) => `${k}:${v}`)
       .join(',');
     this._recalcPlayerScale(player);
-    const minOrbit = Math.round(54 * player.scale + 30);
-    player.swordRange = Math.min(265, Math.max(minOrbit, 80 + player.swordCount * 4));
+    const minOrbit = Math.round(44 * player.scale + 16);
+    player.swordRange = Math.min(180, Math.max(minOrbit, 52 + player.swordCount * 1.8));
     const spawnPt = this._findSafeSpawnPoint(player.id);
     player.x = spawnPt.x;
     player.y = spawnPt.y;
@@ -1632,7 +1632,7 @@ export class ArenaRoom extends Room {
       meta.weapons[wId] = (meta.weapons[wId] || 0) + 1;
       if (wId === 'orbit') {
         player.swordCount = Math.min(30, player.swordCount + 1);
-        player.swordRange = Math.min(265, player.swordRange + 4);
+        player.swordRange = Math.min(180, player.swordRange + 2.5);
         player.hp = player.swordCount;
         player.maxHp = Math.max(1, player.swordCount);
         this._recalcPlayerScale(player);
@@ -1650,7 +1650,7 @@ export class ArenaRoom extends Room {
     } else if (choice.category === 'stat') {
       if (choice.stat === 'damage') player.swordDamage = Math.round(player.swordDamage * 1.18);
       if (choice.stat === 'orbitSpeed') player.swordOrbitSpeed = Math.min(9.5, Number((player.swordOrbitSpeed * 1.22).toFixed(2)));
-      if (choice.stat === 'range') player.swordRange = Math.min(265, Math.round(player.swordRange * 1.15));
+      if (choice.stat === 'range') player.swordRange = Math.min(180, Math.round(player.swordRange * 1.08));
       if (choice.stat === 'speed') meta.speed = Math.min(480, Math.round(meta.speed * 1.12));
     }
 
@@ -1662,9 +1662,9 @@ export class ArenaRoom extends Room {
   _recalcPlayerScale(player) {
     const lvl = Math.max(1, player.level || 1);
     player.scale = Math.min(2.6, Number((1 + (lvl - 1) * 0.085).toFixed(3)));
-    const minOrbit = Math.round(54 * player.scale + 30);
-    if ((player.swordRange || 86) < minOrbit) {
-      player.swordRange = Math.min(265, minOrbit);
+    const minOrbit = Math.round(44 * player.scale + 16);
+    if ((player.swordRange || 52) < minOrbit) {
+      player.swordRange = Math.min(180, minOrbit);
     }
   }
 
@@ -1681,7 +1681,7 @@ export class ArenaRoom extends Room {
     this.state.orbs.set(id, orb);
   }
 
-  _scatterSwords(x, y, count, minDist = 65, maxDist = 145) {
+  _scatterSwords(x, y, count, minDist = 65, maxDist = 145, skinId = null) {
     if (count <= 0) return;
     const baseAng = Math.random() * Math.PI * 2;
     const pts = [];
@@ -1694,7 +1694,7 @@ export class ArenaRoom extends Room {
       pts.push({ x: Math.round(tx), y: Math.round(ty) });
     }
     if (pts.length > 0 && this.fxBuffer.length < 38) {
-      this.fxBuffer.push({ t: 'scatter_swords', ox: Math.round(x), oy: Math.round(y), pts });
+      this.fxBuffer.push({ t: 'scatter_swords', ox: Math.round(x), oy: Math.round(y), pts, skinId });
     }
   }
 
@@ -1720,7 +1720,7 @@ export class ArenaRoom extends Room {
       player.weaponsCsv = Object.entries(meta.weapons)
         .map(([k, v]) => `${k}:${v}`)
         .join(',');
-      this._scatterSwords(player.x, player.y, dropCount, 125 * player.scale, 205 * player.scale);
+      this._scatterSwords(player.x, player.y, dropCount, 125 * player.scale, 205 * player.scale, player.skinId || 'default');
       if (this.fxBuffer.length < 36) {
         this.fxBuffer.push({ t: 'dmg', x: player.x, y: player.y - 14, v: `-${dropCount}⚔`, c: 2 });
       }
@@ -2069,6 +2069,7 @@ export class ArenaRoom extends Room {
     player.alive = false;
     player.respawnTimer = player.isBot ? 7.0 : 0;
     this.fxBuffer.push({ t: 'clash', x: player.x, y: player.y, win: 0 });
+    this.fxBuffer.push({ t: 'player_death', x: player.x, y: player.y, isLocal: false });
 
     this._recordPlayerToLeaderboard(player);
     if (player.isBot) this._syncRoomMetadata();

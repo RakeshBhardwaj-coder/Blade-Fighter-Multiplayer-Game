@@ -62,7 +62,7 @@ export function generateGameTextures(scene) {
   const makeCoinTexture = (key, size, isLarge) => {
     makeSmoothCanvas(scene, key, size, size, (ctx) => {
       const c = size * 0.5;
-      const r = isLarge ? size * 0.34 : size * 0.32;
+      const r = size * 0.32;
 
       // Soft warm golden glow behind the coin
       const aura = ctx.createRadialGradient(c, c, r * 0.2, c, c, size * 0.48);
@@ -77,14 +77,14 @@ export function generateGameTextures(scene) {
       // Coin outer rim
       ctx.save();
       ctx.shadowColor = isLarge ? 'rgba(251, 191, 36, 0.7)' : 'rgba(245, 158, 11, 0.45)';
-      ctx.shadowBlur = isLarge ? 10 : 6;
+      ctx.shadowBlur = isLarge ? 8 : 6;
       const rimGrad = ctx.createLinearGradient(c - r, c - r, c + r, c + r);
       rimGrad.addColorStop(0, '#fef08a');
       rimGrad.addColorStop(0.45, '#f59e0b');
       rimGrad.addColorStop(1, '#b45309');
       ctx.fillStyle = rimGrad;
       ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = isLarge ? 2.8 : 2.3;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(c, c, r, 0, Math.PI * 2);
       ctx.fill();
@@ -103,7 +103,7 @@ export function generateGameTextures(scene) {
       ctx.fill();
 
       ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = isLarge ? 2 : 1.5;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
       // Central embossed emblem (crown/diamond crest for large, vertical bar crest for mid)
@@ -129,12 +129,12 @@ export function generateGameTextures(scene) {
       // Specular glint
       ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.beginPath();
-      ctx.arc(c - r * 0.34, c - r * 0.34, isLarge ? 3.2 : 2.3, 0, Math.PI * 2);
+      ctx.arc(c - r * 0.34, c - r * 0.34, 2.4, 0, Math.PI * 2);
       ctx.fill();
     });
   };
   makeCoinTexture('orb_coin', 64, false);
-  makeCoinTexture('orb_coin_large', 88, true);
+  makeCoinTexture('orb_coin_large', 64, true);
 
   const makeOrb = (key, fill, rim) => {
     const g = scene.make.graphics({ x: 0, y: 0, add: false });

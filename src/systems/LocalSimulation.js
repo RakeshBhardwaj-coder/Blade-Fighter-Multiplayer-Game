@@ -46,6 +46,8 @@ export class LocalSimulation {
     this.firstBloodClaimed = false;
     this.fxQueue = [];
     this.input = { dx: 0, dy: 0, boost: false };
+    this.localDeathTimer = 0;
+    this.pendingDeathPayload = null;
 
     const localSpawn = this._findSafeSpawnPoint(this.localId);
     const charCfg = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
@@ -129,7 +131,7 @@ export class LocalSimulation {
       scale: 1,
       swordCount: startSwords,
       swordOrbitSpeed: 4.4,
-      swordRange: 86,
+      swordRange: 52,
       swordDamage: Math.round(24 * charCfg.bonuses.damageMult),
       shieldCount: 0,
       orbitAngle: 0,
@@ -199,7 +201,7 @@ export class LocalSimulation {
     p.swordCount = Math.max(charCfg.bonuses.startingSwords, 2);
     p.hp = p.swordCount;
     p.maxHp = Math.max(1, p.swordCount);
-    p.swordRange = 86;
+    p.swordRange = 52;
     if (meta) {
       meta.weapons.orbit = p.swordCount;
       p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
@@ -410,8 +412,8 @@ export class LocalSimulation {
             p.hp = p.swordCount;
             p.maxHp = Math.max(1, p.swordCount);
             this._recalcPlayerScale(p);
-            const minOrbit = Math.round(54 * p.scale + 30);
-            p.swordRange = Math.min(265, Math.max(minOrbit, 80 + p.swordCount * 4));
+            const minOrbit = Math.round(44 * p.scale + 16);
+            p.swordRange = Math.min(180, Math.max(minOrbit, 52 + p.swordCount * 1.8));
             meta.weapons.orbit = p.swordCount;
             p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
             meta.kbVx = 0;
@@ -1256,7 +1258,7 @@ export class LocalSimulation {
         } else {
           enemy.swordRange = Math.max(68, 68 + enemy.swordCount * 3);
           enemy.scale = Math.max(1, (enemy.isBoss ? 1.45 : 1) + Math.max(0, enemy.swordCount - 1) * 0.025);
-          this._scatterSwords(enemy.x, enemy.y, chip, 75, 145);
+          this._scatterSwords(enemy.x, enemy.y, chip, 75, 145, enemy.swordSkin || 'iron_broadsword');
         }
       }
       return;
@@ -1291,7 +1293,7 @@ export class LocalSimulation {
     } else {
       enemy.swordRange = Math.max(68, 68 + enemy.swordCount * 3);
       enemy.scale = Math.max(1, (enemy.isBoss ? 1.45 : 1) + Math.max(0, enemy.swordCount - 1) * 0.025);
-      this._scatterSwords(enemy.x, enemy.y, drop, 75, 145);
+      this._scatterSwords(enemy.x, enemy.y, drop, 75, 145, enemy.swordSkin || 'iron_broadsword');
     }
   }
 
@@ -1348,7 +1350,7 @@ export class LocalSimulation {
     attacker.coins += rewardCoins;
     this.fxQueue.push({ t: 'clash', x: enemy.x, y: enemy.y, win: 1 });
 
-    this._scatterSwords(enemy.x, enemy.y, Math.min(14, remainingSwords), 55, 155);
+    this._scatterSwords(enemy.x, enemy.y, Math.min(14, remainingSwords), 55, 155, enemy.swordSkin || 'iron_broadsword');
 
     if (enemy.isBoss) {
       attacker.bossKills += 1;
@@ -1418,7 +1420,7 @@ export class LocalSimulation {
     victim.swordRange = Math.min(265, Math.max(minOrbit, 80 + victim.swordCount * 4));
 
     if (drop > 0) {
-      this._scatterSwords(victim.x, victim.y, drop, 120 * victim.scale, 210 * victim.scale);
+      this._scatterSwords(victim.x, victim.y, drop, 120 * victim.scale, 210 * victim.scale, victim.skinId || 'default');
     }
 
     this.fxQueue.push({ t: 'dmg', x: hx, y: hy, v: `-${drop}⚔`, c: 2 });
@@ -1542,7 +1544,7 @@ export class LocalSimulation {
       meta.weapons[wId] = (meta.weapons[wId] || 0) + 1;
       if (wId === 'orbit') {
         p.swordCount = Math.min(30, p.swordCount + 1);
-        p.swordRange = Math.min(265, p.swordRange + 4);
+        p.swordRange = Math.min(180, p.swordRange + 2.5);
         p.hp = p.swordCount;
         p.maxHp = Math.max(1, p.swordCount);
         this._recalcPlayerScale(p);
@@ -1558,7 +1560,7 @@ export class LocalSimulation {
     } else if (choice.category === 'stat') {
       if (choice.stat === 'damage') p.swordDamage = Math.round(p.swordDamage * 1.18);
       if (choice.stat === 'orbitSpeed') p.swordOrbitSpeed = Math.min(9.5, Number((p.swordOrbitSpeed * 1.22).toFixed(2)));
-      if (choice.stat === 'range') p.swordRange = Math.min(265, Math.round(p.swordRange * 1.15));
+      if (choice.stat === 'range') p.swordRange = Math.min(180, Math.round(p.swordRange * 1.08));
       if (choice.stat === 'speed') meta.speed = Math.min(480, Math.round(meta.speed * 1.12));
     }
     p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
@@ -1567,9 +1569,9 @@ export class LocalSimulation {
   _recalcPlayerScale(p) {
     const lvl = Math.max(1, p.level || 1);
     p.scale = Math.min(2.6, Number((1 + (lvl - 1) * 0.085).toFixed(3)));
-    const minOrbit = Math.round(54 * p.scale + 30);
-    if ((p.swordRange || 86) < minOrbit) {
-      p.swordRange = Math.min(265, minOrbit);
+    const minOrbit = Math.round(44 * p.scale + 16);
+    if ((p.swordRange || 52) < minOrbit) {
+      p.swordRange = Math.min(180, minOrbit);
     }
   }
 
@@ -1586,7 +1588,7 @@ export class LocalSimulation {
     });
   }
 
-  _scatterSwords(x, y, count, minDist = 65, maxDist = 145) {
+  _scatterSwords(x, y, count, minDist = 65, maxDist = 145, skinId = null) {
     if (count <= 0) return;
     const baseAng = Math.random() * Math.PI * 2;
     const pts = [];
@@ -1599,7 +1601,7 @@ export class LocalSimulation {
       pts.push({ x: Math.round(tx), y: Math.round(ty) });
     }
     if (pts.length > 0) {
-      this.fxQueue.push({ t: 'scatter_swords', ox: Math.round(x), oy: Math.round(y), pts });
+      this.fxQueue.push({ t: 'scatter_swords', ox: Math.round(x), oy: Math.round(y), pts, skinId });
     }
   }
 
@@ -1619,11 +1621,11 @@ export class LocalSimulation {
       p.hp = p.swordCount;
       p.maxHp = Math.max(1, p.swordCount);
       this._recalcPlayerScale(p);
-      const minOrbit = Math.round(54 * p.scale + 30);
-      p.swordRange = Math.min(265, Math.max(minOrbit, 80 + p.swordCount * 4));
+      const minOrbit = Math.round(44 * p.scale + 16);
+      p.swordRange = Math.min(180, Math.max(minOrbit, 52 + p.swordCount * 1.8));
       meta.weapons.orbit = p.swordCount;
       p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
-      this._scatterSwords(p.x, p.y, dropCount, 125 * p.scale, 205 * p.scale);
+      this._scatterSwords(p.x, p.y, dropCount, 125 * p.scale, 205 * p.scale, p.skinId || 'default');
       this.fxQueue.push({ t: 'dmg', x: p.x, y: p.y - 14, v: `-${dropCount}⚔`, c: 2 });
     }
 
@@ -2026,6 +2028,7 @@ export class LocalSimulation {
     }
     p.respawnTimer = 4.0;
     this.fxQueue.push({ t: 'clash', x: p.x, y: p.y, win: 0 });
+    this.fxQueue.push({ t: 'player_death', x: p.x, y: p.y, isLocal: p.id === this.localId });
 
     if (p.id === this.localId) {
       const charInfo = CHARACTERS.find((c) => c.id === enemy.kind) || CHARACTERS[0];
