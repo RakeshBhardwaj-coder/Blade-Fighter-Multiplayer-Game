@@ -58,7 +58,84 @@ export function generateGameTextures(scene) {
     g.destroy();
   }
 
-  // 2. Orbs (XP, Large XP, Coin, Heal)
+  // 2. Mid & Large Gold Coins + Heal Orb (no blue XP pills)
+  const makeCoinTexture = (key, size, isLarge) => {
+    makeSmoothCanvas(scene, key, size, size, (ctx) => {
+      const c = size * 0.5;
+      const r = isLarge ? size * 0.34 : size * 0.32;
+
+      // Soft warm golden glow behind the coin
+      const aura = ctx.createRadialGradient(c, c, r * 0.2, c, c, size * 0.48);
+      aura.addColorStop(0, isLarge ? 'rgba(251, 191, 36, 0.52)' : 'rgba(251, 191, 36, 0.36)');
+      aura.addColorStop(0.6, 'rgba(245, 158, 11, 0.14)');
+      aura.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(c, c, size * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Coin outer rim
+      ctx.save();
+      ctx.shadowColor = isLarge ? 'rgba(251, 191, 36, 0.7)' : 'rgba(245, 158, 11, 0.45)';
+      ctx.shadowBlur = isLarge ? 10 : 6;
+      const rimGrad = ctx.createLinearGradient(c - r, c - r, c + r, c + r);
+      rimGrad.addColorStop(0, '#fef08a');
+      rimGrad.addColorStop(0.45, '#f59e0b');
+      rimGrad.addColorStop(1, '#b45309');
+      ctx.fillStyle = rimGrad;
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = isLarge ? 2.8 : 2.3;
+      ctx.beginPath();
+      ctx.arc(c, c, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Inner coin face
+      const innerR = r * 0.76;
+      const faceGrad = ctx.createRadialGradient(c - r * 0.25, c - r * 0.25, 1, c, c, innerR);
+      faceGrad.addColorStop(0, '#fef9c3');
+      faceGrad.addColorStop(0.55, '#fbbf24');
+      faceGrad.addColorStop(1, '#d97706');
+      ctx.fillStyle = faceGrad;
+      ctx.beginPath();
+      ctx.arc(c, c, innerR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = isLarge ? 2 : 1.5;
+      ctx.stroke();
+
+      // Central embossed emblem (crown/diamond crest for large, vertical bar crest for mid)
+      ctx.fillStyle = '#fffbeb';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.4;
+      if (isLarge) {
+        const s = r * 0.44;
+        ctx.beginPath();
+        ctx.moveTo(c, c - s);
+        ctx.lineTo(c + s * 0.72, c);
+        ctx.lineTo(c, c + s);
+        ctx.lineTo(c - s * 0.72, c);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        roundRectPath(ctx, c - r * 0.14, c - r * 0.36, r * 0.28, r * 0.72, 2.5);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Specular glint
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(c - r * 0.34, c - r * 0.34, isLarge ? 3.2 : 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  };
+  makeCoinTexture('orb_coin', 64, false);
+  makeCoinTexture('orb_coin_large', 88, true);
+
   const makeOrb = (key, fill, rim) => {
     const g = scene.make.graphics({ x: 0, y: 0, add: false });
     g.fillStyle(rim, 0.35);
@@ -72,9 +149,6 @@ export function generateGameTextures(scene) {
     g.generateTexture(key, 28, 28);
     g.destroy();
   };
-  makeOrb('orb_xp', 0x38bdf8, 0x0284c7);
-  makeOrb('orb_xp_large', 0x34d399, 0x059669);
-  makeOrb('orb_coin', 0xfbbf24, 0xd97706);
   makeOrb('orb_heal', 0xf43f5e, 0xbe123c);
 
   // Collectible Sword Pickup (96x96 HD supersampled unmistakable gleaming sword)
@@ -514,4 +588,71 @@ export function generateGameTextures(scene) {
     g.generateTexture('boss_crown', 36, 30);
     g.destroy();
   }
+
+  // 7. Nitro Boost VFX Textures (aura halo, tapered thruster flame cone, directional speed streak)
+  makeSmoothCanvas(scene, 'fx_nitro_aura', 96, 96, (ctx) => {
+    const c = 48;
+    const outer = ctx.createRadialGradient(c, c, 8, c, c, 46);
+    outer.addColorStop(0, 'rgba(224, 242, 254, 0.55)');
+    outer.addColorStop(0.38, 'rgba(56, 189, 248, 0.42)');
+    outer.addColorStop(0.72, 'rgba(14, 165, 233, 0.16)');
+    outer.addColorStop(1, 'rgba(14, 165, 233, 0)');
+    ctx.fillStyle = outer;
+    ctx.beginPath();
+    ctx.arc(c, c, 46, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(c, c, 32, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  makeSmoothCanvas(scene, 'fx_nitro_flame', 56, 84, (ctx) => {
+    const cx = 28;
+    // Outer electric-cyan jet plume
+    const outerGrad = ctx.createLinearGradient(cx, 4, cx, 82);
+    outerGrad.addColorStop(0, 'rgba(56, 189, 248, 0.92)');
+    outerGrad.addColorStop(0.42, 'rgba(14, 165, 233, 0.72)');
+    outerGrad.addColorStop(0.78, 'rgba(249, 115, 22, 0.34)');
+    outerGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = outerGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx - 19, 8);
+    ctx.quadraticCurveTo(cx, -2, cx + 19, 8);
+    ctx.quadraticCurveTo(cx + 15, 42, cx, 82);
+    ctx.quadraticCurveTo(cx - 15, 42, cx - 19, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hot white-cyan plasma core
+    const coreGrad = ctx.createLinearGradient(cx, 6, cx, 58);
+    coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    coreGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.85)');
+    coreGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx - 9, 10);
+    ctx.quadraticCurveTo(cx, 3, cx + 9, 10);
+    ctx.quadraticCurveTo(cx + 6, 36, cx, 58);
+    ctx.quadraticCurveTo(cx - 6, 36, cx - 9, 10);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  makeSmoothCanvas(scene, 'fx_speed_streak', 48, 12, (ctx) => {
+    const g = ctx.createLinearGradient(0, 6, 48, 6);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    g.addColorStop(0.32, 'rgba(186, 230, 253, 0.78)');
+    g.addColorStop(0.68, 'rgba(255, 255, 255, 0.98)');
+    g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.quadraticCurveTo(24, 0.5, 48, 6);
+    ctx.quadraticCurveTo(24, 11.5, 0, 6);
+    ctx.closePath();
+    ctx.fill();
+  });
 }

@@ -5,8 +5,9 @@ import { DEFAULT_DEATH_MESSAGE, sanitizeDeathMessage, sanitizeUsername } from '.
 const PROFILE_STORAGE_KEY = 'blade_fight_profile_v1';
 
 export function createDefaultProfile() {
-  return {
+  const base = {
     username: `Blade${Math.floor(100 + Math.random() * 899)}`,
+    customName: false,
     coins: 200,
     xp: 0,
     accountLevel: 1,
@@ -38,6 +39,24 @@ export function createDefaultProfile() {
       orientationPref: 'auto',
     },
   };
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            ...base,
+            ...parsed,
+            username: parsed.username ? sanitizeUsername(parsed.username) : base.username,
+            customName: Boolean(parsed.customName),
+            settings: { ...base.settings, ...(parsed.settings || {}) },
+          };
+        }
+      }
+    }
+  } catch {}
+  return base;
 }
 
 export async function loadPlayerProfile() {
@@ -56,7 +75,8 @@ export async function loadPlayerProfile() {
         adProgress: parsed.adProgress || {},
       };
       merged.username = sanitizeUsername(merged.username);
-      if (crazyGames.user?.username && /^Blade\d{3}$/.test(merged.username)) {
+      merged.customName = Boolean(parsed.customName || !/^Blade\d{3}$/.test(merged.username));
+      if (crazyGames.user?.username && !merged.customName && /^Blade\d{3}$/.test(merged.username)) {
         merged.username = sanitizeUsername(crazyGames.user.username);
       }
       merged.deathMessage = sanitizeDeathMessage(merged.deathMessage);
@@ -64,7 +84,7 @@ export async function loadPlayerProfile() {
     }
   } catch {}
 
-  if (crazyGames.user?.username) {
+  if (crazyGames.user?.username && !base.customName) {
     base.username = sanitizeUsername(crazyGames.user.username);
   }
   return base;
@@ -74,9 +94,16 @@ export async function savePlayerProfile(profile) {
   const safe = {
     ...profile,
     username: sanitizeUsername(profile.username),
+    customName: Boolean(profile.customName),
     deathMessage: sanitizeDeathMessage(profile.deathMessage),
   };
-  await crazyGames.dataSetItem(PROFILE_STORAGE_KEY, JSON.stringify(safe));
+  const serialized = JSON.stringify(safe);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(PROFILE_STORAGE_KEY, serialized);
+    }
+  } catch {}
+  await crazyGames.dataSetItem(PROFILE_STORAGE_KEY, serialized);
   return safe;
 }
 

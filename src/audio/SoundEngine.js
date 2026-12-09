@@ -414,6 +414,12 @@ class SoundEngine {
       click: 40,
       roomJoin: 150,
       countdown: 180,
+      nitro: 320,
+      kill_confirm: 70,
+      kill_double: 70,
+      kill_triple: 70,
+      kill_mega: 70,
+      kill_king: 90,
     };
     if (!this._canPlay(name, cooldowns[name] ?? 60)) return;
     const now = this.ctx.currentTime;
@@ -487,6 +493,34 @@ class SoundEngine {
       case 'defeat':
         [293.66, 261.63, 220, 174.61].forEach((f, i) => {
           this._tone(f, 'triangle', now + i * 0.11, 0.24, 0.24, dest);
+        });
+        break;
+      case 'nitro':
+        this._sweep(240, 760, 'triangle', now, 0.14, 0.16, dest);
+        this._sweep(480, 1180, 'sine', now + 0.02, 0.12, 0.1, dest);
+        break;
+      case 'kill_confirm':
+        this._sweep(165, 48, 'sawtooth', now, 0.14, 0.34, dest);
+        this._tone(1046.5, 'triangle', now, 0.09, 0.24, dest);
+        this._tone(1567.98, 'sine', now + 0.055, 0.16, 0.28, dest);
+        break;
+      case 'kill_double':
+        this._sweep(185, 52, 'sawtooth', now, 0.16, 0.36, dest);
+        [880, 1174.66, 1567.98].forEach((f, i) => {
+          this._tone(f, 'triangle', now + i * 0.055, 0.16, 0.25, dest);
+        });
+        break;
+      case 'kill_triple':
+        this._sweep(210, 56, 'sawtooth', now, 0.18, 0.38, dest);
+        [987.77, 1318.51, 1760, 2093].forEach((f, i) => {
+          this._tone(f, 'triangle', now + i * 0.055, 0.18, 0.26, dest);
+        });
+        break;
+      case 'kill_mega':
+      case 'kill_king':
+        this._sweep(230, 52, 'sawtooth', now, 0.22, 0.4, dest);
+        [783.99, 1046.5, 1318.51, 1567.98, 2093].forEach((f, i) => {
+          this._tone(f, i >= 3 ? 'sawtooth' : 'triangle', now + i * 0.055, 0.22, 0.24, dest, 2800);
         });
         break;
       default:

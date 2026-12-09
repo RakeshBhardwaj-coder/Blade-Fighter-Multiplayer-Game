@@ -1,5 +1,6 @@
-import { Coins, LogOut, Shield, Skull, Swords, Trophy, Tv } from 'lucide-react';
-import { CHARACTERS, getGratitudeTitle } from '../data/gameConfig.js';
+import { useEffect, useState } from 'react';
+import { Clock, Coins, LogOut, Shield, Skull, Swords, Trophy, Tv } from 'lucide-react';
+import { CHARACTERS } from '../data/gameConfig.js';
 
 function formatTime(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -11,18 +12,30 @@ export default function DeathScreen({
   deathData,
   bestScore,
   coins = 0,
+  respawnCoinCost = 40,
+  adCooldownUntil = 0,
   hasAdblock = false,
   adNotice = '',
   onRespawnWithAd,
   onRespawnWithCoins,
   onLeaveArena,
 }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    if (!adCooldownUntil || adCooldownUntil <= Date.now()) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [adCooldownUntil]);
+
   if (!deathData) return null;
 
   const killerChar = CHARACTERS.find((c) => c.id === deathData.killerCharacterId) || CHARACTERS[0];
   const isNewRecord = (deathData.score || 0) > (bestScore || 0);
-  const respawnCoinCost = 40;
   const canCoinRespawn = coins >= respawnCoinCost;
+  const adCooldownSec = Math.max(0, Math.ceil((adCooldownUntil - nowMs) / 1000));
+  const adDisabled = hasAdblock || adCooldownSec > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#070A10]/88 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
@@ -104,11 +117,11 @@ export default function DeathScreen({
           <div className="grid grid-cols-2 gap-2.5">
             <button
               onClick={onRespawnWithAd}
-              disabled={hasAdblock}
+              disabled={adDisabled}
               className="w-full py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-600 text-white font-display font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer"
             >
-              <Tv className="w-4 h-4 shrink-0" />
-              <span>Watch Ad Respawn</span>
+              {adCooldownSec > 0 ? <Clock className="w-4 h-4 shrink-0" /> : <Tv className="w-4 h-4 shrink-0" />}
+              <span>{adCooldownSec > 0 ? `Ad Ready in ${adCooldownSec}s` : 'Watch Ad Respawn'}</span>
             </button>
 
             <button

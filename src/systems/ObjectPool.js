@@ -1,3 +1,5 @@
+import Phaser from 'phaser';
+
 // Object pooling for floating damage numbers and spark particles to keep 60fps smooth
 
 export class DamageTextPool {
@@ -112,6 +114,114 @@ export class ParticlePool {
       p.vx *= 0.92;
       p.vy *= 0.92;
       p.img.setAlpha(p.life / p.maxLife);
+    }
+  }
+}
+
+export class NitroEffectPool {
+  constructor(scene, streakCount = 48, ghostCount = 20) {
+    this.scene = scene;
+    this.streaks = [];
+    this.ghosts = [];
+    const addBlend = Phaser.BlendModes?.ADD ?? 1;
+
+    for (let i = 0; i < streakCount; i++) {
+      const img = scene.add.image(0, 0, 'fx_speed_streak');
+      img.setDepth(37);
+      img.setBlendMode(addBlend);
+      img.setVisible(false);
+      img.setActive(false);
+      this.streaks.push({ img, vx: 0, vy: 0, life: 0, maxLife: 0.22, baseScaleX: 1, baseScaleY: 0.8 });
+    }
+
+    for (let i = 0; i < ghostCount; i++) {
+      const img = scene.add.image(0, 0, 'char_crimson_knight');
+      img.setDepth(38);
+      img.setBlendMode(addBlend);
+      img.setVisible(false);
+      img.setActive(false);
+      this.ghosts.push({ img, life: 0, maxLife: 0.2, startScale: 1, startAlpha: 0.34 });
+    }
+  }
+
+  spawnStreak(x, y, angle, tint = 0x38bdf8, speed = 260, scaleX = 1, scaleY = 0.85, reducedMode = false) {
+    if (reducedMode && Math.random() > 0.45) return;
+    const wv = this.scene.cameras.main.worldView;
+    if (x < wv.x - 160 || x > wv.right + 160 || y < wv.y - 160 || y > wv.bottom + 160) return;
+
+    const item = this.streaks.find((s) => !s.img.active);
+    if (!item) return;
+
+    const life = 0.16 + Math.random() * 0.1;
+    item.vx = Math.cos(angle) * speed;
+    item.vy = Math.sin(angle) * speed;
+    item.life = life;
+    item.maxLife = life;
+    item.baseScaleX = scaleX;
+    item.baseScaleY = scaleY;
+
+    item.img.setPosition(x, y);
+    item.img.setRotation(angle);
+    item.img.setTint(tint);
+    item.img.setScale(scaleX, scaleY);
+    item.img.setAlpha(0.92);
+    item.img.setVisible(true);
+    item.img.setActive(true);
+  }
+
+  spawnGhost(x, y, textureKey, scale = 1, tint = 0x38bdf8, alpha = 0.34) {
+    const wv = this.scene.cameras.main.worldView;
+    if (x < wv.x - 160 || x > wv.right + 160 || y < wv.y - 160 || y > wv.bottom + 160) return;
+
+    const item = this.ghosts.find((g) => !g.img.active);
+    if (!item) return;
+
+    if (textureKey && item.img.texture?.key !== textureKey && this.scene.textures.exists(textureKey)) {
+      item.img.setTexture(textureKey);
+    }
+    item.life = 0.19;
+    item.maxLife = 0.19;
+    item.startScale = scale * 0.96;
+    item.startAlpha = alpha;
+
+    item.img.setPosition(x, y);
+    item.img.setScale(item.startScale);
+    item.img.setTint(tint);
+    item.img.setAlpha(alpha);
+    item.img.setVisible(true);
+    item.img.setActive(true);
+  }
+
+  update(dt) {
+    const drag = Math.exp(-5.5 * dt);
+    for (const s of this.streaks) {
+      if (!s.img.active) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.img.setActive(false);
+        s.img.setVisible(false);
+        continue;
+      }
+      s.img.x += s.vx * dt;
+      s.img.y += s.vy * dt;
+      s.vx *= drag;
+      s.vy *= drag;
+      const t = s.life / s.maxLife;
+      s.img.setAlpha(0.92 * t);
+      s.img.setScale(s.baseScaleX * (0.45 + 0.55 * t), s.baseScaleY * (0.55 + 0.45 * t));
+    }
+
+    for (const g of this.ghosts) {
+      if (!g.img.active) continue;
+      g.life -= dt;
+      if (g.life <= 0) {
+        g.img.setActive(false);
+        g.img.setVisible(false);
+        continue;
+      }
+      const t = g.life / g.maxLife;
+      g.img.setAlpha(g.startAlpha * t * t);
+      g.img.setScale(g.startScale * (0.8 + 0.2 * t));
     }
   }
 }

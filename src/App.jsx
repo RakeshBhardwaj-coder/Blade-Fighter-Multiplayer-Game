@@ -24,7 +24,8 @@ import {
   ShopModal,
 } from './components/Modals.jsx';
 import { crazyGames } from './crazygames/CrazyGamesSDK.js';
-import { ARENA_MAPS, CHARACTERS, SWORD_SKINS } from './data/gameConfig.js';
+import { ARENA_MAPS } from './data/gameConfig.js';
+import { recordLeaderboardResult } from './data/LocalLeaderboard.js';
 import { applyMatchRewards, createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
 import { multiplayerClient } from './multiplayer/MultiplayerClient.js';
 import { LocalSimulation } from './systems/LocalSimulation.js';
@@ -49,6 +50,7 @@ export default function App() {
   const [deathData, setDeathData] = useState(null);
   const [paused, setPaused] = useState(false);
   const [killFeed, setKillFeed] = useState([]);
+  const [killConfirm, setKillConfirm] = useState(null);
   const [banner, setBanner] = useState('');
   const [adPreview, setAdPreview] = useState(null);
   const [adLoading, setAdLoading] = useState(false);
@@ -56,11 +58,14 @@ export default function App() {
   const [hasAdblock, setHasAdblock] = useState(false);
   const [sdkMuted, setSdkMuted] = useState(false);
   const [inviteToast, setInviteToast] = useState('');
+  const [respawnCount, setRespawnCount] = useState(0);
+  const [adCooldownUntil, setAdCooldownUntil] = useState(0);
   const [nameInput, setNameInput] = useState(() => createDefaultProfile().username);
 
   const localSimRef = useRef(null);
   const sceneRef = useRef(null);
   const bannerTimerRef = useRef(null);
+  const killConfirmTimerRef = useRef(null);
   const boostRef = useRef(false);
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -76,8 +81,8 @@ export default function App() {
     (rawName) => {
       const clean = sanitizeUsername(typeof rawName === 'string' ? rawName : nameInput);
       setNameInput(clean);
-      if (clean !== profileRef.current.username) {
-        updateProfile({ ...profileRef.current, username: clean });
+      if (clean !== profileRef.current.username || !profileRef.current.customName) {
+        updateProfile({ ...profileRef.current, username: clean, customName: true });
       }
       return clean;
     },
@@ -197,7 +202,7 @@ export default function App() {
     });
 
     const unsubAuth = crazyGames.onAuthChange((user) => {
-      if (user?.username) {
+      if (user?.username && !profileRef.current.customName && /^Blade\d{3}$/.test(profileRef.current.username)) {
         const clean = sanitizeUsername(user.username);
         setNameInput(clean);
         updateProfile({ ...profileRef.current, username: clean });
@@ -235,6 +240,15 @@ export default function App() {
     setKillFeed((prev) => [{ ...kf, id: `${Date.now()}_${Math.random()}` }, ...prev].slice(0, 5));
   }, []);
 
+  const handleKillConfirm = useCallback((kc) => {
+    if (killConfirmTimerRef.current) clearTimeout(killConfirmTimerRef.current);
+    setKillConfirm({ ...kc, key: `${Date.now()}_${Math.random()}` });
+    killConfirmTimerRef.current = setTimeout(() => {
+      killConfirmTimerRef.current = null;
+      setKillConfirm(null);
+    }, 2800);
+  }, []);
+
   const handleBanner = useCallback((text) => {
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     setBanner(text);
@@ -247,6 +261,7 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      if (killConfirmTimerRef.current) clearTimeout(killConfirmTimerRef.current);
     };
   }, []);
 
@@ -319,6 +334,9 @@ export default function App() {
       setDeathData(null);
       setPaused(false);
       setKillFeed([]);
+      setKillConfirm(null);
+      setRespawnCount(0);
+      setAdCooldownUntil(0);
 
       localSimRef.current = new LocalSimulation({
         mode: 'solo',
@@ -351,18 +369,13 @@ export default function App() {
           });
           updateProfile(updated);
 
-          fetch('/api/leaderboard', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: profileRef.current.username,
-              score: payload.score,
-              survivalTime: payload.survivalTime,
-              kills: payload.kills,
-              bossKills: payload.bossKills,
-              characterId: profileRef.current.selectedCharacter,
-            }),
-          }).catch(() => {});
+          recordLeaderboardResult({
+            name: profileRef.current.username,
+            score: payload.score,
+            survivalTime: payload.survivalTime,
+            kills: payload.kills,
+            bossKills: payload.bossKills,
+          });
         },
       });
 
@@ -395,6 +408,9 @@ export default function App() {
         setDeathData(null);
         setPaused(false);
         setKillFeed([]);
+        setKillConfirm(null);
+        setRespawnCount(0);
+        setAdCooldownUntil(0);
         setActiveModal(null);
         setScreen('playing');
         syncRoomToSdk();
@@ -472,7 +488,10 @@ export default function App() {
     await multiplayerClient.leave();
     setDeathData(null);
     setPaused(false);
+    setKillConfirm(null);
     setAdNotice('');
+    setRespawnCount(0);
+    setAdCooldownUntil(0);
     setScreen('menu');
   };
 
@@ -520,8 +539,18 @@ export default function App() {
     }
   };
 
-  const handleRespawnOrRetry = async () => {
+  const respawnCoinCost =
+    40 + respawnCount * 35 + Math.floor((deathData?.survivalTime || hud?.matchTime || 0) / 45) * 15;
+
+  const handleRespawnOrRetry = async ({ viaAd = false } = {}) => {
     soundEngine.play('click');
+    const survivalSec = Math.max(deathData?.survivalTime || 0, hud?.matchTime || 0);
+    const nextRespawns = respawnCount + 1;
+    setRespawnCount(nextRespawns);
+    if (viaAd) {
+      const waitSec = Math.min(90, nextRespawns * 25 + Math.floor(survivalSec / 60) * 15);
+      setAdCooldownUntil(Date.now() + waitSec * 1000);
+    }
     setDeathData(null);
     setAdNotice('');
     if (isMultiplayer) {
@@ -549,24 +578,24 @@ export default function App() {
   };
 
   const handleWatchAdRespawn = () => {
+    if (Date.now() < adCooldownUntil) return;
     soundEngine.play('click');
     triggerRewardedAd(
       'Watch video to respawn in the same arena',
       () => {
-        handleRespawnOrRetry();
+        handleRespawnOrRetry({ viaAd: true });
       },
       'Reward Claimed: Back in the Arena!'
     );
   };
 
   const handleCoinRespawn = () => {
-    const cost = 40;
-    if (profileRef.current.coins < cost) return;
+    if (profileRef.current.coins < respawnCoinCost) return;
     updateProfile({
       ...profileRef.current,
-      coins: profileRef.current.coins - cost,
+      coins: profileRef.current.coins - respawnCoinCost,
     });
-    handleRespawnOrRetry();
+    handleRespawnOrRetry({ viaAd: false });
   };
 
   const isMuted = sdkMuted || (!profile.settings.musicEnabled && !profile.settings.sfxEnabled);
@@ -644,7 +673,17 @@ export default function App() {
                   type="text"
                   maxLength={16}
                   value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value.slice(0, 16))}
+                  onChange={(e) => {
+                    const val = e.target.value.slice(0, 16);
+                    setNameInput(val);
+                    if (val.trim().length > 0) {
+                      const clean = sanitizeUsername(val);
+                      const nextProfile = { ...profileRef.current, username: clean, customName: true };
+                      profileRef.current = nextProfile;
+                      setProfile(nextProfile);
+                      savePlayerProfile(nextProfile);
+                    }
+                  }}
                   onBlur={() => commitPlayerName(nameInput)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -723,6 +762,7 @@ export default function App() {
             orientationPref={profile.settings.orientationPref}
             onHudUpdate={setHud}
             onKillFeed={handleKillFeed}
+            onKillConfirm={handleKillConfirm}
             onBanner={handleBanner}
             onTogglePause={handleTogglePause}
             onSceneReady={(scene) => {
@@ -732,6 +772,7 @@ export default function App() {
           <InGameHUD
             hud={hud}
             killFeed={killFeed}
+            killConfirm={killConfirm}
             banner={banner}
             paused={paused}
             muted={isMuted}
@@ -759,6 +800,8 @@ export default function App() {
           deathData={deathData}
           bestScore={profile.bestScore}
           coins={profile.coins}
+          respawnCoinCost={respawnCoinCost}
+          adCooldownUntil={adCooldownUntil}
           hasAdblock={hasAdblock}
           adNotice={adNotice}
           onRespawnWithAd={handleWatchAdRespawn}
@@ -872,7 +915,7 @@ export default function App() {
         />
       )}
 
-      {activeModal === 'leaderboard' && <LeaderboardModal profile={profile} onClose={() => setActiveModal(null)} />}
+      {activeModal === 'leaderboard' && <LeaderboardModal onClose={() => setActiveModal(null)} />}
 
       {activeModal === 'settings' && (
         <SettingsModal

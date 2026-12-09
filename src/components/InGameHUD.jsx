@@ -1,5 +1,4 @@
-import { Coins, Pause, Play, Skull, Swords, Volume2, VolumeX, LogOut, Sparkles, UserPlus, Users, Zap } from 'lucide-react';
-import { getGratitudeTitle, WEAPON_TYPES } from '../data/gameConfig.js';
+import { Coins, Crown, Pause, Play, Skull, Swords, Volume2, VolumeX, LogOut, Sparkles, UserPlus, Users, Zap } from 'lucide-react';
 
 function formatTime(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -10,6 +9,7 @@ function formatTime(sec) {
 export default function InGameHUD({
   hud,
   killFeed,
+  killConfirm,
   banner,
   paused,
   muted,
@@ -25,17 +25,6 @@ export default function InGameHUD({
   const lowBlades = swordCount <= 1;
   const nitro = Math.max(0, Math.min(100, hud?.nitro ?? 100));
   const boosting = Boolean(hud?.boosting);
-  const gratitude = getGratitudeTitle(hud?.score || 0, hud?.bossKills || 0);
-
-  const activeWeapons = (hud?.weaponsCsv || 'orbit:2')
-    .split(',')
-    .filter(Boolean)
-    .map((pair) => {
-      const [id, count] = pair.split(':');
-      const def = WEAPON_TYPES.find((w) => w.id === id);
-      return def ? { ...def, count: Number(count) || 1 } : null;
-    })
-    .filter(Boolean);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-2 sm:p-4">
@@ -65,27 +54,29 @@ export default function InGameHUD({
           </div>
         </div>
 
-        {/* Top-center: Timer, Wave, Swords & Boss Bar */}
+        {/* Top-center: Timer, Wave, Swords & Boss Bar (hidden briefly when top callout or kill badge shows) */}
         <div className="flex flex-col items-center gap-1 justify-self-center text-center">
-          <div className="bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 flex flex-col items-center gap-0.5 shadow-lg">
-            <div className="flex items-center justify-center gap-1.5 sm:gap-3">
-              <span className="font-mono-num text-xs sm:text-base font-bold text-white">
-                {formatTime(hud?.matchTime)}
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="text-[11px] sm:text-xs font-semibold text-orange-400 whitespace-nowrap">
-                W{hud?.wave ?? 1}
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="flex items-center gap-1 font-mono-num text-xs sm:text-sm font-bold text-amber-300 whitespace-nowrap">
-                <Swords className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-orange-400" />
-                {swordCount}
-              </span>
+          {!banner && !killConfirm && (
+            <div className="bg-[#0B0F17]/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 flex flex-col items-center gap-0.5 shadow-lg">
+              <div className="flex items-center justify-center gap-1.5 sm:gap-3">
+                <span className="font-mono-num text-xs sm:text-base font-bold text-white">
+                  {formatTime(hud?.matchTime)}
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="text-[11px] sm:text-xs font-semibold text-orange-400 whitespace-nowrap">
+                  W{hud?.wave ?? 1}
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="flex items-center gap-1 font-mono-num text-xs sm:text-sm font-bold text-amber-300 whitespace-nowrap">
+                  <Swords className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-orange-400" />
+                  {swordCount}
+                </span>
+              </div>
             </div>
-          </div>
+          )}
 
           {hud?.boss && (
-            <div className="w-36 sm:w-68 bg-[#1A0B0E]/90 border border-rose-500/60 rounded-xl px-2.5 sm:px-3 py-1 shadow-lg text-center">
+            <div className="w-36 sm:w-68 bg-[#1A0B0E]/90 border border-rose-500/60 rounded-xl px-2.5 sm:px-3 py-1 shadow-lg text-center mt-1">
               <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-bold text-rose-300 mb-0.5">
                 <span className="truncate">{hud.boss.name}</span>
                 <span className="font-mono-num">⚔{hud.boss.swordCount}</span>
@@ -140,15 +131,69 @@ export default function InGameHUD({
         </div>
       </div>
 
-      {/* Kill Gratitude / Level Callout pinned at very TOP edge (never middle of screen) on Phone & PC */}
-      {banner && (
+      {/* Free Fire / PUBG style Kill Confirmation Medal & Streak Banner (top edge, never blocks arena) */}
+      {killConfirm && (() => {
+        const tierStyles = {
+          king: 'from-amber-600/95 via-orange-600/95 to-yellow-600/95 border-yellow-300 shadow-[0_10px_30px_rgba(251,191,36,0.45)]',
+          boss: 'from-rose-700/95 via-orange-600/95 to-amber-600/95 border-amber-300 shadow-[0_10px_30px_rgba(249,115,22,0.45)]',
+          legendary: 'from-fuchsia-700/95 via-rose-600/95 to-amber-500/95 border-amber-200 shadow-[0_10px_30px_rgba(217,70,239,0.45)]',
+          epic: 'from-violet-700/95 via-fuchsia-600/95 to-rose-600/95 border-fuchsia-300 shadow-[0_10px_28px_rgba(168,85,247,0.4)]',
+          rare: 'from-orange-600/95 via-amber-600/95 to-red-600/95 border-amber-300 shadow-[0_10px_26px_rgba(249,115,22,0.4)]',
+          first: 'from-rose-700/95 via-red-600/95 to-orange-600/95 border-rose-300 shadow-[0_10px_26px_rgba(244,63,94,0.45)]',
+          kill: 'from-slate-900/95 via-rose-950/95 to-orange-950/95 border-orange-400/80 shadow-[0_10px_24px_rgba(0,0,0,0.6)]',
+        };
+        const boxCls = tierStyles[killConfirm.tier] || tierStyles.kill;
+        const streakPips = Math.min(5, Math.max(1, killConfirm.combo || 1));
+        return (
+          <div
+            key={killConfirm.key}
+            className={`animate-kill-pop pointer-events-none fixed top-2 sm:top-3 left-1/2 z-40 max-w-[92vw] bg-gradient-to-r ${boxCls} border rounded-xl px-3.5 sm:px-5 py-1.5 sm:py-2 flex items-center gap-2.5 sm:gap-3.5 backdrop-blur-md`}
+          >
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rotate-45 rounded-md bg-black/45 border border-white/40 flex items-center justify-center shrink-0">
+              {killConfirm.isKing ? (
+                <Crown className="w-4 h-4 -rotate-45 text-yellow-300 fill-yellow-300/30" />
+              ) : (
+                <Skull className="w-4 h-4 -rotate-45 text-white" />
+              )}
+            </div>
+            <div className="text-left min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-display font-black text-xs sm:text-sm tracking-wider text-white uppercase drop-shadow">
+                  {killConfirm.title}
+                </span>
+                {killConfirm.combo >= 2 && (
+                  <span className="flex items-center gap-0.5 text-yellow-200" aria-hidden="true">
+                    {Array.from({ length: streakPips }).map((_, idx) => (
+                      <Skull key={idx} className="w-3 h-3" />
+                    ))}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 text-[10px] sm:text-xs text-white/90 font-medium truncate">
+                <span className="truncate font-semibold">{killConfirm.victimName}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-num text-yellow-200 font-bold shrink-0">+{killConfirm.rewardScore}</span>
+                {killConfirm.rewardCoins > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num text-amber-200 font-bold shrink-0">+{killConfirm.rewardCoins}C</span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Level Up / Evolution Callout pinned at very TOP edge when no Kill Medal is active */}
+      {banner && !killConfirm && (
         <div className="pointer-events-none fixed top-2 sm:top-3 left-1/2 -translate-x-1/2 z-40 max-w-[92vw] bg-gradient-to-r from-orange-600 to-rose-600 text-white px-3.5 sm:px-5 py-1 sm:py-1.5 rounded-xl font-display font-extrabold text-xs sm:text-sm tracking-wide shadow-2xl border border-amber-300/60 flex items-center justify-center gap-1.5 text-center leading-snug">
           <Sparkles className="w-3.5 h-3.5 text-amber-200 shrink-0" />
           <span>{banner}</span>
         </div>
       )}
 
-      {/* Top-Right Stack: Live Players Count & All Player Names + Kill Feed */}
+      {/* Top-Right Stack: Live Players Count & All Player Names + Battle Royale Kill Feed */}
       <div className="fixed right-2 sm:right-4 top-13 sm:top-16 flex flex-col items-end gap-1.5 z-20">
         {Array.isArray(hud?.players) && hud.players.length > 0 && (
           <div className="w-36 sm:w-48 bg-[#0B0F17]/82 backdrop-blur-md border border-slate-700/60 rounded-xl p-1.5 sm:p-2 shadow-lg">
@@ -159,15 +204,24 @@ export default function InGameHUD({
               </span>
               <span className="font-mono-num text-emerald-400">{hud.players.length} Playing</span>
             </div>
-            <div className="max-h-24 sm:max-h-44 overflow-y-auto custom-scroll space-y-0.5 pr-0.5">
+            <div className="max-h-36 sm:max-h-60 overflow-y-auto custom-scroll space-y-0.5 pr-0.5">
               {hud.players.map((pl) => (
                 <div
                   key={pl.id}
                   className={`flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] leading-tight px-1 py-0.5 rounded ${
-                    pl.isLocal ? 'bg-amber-500/15 text-amber-300 font-bold' : pl.alive ? 'text-slate-200' : 'text-slate-500 line-through'
+                    pl.isLocal
+                      ? 'bg-amber-500/15 text-amber-300 font-bold'
+                      : pl.isKing
+                      ? 'bg-amber-500/10 text-amber-200 font-semibold'
+                      : pl.alive
+                      ? 'text-slate-200'
+                      : 'text-slate-500 line-through'
                   }`}
                 >
-                  <span className="truncate">{pl.name}</span>
+                  <span className="truncate flex items-center gap-1 min-w-0">
+                    {pl.isKing && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
+                    <span className="truncate">{pl.name}</span>
+                  </span>
                   <span className="font-mono-num text-[9px] sm:text-[10px] text-sky-400 shrink-0">Lv.{pl.level ?? 1}</span>
                 </div>
               ))}
@@ -176,37 +230,39 @@ export default function InGameHUD({
         )}
 
         {killFeed.length > 0 && (
-          <div className="flex flex-col items-end gap-1 max-w-[144px] sm:max-w-[220px]">
-            {killFeed.slice(0, 3).map((kf) => (
+          <div className="flex flex-col items-end gap-1 max-w-[168px] sm:max-w-[260px]">
+            {killFeed.slice(0, 4).map((kf) => (
               <div
                 key={kf.id}
-                className="bg-[#0B0F17]/80 border border-slate-700/50 rounded-lg px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] text-slate-200 shadow"
+                className={`rounded-lg px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] shadow backdrop-blur-sm border ${
+                  kf.isMine
+                    ? 'bg-amber-950/85 border-amber-400/70 text-white'
+                    : 'bg-[#0B0F17]/82 border-slate-700/50 text-slate-200'
+                }`}
               >
-                <span className="font-bold text-orange-400">{kf.killer}</span>
-                <span className="text-slate-300 mx-1">killed</span>
-                <span className="font-bold text-rose-300">{kf.victim}</span>
-                {kf.msg && <div className="text-[9px] sm:text-[10px] text-amber-300 italic truncate">"{kf.msg}"</div>}
+                <div className="flex items-center gap-1.5">
+                  <span className={`font-bold truncate max-w-[74px] sm:max-w-[96px] ${kf.isMine ? 'text-yellow-300' : 'text-orange-400'}`}>
+                    {kf.killer}
+                  </span>
+                  <Swords className="w-3 h-3 text-slate-400 shrink-0" />
+                  {kf.isKing && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
+                  {kf.isBoss && <Skull className="w-3 h-3 text-rose-400 shrink-0" />}
+                  <span className="font-bold text-rose-300 truncate max-w-[74px] sm:max-w-[96px]">{kf.victim}</span>
+                </div>
+                {(kf.badge || kf.msg) && (
+                  <div className="flex items-center justify-end gap-1.5 text-[9px] font-bold text-amber-300 mt-0.5 truncate">
+                    {kf.badge && <span>{kf.badge}</span>}
+                    {kf.msg && <span className="italic font-normal text-slate-300 truncate">"{kf.msg}"</span>}
+                  </div>
+                )}
               </div>
             ))}
           </div>
         )}
       </div>
 
-      {/* Bottom Weapon Bar + Nitro Speed Boost Control */}
-      <div className="flex items-end justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5 max-w-[65%]">
-          {activeWeapons.map((w) => (
-            <div
-              key={w.id}
-              className="bg-[#0B0F17]/80 border border-slate-700/60 rounded-lg px-2 py-1 flex items-center gap-1.5 text-[11px] font-semibold"
-            >
-              <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: w.color }} />
-              <span className="text-slate-200">{w.short}</span>
-              <span className="font-mono-num text-orange-400">×{w.count}</span>
-            </div>
-          ))}
-        </div>
-
+      {/* Bottom Right: Nitro Speed Boost Control */}
+      <div className="flex items-end justify-end gap-2">
         <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
           <div className="sm:hidden flex items-center gap-2 bg-[#0B0F17]/80 border border-slate-700/60 rounded-lg px-2.5 py-1 text-xs font-mono-num">
             <span className="text-rose-400">{hud?.kills ?? 0} K</span>
@@ -227,21 +283,23 @@ export default function InGameHUD({
             onPointerLeave={() => onBoostChange?.(false)}
             className={`w-28 sm:w-36 rounded-xl px-2.5 py-2 border backdrop-blur-md shadow-lg transition cursor-pointer select-none touch-none ${
               boosting
-                ? 'bg-gradient-to-r from-sky-500/90 to-cyan-500/90 border-cyan-300 scale-[0.98]'
+                ? 'bg-gradient-to-r from-sky-500/90 via-cyan-500/90 to-blue-600/90 border-cyan-200 shadow-[0_0_20px_rgba(56,189,248,0.6)] scale-[0.97]'
                 : 'bg-[#0B0F17]/85 border-slate-700/70 hover:border-sky-400/60'
             }`}
           >
             <div className="flex items-center justify-between text-[10px] sm:text-xs font-bold text-white mb-1">
               <span className="flex items-center gap-1">
-                <Zap className={`w-3.5 h-3.5 ${boosting ? 'text-amber-300 fill-amber-300' : 'text-sky-400'}`} />
-                <span>NITRO</span>
+                <Zap className={`w-3.5 h-3.5 transition-transform ${boosting ? 'text-yellow-200 fill-yellow-200 scale-110' : 'text-sky-400'}`} />
+                <span className={boosting ? 'text-cyan-50 tracking-wider' : ''}>NITRO</span>
               </span>
               <span className="text-[9px] sm:text-[10px] text-slate-300 font-mono-num">SHIFT</span>
             </div>
-            <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+            <div className="h-1.5 w-full bg-slate-800/90 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-[width] duration-75 ${
-                  boosting ? 'bg-amber-300' : 'bg-gradient-to-r from-sky-500 to-cyan-300'
+                  boosting
+                    ? 'bg-gradient-to-r from-white via-cyan-200 to-amber-300'
+                    : 'bg-gradient-to-r from-sky-500 to-cyan-300'
                 }`}
                 style={{ width: `${nitro}%` }}
               />

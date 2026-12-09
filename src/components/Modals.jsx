@@ -32,7 +32,6 @@ import {
   SWORD_SKINS,
   WEAPON_EVOLUTIONS,
   WEAPON_TYPES,
-  getGratitudeTitle,
 } from '../data/gameConfig.js';
 import {
   DEFAULT_DEATH_MESSAGE,
@@ -45,6 +44,7 @@ import {
 import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
 import { soundEngine } from '../audio/SoundEngine.js';
+import { getLeaderboardEntries } from '../data/LocalLeaderboard.js';
 
 function ModalFrame({ title, subtitle, icon: Icon, onClose, children, maxW = 'max-w-3xl' }) {
   return (
@@ -488,34 +488,19 @@ export function ShopModal({ profile, hasAdblock = false, adNotice = '', onReward
   );
 }
 
-export function LeaderboardModal({ profile, onClose }) {
+export function LeaderboardModal({ onClose }) {
   const [metric, setMetric] = useState('bestScore');
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let active = true;
     setLoading(true);
-    fetch(`/api/leaderboard?metric=${metric}&limit=20`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (active) {
-          setEntries(data.entries || []);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    setEntries(getLeaderboardEntries(metric, 20));
+    setLoading(false);
   }, [metric]);
 
-  const myTitle = getGratitudeTitle(profile.bestScore, profile.totalBossKills);
-
   return (
-    <ModalFrame title="Hall of Blades" subtitle={`Your Rank Title: ${myTitle}`} icon={Trophy} onClose={onClose}>
+    <ModalFrame title="Hall of Blades" subtitle="Top Arena Warriors" icon={Trophy} onClose={onClose}>
       <div className="flex flex-wrap gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
         {[
           { id: 'bestScore', label: 'Highest Score' },
@@ -610,7 +595,7 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
               className="flex-1 px-3 py-2 rounded-lg bg-[#0B0F17] border border-slate-700 text-sm text-white outline-none focus:border-orange-500"
             />
             <button
-              onClick={() => onUpdateProfile({ ...profile, username: sanitizeUsername(nameInput) })}
+              onClick={() => onUpdateProfile({ ...profile, username: sanitizeUsername(nameInput), customName: true })}
               className="px-3.5 py-2 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer"
             >
               Save

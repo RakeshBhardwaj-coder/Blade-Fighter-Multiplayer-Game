@@ -314,6 +314,21 @@ export function getKillGratitude(kills = 1) {
   return KILL_GRATITUDE_CALLOUTS[(Math.max(1, kills) - 1) % KILL_GRATITUDE_CALLOUTS.length];
 }
 
+export function getKillStreakMeta({ combo = 1, totalKills = 1, isFirstBlood = false, isKing = false, isBoss = false } = {}) {
+  if (isKing) return { title: 'KING SLAIN!', tier: 'king' };
+  if (isBoss) return { title: 'BOSS ELIMINATED!', tier: 'boss' };
+  if (combo >= 6) return { title: 'SAVAGE STREAK!', tier: 'legendary' };
+  if (combo === 5) return { title: 'MEGA KILL!', tier: 'legendary' };
+  if (combo === 4) return { title: 'QUADRA KILL!', tier: 'epic' };
+  if (combo === 3) return { title: 'TRIPLE KILL!', tier: 'epic' };
+  if (combo === 2) return { title: 'DOUBLE KILL!', tier: 'rare' };
+  if (isFirstBlood) return { title: 'FIRST BLOOD!', tier: 'first' };
+  if (totalKills >= 10) return { title: 'GODLIKE!', tier: 'legendary' };
+  if (totalKills >= 7) return { title: 'UNSTOPPABLE!', tier: 'epic' };
+  if (totalKills >= 5) return { title: 'RAMPAGE!', tier: 'rare' };
+  return { title: 'ELIMINATED!', tier: 'kill' };
+}
+
 export function getGratitudeTitle(score, bossKills = 0) {
   if (score >= 10000 || bossKills >= 10) return 'Immortal Blade Sovereign';
   if (score >= 6000 || bossKills >= 5) return 'Grandmaster Executioner';

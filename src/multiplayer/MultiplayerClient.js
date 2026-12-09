@@ -43,21 +43,28 @@ class MultiplayerClient {
     });
   }
 
-  async fetchOpenRooms() {
+  async _hasBackend() {
     try {
-      const res = await fetch('/api/rooms');
-      if (!res.ok) return [];
+      const res = await fetch('/api/rooms', { headers: { Accept: 'application/json' } });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) return { available: false, rooms: [] };
       const data = await res.json();
-      return data.rooms || [];
+      return { available: true, rooms: data.rooms || [] };
     } catch {
-      return [];
+      return { available: false, rooms: [] };
     }
   }
 
+  async fetchOpenRooms() {
+    const { rooms } = await this._hasBackend();
+    return rooms;
+  }
+
   async quickPlay(options) {
+    const { available, rooms } = await this._hasBackend();
+    if (!available) return null;
     const client = this._ensureClient();
-    const open = await this.fetchOpenRooms();
-    for (const candidate of open) {
+    for (const candidate of rooms) {
       if (candidate.clients < candidate.maxClients) {
         try {
           return this._attachRoom(await client.joinById(candidate.roomId, options));
@@ -71,8 +78,16 @@ class MultiplayerClient {
 
   async playOnline(options) {
     this.lastError = '';
-    const existing = await this.quickPlay(options).catch(() => null);
-    if (existing) return existing;
+    const { available, rooms } = await this._hasBackend();
+    if (!available) return null;
+    const client = this._ensureClient();
+    for (const candidate of rooms) {
+      if (candidate.clients < candidate.maxClients) {
+        try {
+          return this._attachRoom(await client.joinById(candidate.roomId, options));
+        } catch {}
+      }
+    }
     return this.createPublicRoom({ ...options, instantStart: true });
   }
 
@@ -99,6 +114,8 @@ class MultiplayerClient {
   }
 
   async createInstantFriendsRoom(options) {
+    const { available } = await this._hasBackend();
+    if (!available) return null;
     return this.createPrivateRoom({ ...options, maxPlayers: 10, instantStart: true });
   }
 
