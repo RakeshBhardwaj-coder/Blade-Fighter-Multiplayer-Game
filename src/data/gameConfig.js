@@ -102,7 +102,7 @@ export const CHARACTERS = [
   {
     id: 'crimson_knight',
     name: 'Crimson Knight',
-    title: 'Vanguard Blade',
+    icon: 'Shield',
     portrait: '/src/assets/images/char_crimson_knight_1795857455116.jpg',
     primaryColor: 0xdc2626,
     secondaryColor: 0x94a3b8,
@@ -111,83 +111,77 @@ export const CHARACTERS = [
     unlockScore: 0,
     unlockCoins: 0,
     unlockAds: 0,
-    bonuses: { maxHp: 130, speed: 345, damageMult: 1.05, startingSwords: 2, critChance: 0.1 },
-    perkLabel: '+5% Blade DMG · Balanced Steel',
+    bonuses: { maxHp: 130, speed: 345, damageMult: 1.0, startingSwords: 2, critChance: 0.1 },
   },
   {
     id: 'frost_warden',
     name: 'Frost Warden',
-    title: 'Cryo Blade Dancer',
+    icon: 'Snowflake',
     portrait: '/src/assets/images/char_frost_warden_1795857455185.jpg',
     primaryColor: 0x0284c7,
     secondaryColor: 0xe0f2fe,
     visorColor: 0x38bdf8,
-    unlockType: 'score_or_coins',
+    unlockType: 'ad_or_coins',
     unlockScore: 1500,
-    unlockCoins: 450,
-    unlockAds: 0,
-    bonuses: { maxHp: 115, speed: 380, damageMult: 1.0, startingSwords: 2, critChance: 0.12 },
-    perkLabel: '+14% Move Speed · Agile Orbit',
-  },
-  {
-    id: 'shadow_reaper',
-    name: 'Shadow Reaper',
-    title: 'Phantom Executioner',
-    portrait: '/src/assets/images/char_shadow_reaper_1795857455087.jpg',
-    primaryColor: 0x6d28d9,
-    secondaryColor: 0x1e293b,
-    visorColor: 0xc084fc,
-    unlockType: 'score_or_coins',
-    unlockScore: 3500,
-    unlockCoins: 850,
-    unlockAds: 0,
-    bonuses: { maxHp: 110, speed: 365, damageMult: 1.12, startingSwords: 2, critChance: 0.22 },
-    perkLabel: '+22% Crit Rate · Shadow Strikes',
+    unlockCoins: 300,
+    unlockAds: 1,
+    bonuses: { maxHp: 135, speed: 385, damageMult: 1.12, startingSwords: 2, critChance: 0.14 },
   },
   {
     id: 'pyro_templar',
     name: 'Pyro Templar',
-    title: 'Molten Bastion',
+    icon: 'Flame',
     portrait: null,
     primaryColor: 0xea580c,
     secondaryColor: 0xfef3c7,
     visorColor: 0xf97316,
     unlockType: 'ad_or_coins',
     unlockScore: 0,
-    unlockCoins: 700,
-    unlockAds: 1,
-    bonuses: { maxHp: 145, speed: 330, damageMult: 1.15, startingSwords: 2, critChance: 0.1 },
-    perkLabel: '+15% Blade Damage · Heavy Armor',
+    unlockCoins: 900,
+    unlockAds: 2,
+    bonuses: { maxHp: 155, speed: 355, damageMult: 1.24, startingSwords: 3, critChance: 0.16 },
+  },
+  {
+    id: 'shadow_reaper',
+    name: 'Shadow Reaper',
+    icon: 'Skull',
+    portrait: '/src/assets/images/char_shadow_reaper_1795857455087.jpg',
+    primaryColor: 0x6d28d9,
+    secondaryColor: 0x1e293b,
+    visorColor: 0xc084fc,
+    unlockType: 'ad_or_coins',
+    unlockScore: 4500,
+    unlockCoins: 2200,
+    unlockAds: 2,
+    bonuses: { maxHp: 145, speed: 380, damageMult: 1.38, startingSwords: 3, critChance: 0.28 },
   },
   {
     id: 'storm_valkyrie',
     name: 'Storm Valkyrie',
-    title: 'Tempest Sovereign',
+    icon: 'Zap',
     portrait: null,
     primaryColor: 0x0891b2,
     secondaryColor: 0xf8fafc,
     visorColor: 0x22d3ee,
-    unlockType: 'score_or_coins',
-    unlockScore: 6000,
-    unlockCoins: 1200,
-    unlockAds: 0,
-    bonuses: { maxHp: 125, speed: 372, damageMult: 1.1, startingSwords: 3, critChance: 0.15 },
-    perkLabel: 'Starts w/ 3 Blades · Fast Spin',
+    unlockType: 'ad_or_coins',
+    unlockScore: 8000,
+    unlockCoins: 5000,
+    unlockAds: 3,
+    bonuses: { maxHp: 165, speed: 395, damageMult: 1.52, startingSwords: 4, critChance: 0.24 },
   },
   {
     id: 'void_warlord',
     name: 'Void Warlord',
-    title: 'Abyssal Champion',
+    icon: 'Crown',
     portrait: null,
     primaryColor: 0xbe123c,
     secondaryColor: 0x0f172a,
     visorColor: 0xf43f5e,
     unlockType: 'ad_or_coins',
     unlockScore: 0,
-    unlockCoins: 1800,
-    unlockAds: 1,
-    bonuses: { maxHp: 155, speed: 355, damageMult: 1.2, startingSwords: 3, critChance: 0.18 },
-    perkLabel: '+3 Starting Blades · +20% Power',
+    unlockCoins: 10000,
+    unlockAds: 4,
+    bonuses: { maxHp: 190, speed: 405, damageMult: 1.7, startingSwords: 5, critChance: 0.34 },
   },
 ];
 
@@ -195,6 +189,7 @@ export const SWORD_SKINS = [
   {
     id: 'molten_edge',
     name: 'Molten Edge',
+    icon: 'Flame',
     bladeColor: 0xcbd5e1,
     edgeColor: 0xf97316,
     coreColor: 0xef4444,
@@ -202,73 +197,142 @@ export const SWORD_SKINS = [
     unlockScore: 0,
     unlockCoins: 0,
     unlockAds: 0,
+    bonuses: { damageMult: 1.0, spinBonus: 0, critBonus: 0 },
   },
   {
     id: 'glacial_fang',
     name: 'Glacial Fang',
+    icon: 'Snowflake',
     bladeColor: 0xe0f2fe,
     edgeColor: 0x38bdf8,
     coreColor: 0x0284c7,
-    unlockType: 'score_or_coins',
+    unlockType: 'ad_or_coins',
     unlockScore: 1000,
-    unlockCoins: 350,
-    unlockAds: 0,
+    unlockCoins: 250,
+    unlockAds: 1,
+    bonuses: { damageMult: 1.08, spinBonus: 0.25, critBonus: 0.04 },
   },
   {
     id: 'ember_serpent',
     name: 'Ember Serpent',
+    icon: 'Flame',
     bladeColor: 0x334155,
     edgeColor: 0xfbbf24,
     coreColor: 0xdc2626,
     unlockType: 'ad_or_coins',
     unlockScore: 0,
-    unlockCoins: 500,
-    unlockAds: 1,
+    unlockCoins: 750,
+    unlockAds: 2,
+    bonuses: { damageMult: 1.16, spinBonus: 0.45, critBonus: 0.06 },
   },
   {
     id: 'storm_caller',
     name: 'Storm Caller',
+    icon: 'Zap',
     bladeColor: 0xf1f5f9,
     edgeColor: 0x22d3ee,
     coreColor: 0x3b82f6,
-    unlockType: 'score_or_coins',
-    unlockScore: 2500,
-    unlockCoins: 650,
-    unlockAds: 0,
+    unlockType: 'ad_or_coins',
+    unlockScore: 3000,
+    unlockCoins: 2000,
+    unlockAds: 2,
+    bonuses: { damageMult: 1.26, spinBonus: 0.7, critBonus: 0.09 },
   },
   {
     id: 'void_cleaver',
     name: 'Void Cleaver',
+    icon: 'Skull',
     bladeColor: 0x1e293b,
     edgeColor: 0xc084fc,
     coreColor: 0x7c3aed,
-    unlockType: 'score_or_coins',
-    unlockScore: 5000,
-    unlockCoins: 1100,
-    unlockAds: 0,
+    unlockType: 'ad_or_coins',
+    unlockScore: 6000,
+    unlockCoins: 4800,
+    unlockAds: 3,
+    bonuses: { damageMult: 1.38, spinBonus: 0.9, critBonus: 0.14 },
   },
   {
     id: 'celestial_gold',
     name: 'Celestial Gold',
+    icon: 'Crown',
     bladeColor: 0xfef08a,
     edgeColor: 0xf59e0b,
     coreColor: 0xffffff,
     unlockType: 'ad_or_coins',
     unlockScore: 0,
-    unlockCoins: 1400,
-    unlockAds: 1,
+    unlockCoins: 9000,
+    unlockAds: 4,
+    bonuses: { damageMult: 1.52, spinBonus: 1.2, critBonus: 0.18 },
   },
 ];
 
+export const SHOP_UPGRADES = [
+  {
+    id: 'forge',
+    name: 'Blade DMG',
+    icon: 'Flame',
+    maxLevel: 5,
+    statBadge: '+15%',
+    coinCosts: [200, 650, 1600, 3800, 8000],
+    adCosts: [1, 1, 2, 2, 3],
+  },
+  {
+    id: 'blades',
+    name: 'Start Blades',
+    icon: 'Swords',
+    maxLevel: 3,
+    statBadge: '+1',
+    coinCosts: [400, 1800, 6500],
+    adCosts: [1, 2, 3],
+  },
+  {
+    id: 'boots',
+    name: 'Move Speed',
+    icon: 'Zap',
+    maxLevel: 5,
+    statBadge: '+20',
+    coinCosts: [180, 550, 1400, 3200, 7000],
+    adCosts: [1, 1, 2, 2, 3],
+  },
+  {
+    id: 'crit',
+    name: 'Crit Power',
+    icon: 'Sparkles',
+    maxLevel: 5,
+    statBadge: '+6%',
+    coinCosts: [220, 700, 1700, 4000, 8500],
+    adCosts: [1, 1, 2, 2, 3],
+  },
+];
+
+export function computeLoadoutBonuses(characterId, skinId, shopUpgrades = {}) {
+  const charCfg = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
+  const skinCfg = SWORD_SKINS.find((s) => s.id === skinId) || SWORD_SKINS[0];
+  const forgeLv = Math.max(0, Math.min(5, Math.floor(Number(shopUpgrades?.forge) || 0)));
+  const bladesLv = Math.max(0, Math.min(3, Math.floor(Number(shopUpgrades?.blades) || 0)));
+  const bootsLv = Math.max(0, Math.min(5, Math.floor(Number(shopUpgrades?.boots) || 0)));
+  const critLv = Math.max(0, Math.min(5, Math.floor(Number(shopUpgrades?.crit) || 0)));
+
+  return {
+    charCfg,
+    skinCfg,
+    startingSwords: charCfg.bonuses.startingSwords + bladesLv,
+    speed: charCfg.bonuses.speed + bootsLv * 20,
+    damageMult: charCfg.bonuses.damageMult * (skinCfg.bonuses?.damageMult || 1) * (1 + forgeLv * 0.15),
+    spinBonus: skinCfg.bonuses?.spinBonus || 0,
+    critChance: Math.min(0.75, charCfg.bonuses.critChance + (skinCfg.bonuses?.critBonus || 0) + critLv * 0.06),
+  };
+}
+
 export const WEAPON_TYPES = [
-  { id: 'orbit', name: 'Orbiting Swords', short: 'Orbit', color: '#F97316', desc: 'Spinning metallic blades guard your perimeter and clash with rivals.' },
-  { id: 'fire', name: 'Fire Blades', short: 'Burn', color: '#EF4444', desc: 'Scorches targets with burning DoT embers.' },
-  { id: 'shadow', name: 'Shadow Blades', short: 'Shadow', color: '#A855F7', desc: 'Blink-strikes nearby foes with high crit while running.' },
+  { id: 'orbit', name: 'Orbiting Blades', short: 'Orbit', icon: 'Swords', color: '#F97316', stat: '360° Ring' },
+  { id: 'fire', name: 'Fire Blades', short: 'Burn', icon: 'Flame', color: '#EF4444', stat: '+Burn DoT' },
+  { id: 'shadow', name: 'Shadow Blades', short: 'Shadow', icon: 'Sparkles', color: '#A855F7', stat: '+Crit Blink' },
 ];
 
 export const WEAPON_EVOLUTIONS = [
-  { id: 'inferno_halo', name: 'Inferno Halo', requires: ['orbit', 'fire'], color: '#FB923C', desc: 'Blazing ring of scorching molten swords.' },
-  { id: 'phantom_tempest', name: 'Phantom Tempest', requires: ['orbit', 'shadow'], color: '#C084FC', desc: 'High-crit shadow strikes cleave rivals.' },
+  { id: 'inferno_halo', name: 'Inferno Halo', requires: ['orbit', 'fire'], icon: 'Flame', color: '#FB923C', stat: '+25% DMG' },
+  { id: 'phantom_tempest', name: 'Phantom Tempest', requires: ['orbit', 'shadow'], icon: 'Sparkles', color: '#C084FC', stat: '+Crit' },
 ];
 
 export const UPGRADE_POOL = [
@@ -282,12 +346,12 @@ export const UPGRADE_POOL = [
 ];
 
 export const ACHIEVEMENTS = [
-  { id: 'first_blood', name: 'First Blood', desc: 'Defeat 25 enemies in a match.', target: 25, metric: 'bestKills', rewardCoins: 50 },
-  { id: 'blade_collector', name: 'Blade Collector', desc: 'Wield 8 or more blades at once.', target: 8, metric: 'maxBlades', rewardCoins: 100 },
-  { id: 'boss_slayer', name: 'Boss Slayer', desc: 'Defeat 3 colossal bosses.', target: 3, metric: 'totalBossKills', rewardCoins: 150 },
-  { id: 'survivor_3m', name: 'Iron Survivor', desc: 'Survive 3 minutes in a single match.', target: 180, metric: 'bestTime', rewardCoins: 120 },
-  { id: 'endless_legend', name: 'Endless Legend', desc: 'Reach a survival score of 5,000.', target: 5000, metric: 'bestScore', rewardCoins: 250 },
-  { id: 'arena_champion', name: 'Arena Champion', desc: 'Eliminate 10 rival warriors in PvP.', target: 10, metric: 'totalPvpKills', rewardCoins: 200 },
+  { id: 'first_blood', name: 'Slayer', icon: 'Skull', target: 25, metric: 'bestKills', rewardCoins: 100 },
+  { id: 'blade_collector', name: 'Armory', icon: 'Swords', target: 8, metric: 'maxBlades', rewardCoins: 200 },
+  { id: 'boss_slayer', name: 'Titan', icon: 'Crown', target: 3, metric: 'totalBossKills', rewardCoins: 350 },
+  { id: 'survivor_3m', name: 'Survivor', icon: 'Clock', target: 180, unit: 's', metric: 'bestTime', rewardCoins: 300 },
+  { id: 'endless_legend', name: 'Legend', icon: 'Trophy', target: 5000, metric: 'bestScore', rewardCoins: 600 },
+  { id: 'arena_champion', name: 'Champion', icon: 'Shield', target: 10, metric: 'totalPvpKills', rewardCoins: 450 },
 ];
 
 export const BOT_NAMES = [
@@ -329,10 +393,14 @@ export function getKillStreakMeta({ combo = 1, totalKills = 1, isFirstBlood = fa
   return { title: 'ELIMINATED!', tier: 'kill' };
 }
 
+export function getRankMeta(score = 0, bossKills = 0) {
+  if (score >= 10000 || bossKills >= 10) return { name: 'Immortal', icon: 'Crown', color: '#F59E0B' };
+  if (score >= 6000 || bossKills >= 5) return { name: 'Master', icon: 'Flame', color: '#FB7185' };
+  if (score >= 3000 || bossKills >= 2) return { name: 'Knight', icon: 'Swords', color: '#38BDF8' };
+  if (score >= 1200) return { name: 'Sentinel', icon: 'Shield', color: '#34D399' };
+  return { name: 'Recruit', icon: 'Award', color: '#94A3B8' };
+}
+
 export function getGratitudeTitle(score, bossKills = 0) {
-  if (score >= 10000 || bossKills >= 10) return 'Immortal Blade Sovereign';
-  if (score >= 6000 || bossKills >= 5) return 'Grandmaster Executioner';
-  if (score >= 3000 || bossKills >= 2) return 'Crimson Vanguard';
-  if (score >= 1200) return 'Iron Sentinel';
-  return 'Aspiring Blademaster';
+  return getRankMeta(score, bossKills).name;
 }

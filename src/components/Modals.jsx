@@ -3,17 +3,21 @@ import {
   Award,
   Bot,
   Check,
+  Clock,
   Coins,
   Crown,
   Flame,
   Gamepad2,
   Globe,
   Lock,
+  Medal,
   MessageSquareQuote,
   Music,
   Play,
   RefreshCw,
   Shield,
+  Skull,
+  Snowflake,
   Sparkles,
   Swords,
   Trash2,
@@ -23,20 +27,22 @@ import {
   Users,
   Volume2,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
   ARENA_MAPS,
   CHARACTERS,
   GAME_MODES,
+  SHOP_UPGRADES,
   SWORD_SKINS,
   WEAPON_EVOLUTIONS,
   WEAPON_TYPES,
+  getRankMeta,
 } from '../data/gameConfig.js';
 import {
   DEFAULT_DEATH_MESSAGE,
   PRESET_DEATH_MESSAGES,
-  containsProfanity,
   sanitizeDeathMessage,
   sanitizeRoomLookup,
   sanitizeUsername,
@@ -46,60 +52,113 @@ import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
 import { soundEngine } from '../audio/SoundEngine.js';
 import { getLeaderboardEntries } from '../data/LocalLeaderboard.js';
 
-function ModalFrame({ title, subtitle, icon: Icon, onClose, children, maxW = 'max-w-3xl' }) {
+const ICON_MAP = {
+  Award,
+  Clock,
+  Coins,
+  Crown,
+  Flame,
+  Medal,
+  Shield,
+  Skull,
+  Snowflake,
+  Sparkles,
+  Swords,
+  Trophy,
+  Zap,
+};
+
+function GameIcon({ name, className = 'w-4 h-4', style }) {
+  const Icon = ICON_MAP[name] || Swords;
+  return <Icon className={className} style={style} />;
+}
+
+function formatCoins(n) {
+  return Number(n || 0).toLocaleString();
+}
+
+function ModalFrame({ title, subtitle, headerRight, icon: Icon, onClose, children, maxW = 'max-w-3xl' }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
       <div className={`w-full ${maxW} max-h-[90vh] bg-[#111826] border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden`}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-800 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             {Icon && (
-              <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400">
+              <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shrink-0">
                 <Icon className="w-5 h-5" />
               </div>
             )}
-            <div>
-              <h2 className="font-display text-lg sm:text-xl font-bold text-white leading-tight">{title}</h2>
-              {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
+            <div className="min-w-0">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-white leading-tight truncate">{title}</h2>
+              {subtitle && <p className="text-xs text-slate-400 truncate">{subtitle}</p>}
             </div>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {headerRight}
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              className="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
-        <div className="p-5 overflow-y-auto custom-scroll flex-1">{children}</div>
+        <div className="p-4 sm:p-5 overflow-y-auto custom-scroll flex-1">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function BalanceBadges({ coins, bestScore }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      {typeof bestScore === 'number' && (
+        <div className="px-2.5 py-1 rounded-lg bg-[#161F30] border border-slate-800 flex items-center gap-1 text-xs font-mono-num font-bold text-orange-400">
+          <Trophy className="w-3.5 h-3.5" />
+          <span>{formatCoins(bestScore)}</span>
+        </div>
+      )}
+      <div className="px-2.5 py-1 rounded-lg bg-[#161F30] border border-slate-800 flex items-center gap-1 text-xs font-mono-num font-bold text-amber-400">
+        <Coins className="w-3.5 h-3.5" />
+        <span>{formatCoins(coins)}</span>
       </div>
     </div>
   );
 }
 
 export function CharactersModal({ profile, hasAdblock = false, adNotice = '', onSelectChar, onUnlockCharWithCoins, onUnlockCharWithAd, onClose }) {
+  const adProgress = profile.adProgress || {};
+
   return (
     <ModalFrame
       title="Warriors"
-      subtitle={`Best Score ${profile.bestScore} · Coins ${profile.coins}`}
       icon={Shield}
+      headerRight={<BalanceBadges coins={profile.coins} bestScore={profile.bestScore} />}
       onClose={onClose}
     >
       {(hasAdblock || adNotice) && (
-        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200">
-          {hasAdblock ? 'Rewarded video unlocks are disabled while AdBlocker is enabled. Unlock with Coins or Score.' : adNotice}
+        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+          <Tv className="w-4 h-4 shrink-0" />
+          <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {CHARACTERS.map((char) => {
           const unlocked = profile.unlockedCharacters.includes(char.id);
           const selected = profile.selectedCharacter === char.id;
+          const colorHex = `#${char.primaryColor.toString(16).padStart(6, '0')}`;
+          const adsNeeded = Math.max(1, char.unlockAds || 1);
+          const adsWatched = Number(adProgress[`char_${char.id}`] || 0);
+          const dmgPct = Math.round(char.bonuses.damageMult * 100);
+          const critPct = Math.round(char.bonuses.critChance * 100);
 
           return (
             <div
               key={char.id}
               className={`rounded-xl p-3.5 border flex flex-col justify-between gap-3 transition ${
                 selected
-                  ? 'bg-[#1A2438] border-orange-500'
+                  ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25'
                   : 'bg-[#151D2D] border-slate-800 hover:border-slate-700'
               }`}
             >
@@ -110,67 +169,85 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
                       src={char.portrait}
                       alt={char.name}
                       referrerPolicy="no-referrer"
-                      className="w-14 h-14 rounded-xl object-cover border border-slate-700 shrink-0"
+                      className="w-12 h-12 rounded-xl object-cover border border-slate-700 shrink-0"
                     />
                   ) : (
                     <div
-                      className="w-14 h-14 rounded-xl border border-slate-700 flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: `#${char.primaryColor.toString(16).padStart(6, '0')}22` }}
+                      className="w-12 h-12 rounded-xl border border-slate-700 flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${colorHex}26`, borderColor: `${colorHex}66` }}
                     >
-                      <Swords className="w-6 h-6 text-orange-400" />
+                      <GameIcon name={char.icon} className="w-6 h-6" style={{ color: colorHex }} />
                     </div>
                   )}
-                  <div className="min-w-0">
-                    <div className="font-display font-bold text-base text-white truncate">{char.name}</div>
-                    <div className="text-[11px] text-slate-400">{char.title}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <GameIcon name={char.icon} className="w-4 h-4 shrink-0" style={{ color: colorHex }} />
+                      <span className="font-display font-bold text-sm sm:text-base text-white truncate">{char.name}</span>
+                    </div>
+                    {!unlocked && char.unlockScore > 0 && (
+                      <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono-num text-orange-400 font-bold">
+                        <Trophy className="w-3 h-3" />
+                        <span>{formatCoins(char.unlockScore)}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
-                <p className="text-xs text-slate-300 mb-2">{char.perkLabel}</p>
-                <div className="text-[11px] text-slate-400 font-mono-num">
-                  BLADES {char.bonuses.startingSwords} · SPD {char.bonuses.speed} · CRIT {Math.round(char.bonuses.critChance * 100)}%
+
+                {/* Compact Icon + Number Stat Row */}
+                <div className="grid grid-cols-4 gap-1.5 text-center">
+                  <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1.5 px-1 flex flex-col items-center">
+                    <Swords className="w-3.5 h-3.5 text-orange-400 mb-0.5" />
+                    <span className="font-mono-num text-[11px] font-bold text-white">{char.bonuses.startingSwords}</span>
+                  </div>
+                  <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1.5 px-1 flex flex-col items-center">
+                    <Flame className="w-3.5 h-3.5 text-rose-400 mb-0.5" />
+                    <span className="font-mono-num text-[11px] font-bold text-white">{dmgPct}%</span>
+                  </div>
+                  <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1.5 px-1 flex flex-col items-center">
+                    <Zap className="w-3.5 h-3.5 text-sky-400 mb-0.5" />
+                    <span className="font-mono-num text-[11px] font-bold text-white">{char.bonuses.speed}</span>
+                  </div>
+                  <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1.5 px-1 flex flex-col items-center">
+                    <Sparkles className="w-3.5 h-3.5 text-purple-400 mb-0.5" />
+                    <span className="font-mono-num text-[11px] font-bold text-white">{critPct}%</span>
+                  </div>
                 </div>
               </div>
 
               {unlocked ? (
                 <button
                   onClick={() => onSelectChar(char.id)}
-                  className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
+                  className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
                     selected
                       ? 'bg-orange-500 text-white'
                       : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                   }`}
                 >
-                  {selected ? 'Equipped' : 'Select Warrior'}
+                  {selected ? <Check className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>{selected ? 'Equipped' : 'Equip'}</span>
                 </button>
               ) : (
-                <div className="flex flex-col gap-1.5">
-                  {char.unlockScore > 0 && (
-                    <div className="text-[11px] text-slate-400">
-                      Unlock free at <span className="text-orange-400 font-mono-num font-bold">{char.unlockScore}</span> Score
-                    </div>
+                <div className="flex gap-1.5">
+                  {char.unlockCoins > 0 && (
+                    <button
+                      onClick={() => onUnlockCharWithCoins(char)}
+                      disabled={profile.coins < char.unlockCoins}
+                      className="flex-1 py-2 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition"
+                    >
+                      <Coins className="w-3.5 h-3.5 shrink-0" />
+                      <span>{formatCoins(char.unlockCoins)}</span>
+                    </button>
                   )}
-                  <div className="flex gap-1.5">
-                    {char.unlockCoins > 0 && (
-                      <button
-                        onClick={() => onUnlockCharWithCoins(char)}
-                        disabled={profile.coins < char.unlockCoins}
-                        className="flex-1 py-2 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
-                      >
-                        <Coins className="w-3.5 h-3.5" />
-                        {char.unlockCoins}
-                      </button>
-                    )}
-                    {char.unlockAds > 0 && (
-                      <button
-                        onClick={() => onUnlockCharWithAd(char)}
-                        disabled={hasAdblock}
-                        className="flex-1 py-2 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1"
-                      >
-                        <Tv className="w-3.5 h-3.5" />
-                        {hasAdblock ? 'Ad Blocked' : 'Watch Ad'}
-                      </button>
-                    )}
-                  </div>
+                  {char.unlockAds > 0 && (
+                    <button
+                      onClick={() => onUnlockCharWithAd(char)}
+                      disabled={hasAdblock}
+                      className="flex-1 py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
+                    >
+                      <Tv className="w-3.5 h-3.5 shrink-0" />
+                      <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -196,7 +273,7 @@ export function ArmoryAndTauntModal({
   const [publicAnnounce, setPublicAnnounce] = useState(Boolean(profile.publicKillAnnounce));
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const profanityFlag = containsProfanity(draftMsg);
+  const adProgress = profile.adProgress || {};
 
   const handleSaveTaunt = () => {
     const clean = sanitizeDeathMessage(draftMsg);
@@ -207,123 +284,187 @@ export function ArmoryAndTauntModal({
   };
 
   return (
-    <ModalFrame title="Blades & Kill Taunts" subtitle="Sword skins, weapon mechanics, and custom death messages" icon={Swords} onClose={onClose}>
+    <ModalFrame
+      title="Blades"
+      icon={Swords}
+      headerRight={<BalanceBadges coins={profile.coins} />}
+      onClose={onClose}
+    >
       <div className="flex gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
         {[
-          { id: 'skins', label: 'Sword Skins' },
-          { id: 'weapons', label: 'Blades & Evos' },
-          { id: 'taunt', label: 'Death Message' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              tab === t.id ? 'bg-orange-500 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+          { id: 'skins', label: 'Skins', icon: Swords },
+          { id: 'weapons', label: 'Styles', icon: Flame },
+          { id: 'taunt', label: 'Taunt', icon: MessageSquareQuote },
+        ].map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                tab === t.id ? 'bg-orange-500 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {tab === 'skins' && (
         <>
           {(hasAdblock || adNotice) && (
-            <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200">
-              {hasAdblock ? 'Rewarded video unlocks are disabled while AdBlocker is enabled. Unlock using Coins.' : adNotice}
+            <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+              <Tv className="w-4 h-4 shrink-0" />
+              <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {SWORD_SKINS.map((skin) => {
-            const unlocked = profile.unlockedSkins.includes(skin.id);
-            const selected = profile.selectedSkin === skin.id;
-            const edgeHex = `#${skin.edgeColor.toString(16).padStart(6, '0')}`;
-            const bladeHex = `#${skin.bladeColor.toString(16).padStart(6, '0')}`;
-            return (
-              <div
-                key={skin.id}
-                className={`rounded-xl p-3.5 border flex flex-col justify-between gap-3 ${
-                  selected ? 'bg-[#1A2438] border-orange-500' : 'bg-[#151D2D] border-slate-800'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className="w-11 h-11 rounded-lg border border-slate-700 flex items-center justify-center"
-                    style={{ background: `linear-gradient(135deg, ${bladeHex}, ${edgeHex})` }}
-                  >
-                    <Swords className="w-5 h-5 text-slate-950" />
-                  </div>
+            {SWORD_SKINS.map((skin) => {
+              const unlocked = profile.unlockedSkins.includes(skin.id);
+              const selected = profile.selectedSkin === skin.id;
+              const edgeHex = `#${skin.edgeColor.toString(16).padStart(6, '0')}`;
+              const bladeHex = `#${skin.bladeColor.toString(16).padStart(6, '0')}`;
+              const adsNeeded = Math.max(1, skin.unlockAds || 1);
+              const adsWatched = Number(adProgress[`skin_${skin.id}`] || 0);
+              const dmgBonusPct = Math.round(((skin.bonuses?.damageMult || 1) - 1) * 100);
+              const critBonusPct = Math.round((skin.bonuses?.critBonus || 0) * 100);
+              const spinBonus = skin.bonuses?.spinBonus || 0;
+
+              return (
+                <div
+                  key={skin.id}
+                  className={`rounded-xl p-3.5 border flex flex-col justify-between gap-3 ${
+                    selected ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25' : 'bg-[#151D2D] border-slate-800'
+                  }`}
+                >
                   <div>
-                    <div className="font-display font-bold text-sm text-white">{skin.name}</div>
-                    <div className="text-[11px] text-slate-400">
-                      {unlocked ? 'Unlocked' : skin.unlockScore > 0 ? `Score ${skin.unlockScore}` : 'Coins / Video'}
+                    <div className="flex items-center gap-3 mb-2.5">
+                      <div
+                        className="w-11 h-11 rounded-lg border border-slate-700 flex items-center justify-center shrink-0"
+                        style={{ background: `linear-gradient(135deg, ${bladeHex}, ${edgeHex})` }}
+                      >
+                        <Swords className="w-5 h-5 text-slate-950" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <GameIcon name={skin.icon} className="w-3.5 h-3.5 shrink-0" style={{ color: edgeHex }} />
+                          <span className="font-display font-bold text-sm text-white truncate">{skin.name}</span>
+                        </div>
+                        {!unlocked && skin.unlockScore > 0 && (
+                          <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono-num text-orange-400 font-bold">
+                            <Trophy className="w-3 h-3" />
+                            <span>{formatCoins(skin.unlockScore)}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1 px-1 flex items-center justify-center gap-1">
+                        <Flame className="w-3 h-3 text-rose-400" />
+                        <span className="font-mono-num text-[11px] font-bold text-white">+{dmgBonusPct}%</span>
+                      </div>
+                      <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1 px-1 flex items-center justify-center gap-1">
+                        <Zap className="w-3 h-3 text-amber-400" />
+                        <span className="font-mono-num text-[11px] font-bold text-white">+{spinBonus.toFixed(1)}</span>
+                      </div>
+                      <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1 px-1 flex items-center justify-center gap-1">
+                        <Sparkles className="w-3 h-3 text-purple-400" />
+                        <span className="font-mono-num text-[11px] font-bold text-white">+{critBonusPct}%</span>
+                      </div>
                     </div>
                   </div>
+
+                  {unlocked ? (
+                    <button
+                      onClick={() => onSelectSkin(skin.id)}
+                      className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                        selected ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {selected ? <Check className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      <span>{selected ? 'Equipped' : 'Equip'}</span>
+                    </button>
+                  ) : (
+                    <div className="flex gap-1.5">
+                      {skin.unlockCoins > 0 && (
+                        <button
+                          onClick={() => onUnlockSkinWithCoins(skin)}
+                          disabled={profile.coins < skin.unlockCoins}
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
+                        >
+                          <Coins className="w-3.5 h-3.5 shrink-0" />
+                          <span>{formatCoins(skin.unlockCoins)}</span>
+                        </button>
+                      )}
+                      {skin.unlockAds > 0 && (
+                        <button
+                          onClick={() => onUnlockSkinWithAd(skin)}
+                          disabled={hasAdblock}
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1"
+                        >
+                          <Tv className="w-3.5 h-3.5 shrink-0" />
+                          <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                {unlocked ? (
-                  <button
-                    onClick={() => onSelectSkin(skin.id)}
-                    className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer ${
-                      selected ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                    }`}
-                  >
-                    {selected ? 'Equipped' : 'Equip Skin'}
-                  </button>
-                ) : (
-                  <div className="flex gap-1.5">
-                    {skin.unlockCoins > 0 && (
-                      <button
-                        onClick={() => onUnlockSkinWithCoins(skin)}
-                        disabled={profile.coins < skin.unlockCoins}
-                        className="flex-1 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
-                      >
-                        <Coins className="w-3.5 h-3.5" />
-                        {skin.unlockCoins}
-                      </button>
-                    )}
-                    {skin.unlockAds > 0 && (
-                      <button
-                        onClick={() => onUnlockSkinWithAd(skin)}
-                        disabled={hasAdblock}
-                        className="flex-1 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1"
-                      >
-                        <Tv className="w-3.5 h-3.5" />
-                        {hasAdblock ? 'Ad Blocked' : 'Watch Ad'}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
         </>
       )}
 
       {tab === 'weapons' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {WEAPON_TYPES.map((w) => (
-              <div key={w.id} className="bg-[#151D2D] border border-slate-800 rounded-xl p-3 flex items-start gap-2.5">
-                <span className="w-3 h-3 rounded-sm mt-1 shrink-0" style={{ backgroundColor: w.color }} />
-                <div>
-                  <div className="text-sm font-bold text-white">{w.name}</div>
-                  <div className="text-xs text-slate-400">{w.desc}</div>
+              <div key={w.id} className="bg-[#151D2D] border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border border-slate-700"
+                    style={{ backgroundColor: `${w.color}22` }}
+                  >
+                    <GameIcon name={w.icon} className="w-4 h-4" style={{ color: w.color }} />
+                  </div>
+                  <div className="text-sm font-bold text-white truncate">{w.name}</div>
                 </div>
+                <span className="px-2 py-0.5 rounded bg-[#0E1420] border border-slate-800 text-[11px] font-mono-num font-bold shrink-0" style={{ color: w.color }}>
+                  {w.stat}
+                </span>
               </div>
             ))}
           </div>
           <div className="pt-2 border-t border-slate-800">
-            <h3 className="font-display text-sm font-bold text-orange-400 mb-2 flex items-center gap-1.5">
+            <h3 className="font-display text-sm font-bold text-orange-400 mb-2.5 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4" />
-              Weapon Evolutions
+              <span>Evolutions</span>
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {WEAPON_EVOLUTIONS.map((ev) => (
-                <div key={ev.id} className="bg-[#182133] border border-orange-500/30 rounded-xl p-3">
-                  <div className="text-sm font-bold text-white">{ev.name}</div>
-                  <div className="text-[11px] text-amber-300 mb-1">Requires: {ev.requires.join(' + ')}</div>
-                  <div className="text-xs text-slate-300">{ev.desc}</div>
+                <div key={ev.id} className="bg-[#182133] border border-orange-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border border-orange-500/30"
+                      style={{ backgroundColor: `${ev.color}22` }}
+                    >
+                      <GameIcon name={ev.icon} className="w-4 h-4" style={{ color: ev.color }} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{ev.name}</div>
+                      <div className="flex items-center gap-1 text-[11px] text-amber-300 font-bold">
+                        <Swords className="w-3 h-3" />
+                        <span>+</span>
+                        <GameIcon name={ev.requires.includes('fire') ? 'Flame' : 'Sparkles'} className="w-3 h-3" />
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-[#0E1420] border border-orange-500/30 text-[11px] font-mono-num font-bold text-orange-300 shrink-0">
+                    {ev.stat}
+                  </span>
                 </div>
               ))}
             </div>
@@ -334,27 +475,22 @@ export function ArmoryAndTauntModal({
       {tab === 'taunt' && (
         <div className="space-y-4">
           <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-white mb-1">
-              <MessageSquareQuote className="w-4 h-4 text-orange-400" />
-              <span>Your Custom Death Message</span>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <MessageSquareQuote className="w-4 h-4 text-orange-400" />
+                <span>Kill Taunt</span>
+              </div>
+              <span className="text-[11px] font-mono-num text-slate-400">{draftMsg.length}/50</span>
             </div>
-            <p className="text-xs text-slate-400 mb-3">
-              Shown directly on the death screen of players you eliminate in Battle Arena (max 50 characters).
-            </p>
 
             <input
               type="text"
               maxLength={50}
               value={draftMsg}
               onChange={(e) => setDraftMsg(e.target.value.slice(0, 50))}
-              placeholder="Write your custom message..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 focus:border-orange-500 outline-none text-sm text-white mb-2"
+              placeholder="Taunt..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 focus:border-orange-500 outline-none text-sm text-white mb-3"
             />
-
-            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-3">
-              <span>{profanityFlag ? 'Filtered words will revert to default.' : 'HTML/scripts automatically stripped.'}</span>
-              <span className="font-mono-num">{draftMsg.length}/50</span>
-            </div>
 
             <div className="flex flex-wrap gap-1.5 mb-4">
               {PRESET_DEATH_MESSAGES.map((preset) => (
@@ -372,14 +508,15 @@ export function ArmoryAndTauntModal({
               ))}
             </div>
 
-            <label className="flex items-center gap-2.5 text-xs text-slate-300 mb-4 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-slate-300 mb-4 cursor-pointer">
               <input
                 type="checkbox"
                 checked={publicAnnounce}
                 onChange={(e) => setPublicAnnounce(e.target.checked)}
                 className="accent-orange-500 w-4 h-4"
               />
-              <span>Also show my taunt in the public kill feed (off = victim only)</span>
+              <Globe className="w-3.5 h-3.5 text-orange-400" />
+              <span>Public Kill Feed</span>
             </label>
 
             <div className="flex items-center gap-2">
@@ -387,8 +524,8 @@ export function ArmoryAndTauntModal({
                 onClick={handleSaveTaunt}
                 className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
               >
-                {savedNotice ? <Check className="w-3.5 h-3.5" /> : null}
-                <span>{savedNotice ? 'Saved!' : 'Save Message'}</span>
+                <Check className="w-3.5 h-3.5" />
+                <span>{savedNotice ? 'Saved!' : 'Save'}</span>
               </button>
               <button
                 onClick={() => {
@@ -396,9 +533,10 @@ export function ArmoryAndTauntModal({
                   setPublicAnnounce(false);
                   onSaveDeathMessage(DEFAULT_DEATH_MESSAGE, false);
                 }}
-                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer flex items-center gap-1"
               >
-                Reset to Default
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Reset</span>
               </button>
             </div>
           </div>
@@ -408,56 +546,169 @@ export function ArmoryAndTauntModal({
   );
 }
 
-export function ShopModal({ profile, hasAdblock = false, adNotice = '', onRewardCoins, onOpenChars, onOpenSkins, onClose }) {
+export function ShopModal({
+  profile,
+  hasAdblock = false,
+  adNotice = '',
+  onRewardCoins,
+  onBuyUpgradeWithCoins,
+  onBuyUpgradeWithAd,
+  onOpenChars,
+  onOpenSkins,
+  onClose,
+}) {
+  const upgrades = profile.shopUpgrades || {};
+  const adProgress = profile.adProgress || {};
+
   return (
-    <ModalFrame title="Arena Shop" subtitle={`Balance: ${profile.coins} Coins`} icon={Coins} onClose={onClose}>
+    <ModalFrame
+      title="Shop"
+      icon={Coins}
+      headerRight={<BalanceBadges coins={profile.coins} />}
+      onClose={onClose}
+    >
       {(hasAdblock || adNotice) && (
-        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200">
-          {hasAdblock ? 'Rewarded video supply is disabled while AdBlocker is enabled.' : adNotice}
+        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+          <Tv className="w-4 h-4 shrink-0" />
+          <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-gradient-to-br from-[#1B253A] to-[#131A29] border border-amber-500/40 rounded-xl p-4 flex flex-col justify-between gap-4">
-          <div>
-            <div className="text-xs font-bold text-amber-400 mb-1">REWARDED SUPPLY</div>
-            <div className="font-display text-xl font-bold text-white mb-1">+150 Gold Coins</div>
-            <p className="text-xs text-slate-300">Watch a short sponsored video to claim 150 coins for warriors and blade skins.</p>
-          </div>
-          <button
-            onClick={onRewardCoins}
-            disabled={hasAdblock}
-            className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Tv className="w-4 h-4" />
-            {hasAdblock ? 'Unavailable (AdBlocker)' : 'Watch Ad (+150 Coins)'}
-          </button>
-        </div>
 
-        <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
-          <div>
-            <div className="font-display text-lg font-bold text-white mb-1">Unlock Warriors & Skins</div>
-            <p className="text-xs text-slate-400">Spend earned coins or high-score milestones to unlock new heroes and molten sword styles.</p>
+      {/* Top Row: Coin Supply + Quick Unlock Shortcuts */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+        <button
+          onClick={onRewardCoins}
+          disabled={hasAdblock}
+          className="sm:col-span-1 bg-gradient-to-br from-[#231F16] to-[#151D2D] border border-amber-500/40 hover:border-amber-400 disabled:opacity-40 rounded-xl p-3.5 flex items-center justify-between gap-3 cursor-pointer transition text-left"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+              <Coins className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="font-display font-bold text-base text-white font-mono-num">+250 Coins</div>
+              <div className="text-[11px] text-amber-300 font-bold flex items-center gap-1">
+                <Tv className="w-3 h-3" />
+                <span>Watch Ad</span>
+              </div>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <button onClick={onOpenChars} className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white cursor-pointer">
-              Warriors
-            </button>
-            <button onClick={onOpenSkins} className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white cursor-pointer">
-              Sword Skins
-            </button>
+        </button>
+
+        <button
+          onClick={onOpenChars}
+          className="bg-[#151D2D] hover:border-orange-500/50 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between cursor-pointer transition"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400">
+              <Shield className="w-5 h-5" />
+            </div>
+            <span className="font-display font-bold text-sm text-white">Warriors</span>
           </div>
+          <span className="text-xs font-mono-num font-bold text-slate-400">
+            {profile.unlockedCharacters.length}/{CHARACTERS.length}
+          </span>
+        </button>
+
+        <button
+          onClick={onOpenSkins}
+          className="bg-[#151D2D] hover:border-orange-500/50 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between cursor-pointer transition"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+              <Swords className="w-5 h-5" />
+            </div>
+            <span className="font-display font-bold text-sm text-white">Blades</span>
+          </div>
+          <span className="text-xs font-mono-num font-bold text-slate-400">
+            {profile.unlockedSkins.length}/{SWORD_SKINS.length}
+          </span>
+        </button>
+      </div>
+
+      {/* Arena Power Boosts (Steep Tiered Coin or Watch Ad) */}
+      <div className="mb-5">
+        <h3 className="font-display text-sm font-bold text-slate-200 mb-2.5 flex items-center gap-2">
+          <Zap className="w-4 h-4 text-orange-400" />
+          <span>Power Boosts</span>
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {SHOP_UPGRADES.map((upg) => {
+            const lv = Math.min(upg.maxLevel, Number(upgrades[upg.id] || 0));
+            const maxed = lv >= upg.maxLevel;
+            const coinCost = maxed ? 0 : upg.coinCosts[lv];
+            const adsNeeded = maxed ? 0 : upg.adCosts[lv];
+            const adsWatched = Number(adProgress[`upg_${upg.id}`] || 0);
+
+            return (
+              <div
+                key={upg.id}
+                className="rounded-xl p-3.5 bg-[#151D2D] border border-slate-800 flex flex-col justify-between gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shrink-0">
+                      <GameIcon name={upg.icon} className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-display font-bold text-sm text-white truncate">{upg.name}</div>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        {Array.from({ length: upg.maxLevel }).map((_, i) => (
+                          <span
+                            key={i}
+                            className={`h-1.5 w-3.5 rounded-full ${i < lv ? 'bg-orange-400' : 'bg-slate-700'}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="px-2 py-1 rounded-lg bg-[#0E1420] border border-slate-800 text-xs font-mono-num font-bold text-emerald-400 shrink-0">
+                    {upg.statBadge}
+                  </div>
+                </div>
+
+                {maxed ? (
+                  <div className="w-full py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1">
+                    <Check className="w-3.5 h-3.5" />
+                    <span>MAX</span>
+                  </div>
+                ) : (
+                  <div className="flex gap-1.5">
+                    <button
+                      onClick={() => onBuyUpgradeWithCoins(upg)}
+                      disabled={profile.coins < coinCost}
+                      className="flex-1 py-2 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition"
+                    >
+                      <Coins className="w-3.5 h-3.5 shrink-0" />
+                      <span>{formatCoins(coinCost)}</span>
+                    </button>
+                    <button
+                      onClick={() => onBuyUpgradeWithAd(upg)}
+                      disabled={hasAdblock}
+                      className="flex-1 py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
+                    >
+                      <Tv className="w-3.5 h-3.5 shrink-0" />
+                      <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
-      <div className="mt-5 pt-4 border-t border-slate-800">
-        <h3 className="font-display text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
+      {/* Achievements: Icon + Name + Numeric Badges Only */}
+      <div className="pt-4 border-t border-slate-800">
+        <h3 className="font-display text-sm font-bold text-slate-200 mb-2.5 flex items-center gap-2">
           <Award className="w-4 h-4 text-orange-400" />
-          Achievements
+          <span>Trophies</span>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {ACHIEVEMENTS.map((ach) => {
             const done = profile.unlockedAchievements.includes(ach.id);
             const cur = Number(profile[ach.metric] || 0);
+            const unit = ach.unit || '';
             return (
               <div
                 key={ach.id}
@@ -465,19 +716,28 @@ export function ShopModal({ profile, hasAdblock = false, adNotice = '', onReward
                   done ? 'bg-emerald-950/25 border-emerald-500/40' : 'bg-[#141B29] border-slate-800'
                 }`}
               >
-                <div>
-                  <div className="text-xs font-bold text-white">{ach.name}</div>
-                  <div className="text-[11px] text-slate-400">{ach.desc}</div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className={`text-xs font-mono-num font-bold ${done ? 'text-emerald-400' : 'text-amber-400'}`}>
-                    {done ? 'Claimed' : `+${ach.rewardCoins} C`}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                      done ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-[#0E1420] border-slate-800 text-orange-400'
+                    }`}
+                  >
+                    <GameIcon name={ach.icon} className="w-4 h-4" />
                   </div>
-                  {!done && (
-                    <div className="text-[10px] font-mono-num text-slate-500">
-                      {Math.min(cur, ach.target)}/{ach.target}
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{ach.name}</div>
+                    <div className="text-[11px] font-mono-num text-slate-400">
+                      {Math.min(cur, ach.target)}{unit} / {ach.target}{unit}
                     </div>
-                  )}
+                  </div>
+                </div>
+                <div
+                  className={`px-2 py-1 rounded-lg text-xs font-mono-num font-bold flex items-center gap-1 shrink-0 ${
+                    done ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {done ? <Check className="w-3.5 h-3.5" /> : <Coins className="w-3.5 h-3.5" />}
+                  <span>{done ? 'OK' : `+${ach.rewardCoins}`}</span>
                 </div>
               </div>
             );
@@ -500,56 +760,79 @@ export function LeaderboardModal({ onClose }) {
   }, [metric]);
 
   return (
-    <ModalFrame title="Hall of Blades" subtitle="Top Arena Warriors" icon={Trophy} onClose={onClose}>
-      <div className="flex flex-wrap gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
+    <ModalFrame title="Ranks" icon={Trophy} onClose={onClose}>
+      <div className="grid grid-cols-4 gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
         {[
-          { id: 'bestScore', label: 'Highest Score' },
-          { id: 'bestTime', label: 'Longest Time' },
-          { id: 'totalKills', label: 'Total Kills' },
-          { id: 'bossesDefeated', label: 'Bosses Slain' },
-        ].map((m) => (
-          <button
-            key={m.id}
-            onClick={() => setMetric(m.id)}
-            className={`flex-1 py-2 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition ${
-              metric === m.id ? 'bg-orange-500 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            {m.label}
-          </button>
-        ))}
+          { id: 'bestScore', label: 'Score', icon: Trophy },
+          { id: 'bestTime', label: 'Time', icon: Clock },
+          { id: 'totalKills', label: 'Kills', icon: Skull },
+          { id: 'bossesDefeated', label: 'Bosses', icon: Crown },
+        ].map((m) => {
+          const Icon = m.icon;
+          return (
+            <button
+              key={m.id}
+              onClick={() => setMetric(m.id)}
+              className={`py-2 px-2 rounded-lg text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                metric === m.id ? 'bg-orange-500 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{m.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-slate-400">Loading server rankings...</div>
+        <div className="py-12 text-center text-sm text-slate-400">...</div>
       ) : entries.length === 0 ? (
-        <div className="py-12 text-center text-sm text-slate-400">
-          No matches recorded yet. Enter the arena to claim Rank #1!
+        <div className="py-12 text-center text-sm text-slate-400 flex flex-col items-center gap-2">
+          <Trophy className="w-8 h-8 text-slate-600" />
+          <span>#1 Open</span>
         </div>
       ) : (
         <div className="space-y-2">
-          {entries.map((e, i) => (
-            <div
-              key={`${e.name}_${i}`}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border ${
-                i === 0 ? 'bg-amber-500/10 border-amber-500/40' : 'bg-[#151D2D] border-slate-800'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="font-mono-num text-sm font-bold w-6 text-slate-400">#{i + 1}</span>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-white truncate flex items-center gap-1.5">
-                    {i === 0 && <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
-                    <span className="truncate">{e.name}</span>
+          {entries.map((e, i) => {
+            const rank = getRankMeta(e.bestScore || 0, e.bossesDefeated || 0);
+            const valueText = metric === 'bestTime' ? `${Math.floor((e.bestTime || 0) / 60)}m ${(e.bestTime || 0) % 60}s` : formatCoins(e[metric] ?? 0);
+            return (
+              <div
+                key={`${e.name}_${i}`}
+                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border ${
+                  i === 0 ? 'bg-amber-500/10 border-amber-500/40' : 'bg-[#151D2D] border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-7 flex items-center justify-center shrink-0">
+                    {i === 0 ? (
+                      <Crown className="w-4 h-4 text-amber-400" />
+                    ) : i === 1 ? (
+                      <Medal className="w-4 h-4 text-slate-300" />
+                    ) : i === 2 ? (
+                      <Award className="w-4 h-4 text-amber-600" />
+                    ) : (
+                      <span className="font-mono-num text-xs font-bold text-slate-500">#{i + 1}</span>
+                    )}
                   </div>
-                  <div className="text-[11px] text-slate-400">{e.title}</div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-sm font-bold text-white truncate">{e.name}</span>
+                    <span
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0E1420] border border-slate-800 text-[10px] font-bold shrink-0"
+                      style={{ color: rank.color }}
+                    >
+                      <GameIcon name={rank.icon} className="w-3 h-3" />
+                      <span>{rank.name}</span>
+                    </span>
+                  </div>
+                </div>
+                <div className="font-mono-num text-sm font-bold text-orange-400 shrink-0 flex items-center gap-1">
+                  <GameIcon name={metric === 'bestTime' ? 'Clock' : metric === 'totalKills' ? 'Skull' : metric === 'bossesDefeated' ? 'Crown' : 'Trophy'} className="w-3.5 h-3.5 opacity-80" />
+                  <span>{valueText}</span>
                 </div>
               </div>
-              <div className="font-mono-num text-sm font-bold text-orange-400 shrink-0">
-                {metric === 'bestTime' ? `${Math.floor(e.bestTime / 60)}m ${e.bestTime % 60}s` : e[metric] ?? 0}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </ModalFrame>

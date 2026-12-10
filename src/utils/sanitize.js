@@ -72,7 +72,7 @@ export function sanitizeRoomCode(input) {
 export function sanitizeRoomLookup(input) {
   if (typeof input !== 'string') return '';
   let raw = input.trim();
-  const roomParam = raw.match(/[?&]room=([^&#]+)/i);
+  const roomParam = raw.match(/[?&](?:roomId|roomCode|room)=([^&#]+)/i);
   if (roomParam?.[1]) {
     raw = decodeURIComponent(roomParam[1]);
   }

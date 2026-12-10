@@ -21,6 +21,14 @@ class LeaderboardStore {
       .sort((a, b) => (b.score || 0) - (a.score || 0))
       .slice(0, limit);
   }
+
+  getTop(metric = 'bestScore', limit = 25) {
+    const key = metric === 'kills' ? 'kills' : metric === 'survivalTime' ? 'survivalTime' : 'score';
+    return this.entries
+      .slice()
+      .sort((a, b) => (b[key] || b.score || 0) - (a[key] || a.score || 0))
+      .slice(0, limit);
+  }
 }
 
 export const leaderboardStore = new LeaderboardStore();

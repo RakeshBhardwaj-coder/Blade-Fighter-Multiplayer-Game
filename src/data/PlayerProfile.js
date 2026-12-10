@@ -24,6 +24,7 @@ export function createDefaultProfile() {
     unlockedCharacters: ['crimson_knight'],
     unlockedSkins: ['molten_edge'],
     adProgress: {},
+    shopUpgrades: { forge: 0, blades: 0, boots: 0, crit: 0 },
     unlockedAchievements: [],
     deathMessage: DEFAULT_DEATH_MESSAGE,
     publicKillAnnounce: false,
@@ -50,6 +51,8 @@ export function createDefaultProfile() {
             ...parsed,
             username: parsed.username ? sanitizeUsername(parsed.username) : base.username,
             customName: Boolean(parsed.customName),
+            shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },
+            adProgress: parsed.adProgress || {},
             settings: { ...base.settings, ...(parsed.settings || {}) },
           };
         }
@@ -72,6 +75,7 @@ export async function loadPlayerProfile() {
         unlockedCharacters: Array.from(new Set([...base.unlockedCharacters, ...(parsed.unlockedCharacters || [])])),
         unlockedSkins: Array.from(new Set([...base.unlockedSkins, ...(parsed.unlockedSkins || [])])),
         unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
+        shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },
         adProgress: parsed.adProgress || {},
       };
       merged.username = sanitizeUsername(merged.username);

@@ -1,4 +1,5 @@
 import { Client } from '@colyseus/sdk';
+import { sanitizeRoomLookup } from '../utils/sanitize.js';
 
 // Modular network adapter wrapping Colyseus SDK v0.18.
 // Structured around generic room/state/event callbacks so a future external
@@ -137,15 +138,66 @@ class MultiplayerClient {
     };
   }
 
+  getLiveRoomDetails() {
+    const r = this.room;
+    if (!r) return null;
+    const members = [];
+    let humanCount = 0;
+    r.state?.players?.forEach((p, id) => {
+      if (!p.isBot) humanCount += 1;
+      members.push({
+        id,
+        name: p.name || 'Warrior',
+        isBot: Boolean(p.isBot),
+        isLocal: id === r.sessionId,
+        isHost: Boolean(p.isHost),
+        alive: Boolean(p.alive),
+        swordCount: p.swordCount || 0,
+        level: p.level || 1,
+      });
+    });
+    members.sort(
+      (a, b) =>
+        Number(a.isBot) - Number(b.isBot) ||
+        Number(b.isLocal) - Number(a.isLocal) ||
+        (b.swordCount || 0) - (a.swordCount || 0)
+    );
+    return {
+      isConnected: true,
+      roomId: r.roomId,
+      roomCode: r.state?.roomCode || r.roomId,
+      isPrivate: Boolean(r.state?.isPrivate),
+      mapId: r.state?.mapId || 'forest',
+      maxPlayers: Number(r.state?.maxPlayers) || 10,
+      humanCount,
+      members,
+    };
+  }
+
   async joinByRoomId(roomId, options) {
     this.lastError = '';
     const client = this._ensureClient();
-    const room = await client.joinById(roomId, options);
-    return this._attachRoom(room);
+    try {
+      const room = await client.joinById(roomId, options);
+      return this._attachRoom(room);
+    } catch (err) {
+      const msg = err?.message || String(err);
+      if (msg.includes('524') || msg.toLowerCase().includes('seat reservation')) {
+        this.lastError = 'Seat reservation expired. Starting a fresh room...';
+        return this.createPublicRoom(options);
+      }
+      this.lastError = msg;
+      throw err;
+    }
   }
 
-  async joinByCode(code, options) {
+  async joinByCode(rawCode, options) {
     this.lastError = '';
+    const code = sanitizeRoomLookup(String(rawCode || ''));
+    if (!code) {
+      this.lastError = 'Enter a valid room code or invite link';
+      return null;
+    }
     try {
       const res = await fetch(`/api/rooms/by-code/${encodeURIComponent(code)}`);
       if (!res.ok) {
@@ -193,6 +245,10 @@ class MultiplayerClient {
 
     room.onMessage('player_killed', (payload) => {
       this._emit('player_killed', payload);
+    });
+
+    room.onMessage('match_ended', (payload) => {
+      this._emit('match_ended', payload);
     });
 
     room.onLeave((code) => {

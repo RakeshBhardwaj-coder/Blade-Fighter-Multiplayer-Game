@@ -24,11 +24,33 @@ export function updateBotInput(bot, state, _dt, isPvpMode) {
     steerY -= (by / distFromCenter) * push * 2.5;
   }
 
-  // 2. Evaluate nearby enemies (boss telegraph dodge + prey/threat)
+  const mySwords = bot.swordCount || 1;
+
+  // 2. Evaluate ALL fighters equally (NPC enemies + rival players)
   let nearestPrey = null;
-  let nearestPreyDistSq = Infinity;
+  let nearestPreyDistSq = 780 * 780;
   let nearestThreat = null;
-  let nearestThreatDistSq = 230 * 230;
+  let nearestThreatDistSq = 540 * 540;
+
+  const evaluateTarget = (other) => {
+    const dx = other.x - bx;
+    const dy = other.y - by;
+    const dSq = dx * dx + dy * dy;
+    const oSwords = other.swordCount || 1;
+
+    if (oSwords > mySwords || (mySwords <= 2 && oSwords >= mySwords)) {
+      const dangerR = oSwords >= mySwords + 4 ? 540 : 450;
+      if (dSq < dangerR * dangerR && dSq < nearestThreatDistSq) {
+        nearestThreatDistSq = dSq;
+        nearestThreat = other;
+      }
+    } else if (bot.isKing || mySwords > oSwords || (mySwords >= 2 && mySwords === oSwords && dSq < 360 * 360)) {
+      if (dSq < nearestPreyDistSq) {
+        nearestPreyDistSq = dSq;
+        nearestPrey = other;
+      }
+    }
+  };
 
   state.enemies.forEach((enemy) => {
     if (enemy.isBoss && enemy.telegraphTimer > 0 && enemy.telegraphRadius > 0) {
@@ -44,22 +66,25 @@ export function updateBotInput(bot, state, _dt, isPvpMode) {
         steerY += ny * 3.5;
       }
     }
+    evaluateTarget(enemy);
+  });
 
-    const dx = enemy.x - bx;
-    const dy = enemy.y - by;
+  state.players.forEach((other) => {
+    if (other.id === bot.id || !other.alive) return;
+    const dx = bx - other.x;
+    const dy = by - other.y;
     const dSq = dx * dx + dy * dy;
-    if ((enemy.swordCount || 1) >= bot.swordCount) {
-      if (dSq < nearestThreatDistSq) {
-        nearestThreatDistSq = dSq;
-        nearestThreat = enemy;
-      }
-    } else if (dSq < nearestPreyDistSq) {
-      nearestPreyDistSq = dSq;
-      nearestPrey = enemy;
+    if (dSq > 0 && dSq < 65 * 65) {
+      const d = Math.sqrt(dSq);
+      steerX += (dx / d) * 0.9;
+      steerY += (dy / d) * 0.9;
+    }
+    if (isPvpMode && other.invulnTimer <= 0.35) {
+      evaluateTarget(other);
     }
   });
 
-  // 3. Find nearest Sword/XP/Coin/Heal orb within reactRadius
+  // 3. Find nearest Sword/XP/Coin orb within reactRadius
   let nearestOrb = null;
   let nearestOrbScoreSq = Infinity;
   state.orbs.forEach((orb) => {
@@ -80,62 +105,46 @@ export function updateBotInput(bot, state, _dt, isPvpMode) {
     }
   });
 
-  // 4. PvP target & soft separation in a single player scan
-  let nearestRival = null;
-  let nearestRivalDistSq = 360 * 360;
-  state.players.forEach((other) => {
-    if (other.id === bot.id || !other.alive) return;
-    const dx = bx - other.x;
-    const dy = by - other.y;
-    const dSq = dx * dx + dy * dy;
-    if (dSq > 0 && dSq < 65 * 65) {
-      const d = Math.sqrt(dSq);
-      steerX += (dx / d) * 0.9;
-      steerY += (dy / d) * 0.9;
-    }
-    if (isPvpMode && other.invulnTimer <= 0 && bot.swordCount > other.swordCount && dSq < nearestRivalDistSq) {
-      nearestRivalDistSq = dSq;
-      nearestRival = other;
-    }
-  });
+  const lowSwords = mySwords <= 2;
 
-  const lowSwords = (bot.swordCount || 0) <= 1;
-
-  if (nearestThreat) {
-    const dx = bx - nearestThreat.x;
-    const dy = by - nearestThreat.y;
-    const d = Math.sqrt(dx * dx + dy * dy) || 1;
-    steerX += (dx / d) * 2.5;
-    steerY += (dy / d) * 2.5;
-  } else if (lowSwords && nearestPrey && nearestPreyDistSq < 180 * 180) {
-    const dx = bx - nearestPrey.x;
-    const dy = by - nearestPrey.y;
-    const d = Math.sqrt(dx * dx + dy * dy) || 1;
-    steerX += (dx / d) * 1.8;
-    steerY += (dy / d) * 1.8;
-  } else if (nearestOrb && nearestOrbScoreSq < 240 * 240) {
+  if (nearestThreat && nearestThreatDistSq > 90 * 90) {
+    const d = Math.sqrt(nearestThreatDistSq) || 1;
+    const awayX = (bx - nearestThreat.x) / d;
+    const awayY = (by - nearestThreat.y) / d;
+    steerX += awayX * 2.6;
+    steerY += awayY * 2.6;
+    if (nearestOrb && nearestOrb.kind === 'sword') {
+      const ox = nearestOrb.x - bx;
+      const oy = nearestOrb.y - by;
+      const od = Math.hypot(ox, oy) || 1;
+      if ((ox / od) * awayX + (oy / od) * awayY > 0.15) {
+        steerX += (ox / od) * 0.9;
+        steerY += (oy / od) * 0.9;
+      }
+    }
+  } else if (lowSwords && nearestOrb) {
     const dx = nearestOrb.x - bx;
     const dy = nearestOrb.y - by;
     const d = Math.sqrt(dx * dx + dy * dy) || 1;
     steerX += (dx / d) * 1.6;
     steerY += (dy / d) * 1.6;
-  } else if (nearestRival) {
-    const dx = nearestRival.x - bx;
-    const dy = nearestRival.y - by;
-    const d = Math.sqrt(dx * dx + dy * dy) || 1;
-    steerX += (dx / d) * 1.3;
-    steerY += (dy / d) * 1.3;
-  } else if (nearestPrey) {
+  } else if (nearestPrey && (mySwords > (nearestPrey.swordCount || 1) || nearestPreyDistSq < 540 * 540 || bot.isKing || !nearestOrb)) {
     const dx = nearestPrey.x - bx;
     const dy = nearestPrey.y - by;
     const d = Math.sqrt(dx * dx + dy * dy) || 1;
-    steerX += (dx / d) * 1.15;
-    steerY += (dy / d) * 1.15;
+    steerX += (dx / d) * 1.55;
+    steerY += (dy / d) * 1.55;
+  } else if (nearestOrb) {
+    const dx = nearestOrb.x - bx;
+    const dy = nearestOrb.y - by;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    steerX += (dx / d) * 1.4;
+    steerY += (dy / d) * 1.4;
   } else {
     const seed = bot.botSeed || 1;
     const angle = state.matchTime * 0.6 + seed * 1.7;
-    steerX += Math.cos(angle) * 0.8;
-    steerY += Math.sin(angle) * 0.8;
+    steerX += Math.cos(angle) * 0.9;
+    steerY += Math.sin(angle) * 0.9;
   }
 
   const magSq = steerX * steerX + steerY * steerY;

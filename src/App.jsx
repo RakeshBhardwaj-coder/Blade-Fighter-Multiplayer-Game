@@ -4,10 +4,12 @@ import {
   Loader2,
   Play,
   Settings,
+  Share2,
   ShoppingBag,
   Swords,
   Trophy,
   User,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -15,6 +17,7 @@ import { soundEngine } from './audio/SoundEngine.js';
 import DeathScreen from './components/DeathScreen.jsx';
 import GameCanvas from './components/GameCanvas.jsx';
 import InGameHUD from './components/InGameHUD.jsx';
+import RoomModal from './components/RoomModal.jsx';
 import {
   AdPreviewModal,
   ArmoryAndTauntModal,
@@ -114,6 +117,7 @@ export default function App() {
           username: loadedProfile.username,
           characterId: loadedProfile.selectedCharacter,
           skinId: loadedProfile.selectedSkin,
+          shopUpgrades: loadedProfile.shopUpgrades,
           deathMessage: loadedProfile.deathMessage,
           publicKillAnnounce: loadedProfile.publicKillAnnounce,
         });
@@ -135,8 +139,8 @@ export default function App() {
         syncRoomToSdk();
         crazyGames.gameplayStart();
         return true;
-      } catch {
-        setInviteToast('Friend room is full or no longer available.');
+      } catch (err) {
+        setInviteToast(multiplayerClient.lastError || err?.message || 'Friend room is full or no longer available.');
         setTimeout(() => setInviteToast(''), 3500);
         return false;
       }
@@ -171,6 +175,7 @@ export default function App() {
             username: loaded.username,
             characterId: loaded.selectedCharacter,
             skinId: loaded.selectedSkin,
+            shopUpgrades: loaded.shopUpgrades,
             deathMessage: loaded.deathMessage,
             publicKillAnnounce: loaded.publicKillAnnounce,
             mode: 'battle_arena',
@@ -312,10 +317,24 @@ export default function App() {
       // Room connection closed
     });
 
+    const unsubMatchEnded = multiplayerClient.on('match_ended', (payload) => {
+      soundEngine.play('victory');
+      crazyGames.gameplayStop();
+      setDeathData({
+        killerName: 'Match Time Limit (5m)',
+        deathMessage: '5-minute match concluded! Well fought.',
+        score: hud?.score || 1500,
+        survivalTime: payload?.matchTime || 300,
+        kills: hud?.kills || 0,
+        coins: hud?.coins || 60,
+      });
+    });
+
     return () => {
       unsubState?.();
       unsubLevel?.();
       unsubKilled?.();
+      unsubMatchEnded?.();
       unsubLeave?.();
     };
   }, [updateProfile, handleBanner]);
@@ -324,6 +343,7 @@ export default function App() {
     username: overrideName || profile.username,
     characterId: profile.selectedCharacter,
     skinId: profile.selectedSkin,
+    shopUpgrades: profile.shopUpgrades,
     deathMessage: profile.deathMessage,
     publicKillAnnounce: profile.publicKillAnnounce,
     mode: 'battle_arena',
@@ -348,6 +368,7 @@ export default function App() {
         username: overrideName || profile.username,
         characterId: profile.selectedCharacter,
         skinId: profile.selectedSkin,
+        shopUpgrades: profile.shopUpgrades,
         deathMessage: profile.deathMessage,
         publicKillAnnounce: profile.publicKillAnnounce,
         onFx: (batch) => sceneRef.current?.handleFxBatch(batch),
@@ -527,19 +548,79 @@ export default function App() {
     await finishLeaveToMenu();
   };
 
+  const handleCreateFriendRoom = async (mapChoice) => {
+    soundEngine.unlock();
+    soundEngine.play('roomJoin');
+    const playerName = commitPlayerName(nameInput);
+    const chosenMap = mapChoice || pickRandomMapId();
+    try {
+      await multiplayerClient.leave();
+      const room = await multiplayerClient.createPrivateRoom(getJoinOptions(chosenMap, playerName));
+      if (!room) return false;
+      localSimRef.current = null;
+      boostRef.current = false;
+      setIsMultiplayer(true);
+      setSelectedMap(room.state?.mapId || chosenMap);
+      setDeathData(null);
+      setPaused(false);
+      setKillFeed([]);
+      setKillConfirm(null);
+      setRespawnCount(0);
+      setAdCooldownUntil(0);
+      setActiveModal('room');
+      setScreen('playing');
+      syncRoomToSdk();
+      crazyGames.gameplayStart();
+      const code = room.state?.roomCode || room.roomId;
+      handleBanner(`Room ${code} Ready — Copy Link to Add Friends!`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleJoinFriendCode = async (rawCode) => {
+    soundEngine.unlock();
+    soundEngine.play('roomJoin');
+    const playerName = commitPlayerName(nameInput);
+    const ok = await joinFriendInvite(
+      { roomCode: rawCode, roomId: rawCode },
+      { ...profileRef.current, username: playerName }
+    );
+    if (ok) {
+      setActiveModal(null);
+    }
+    return ok;
+  };
+
+  const handleJoinOpenRoom = async (roomId) => {
+    soundEngine.unlock();
+    soundEngine.play('roomJoin');
+    const playerName = commitPlayerName(nameInput);
+    const ok = await joinFriendInvite(
+      { roomId },
+      { ...profileRef.current, username: playerName }
+    );
+    if (ok) {
+      setActiveModal(null);
+    }
+    return ok;
+  };
+
   const handleCopyInvite = async () => {
     soundEngine.play('click');
     const share = multiplayerClient.getRoomShareInfo();
-    if (!share) return;
-    const link = crazyGames.createInviteLink({
-      roomId: share.roomCode || share.roomId,
-      mapId: share.mapId,
-    });
+    const link = share
+      ? crazyGames.createInviteLink({
+          roomId: share.roomCode || share.roomId,
+          mapId: share.mapId,
+        })
+      : `${window.location.origin}${window.location.pathname}`;
     try {
       await navigator.clipboard?.writeText?.(link);
-      handleBanner(`Invite Link Copied! Room ${share.roomCode}`);
+      handleBanner(share ? `Invite Link Copied! Room ${share.roomCode}` : 'Share Link Copied!');
     } catch {
-      handleBanner(`Room Code: ${share.roomCode}`);
+      handleBanner(share ? `Room Code: ${share.roomCode}` : link);
     }
   };
 
@@ -712,15 +793,43 @@ export default function App() {
               </div>
             </div>
 
-            {/* Single-Click Play Online Button */}
-            <button
-              onClick={handlePlayOnline}
-              disabled={joiningOnline}
-              className="w-full max-w-sm py-4 px-6 rounded-2xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-lg shadow-xl shadow-orange-950/60 hover:brightness-110 active:scale-[0.98] disabled:opacity-70 transition flex items-center justify-center gap-2.5 cursor-pointer"
-            >
-              <Play className="w-5 h-5 fill-current" />
-              <span>{joiningOnline ? 'Entering Arena...' : 'Play Online'}</span>
-            </button>
+            {/* Single-Click Play Online + Share Link */}
+            <div className="w-full max-w-sm space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={handlePlayOnline}
+                  disabled={joiningOnline}
+                  className="flex-1 py-4 px-6 rounded-2xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-lg shadow-xl shadow-orange-950/60 hover:brightness-110 active:scale-[0.98] disabled:opacity-70 transition flex items-center justify-center gap-2.5 cursor-pointer"
+                >
+                  <Play className="w-5 h-5 fill-current" />
+                  <span>{joiningOnline ? 'Entering Arena...' : 'Play Online'}</span>
+                </button>
+                <button
+                  onClick={handleCopyInvite}
+                  title="Share Game Link"
+                  aria-label="Share Game Link"
+                  className="py-4 px-4 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-400/50 text-white font-bold shadow-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Share2 className="w-5 h-5" />
+                </button>
+              </div>
+              <button
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.play('click');
+                  setActiveModal('room');
+                }}
+                className="w-full py-3 px-4 rounded-xl bg-[#141B29]/95 hover:bg-[#1a2436] border border-slate-700/80 text-slate-100 text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-emerald-400" />
+                <span>Friend Room · Create or Join by Code</span>
+              </button>
+            </div>
+            {inviteToast && (
+              <div className="text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-3 py-1 rounded-lg">
+                {inviteToast}
+              </div>
+            )}
           </main>
 
           {/* Compact Mobile-Friendly Bottom Navigation */}
@@ -780,8 +889,9 @@ export default function App() {
             banner={banner}
             paused={paused}
             muted={isMuted}
-            canInvite={Boolean(isMultiplayer && multiplayerClient.room)}
+            canInvite={true}
             onCopyInvite={handleCopyInvite}
+            onOpenRoomModal={() => setActiveModal('room')}
             onBoostChange={(active) => {
               boostRef.current = Boolean(active);
             }}
@@ -823,24 +933,40 @@ export default function App() {
           onSelectChar={(id) => updateProfile({ ...profile, selectedCharacter: id })}
           onUnlockCharWithCoins={(char) => {
             if (profile.coins < char.unlockCoins) return;
+            soundEngine.play('coin');
             updateProfile({
               ...profile,
               coins: profile.coins - char.unlockCoins,
-              unlockedCharacters: [...profile.unlockedCharacters, char.id],
+              unlockedCharacters: Array.from(new Set([...profile.unlockedCharacters, char.id])),
               selectedCharacter: char.id,
             });
           }}
           onUnlockCharWithAd={(char) => {
+            const needed = Math.max(1, char.unlockAds || 1);
+            const cur = Number(profileRef.current.adProgress?.[`char_${char.id}`] || 0);
+            const nextCount = cur + 1;
+            const unlockedNow = nextCount >= needed;
             triggerRewardedAd(
-              `Unlock ${char.name}`,
+              `${char.name} (${nextCount}/${needed})`,
               () => {
+                const prev = profileRef.current;
+                const nextProgress = { ...(prev.adProgress || {}) };
+                if (unlockedNow) {
+                  delete nextProgress[`char_${char.id}`];
+                } else {
+                  nextProgress[`char_${char.id}`] = nextCount;
+                }
                 updateProfile({
-                  ...profileRef.current,
-                  unlockedCharacters: Array.from(new Set([...profileRef.current.unlockedCharacters, char.id])),
-                  selectedCharacter: char.id,
+                  ...prev,
+                  adProgress: nextProgress,
+                  unlockedCharacters: unlockedNow
+                    ? Array.from(new Set([...prev.unlockedCharacters, char.id]))
+                    : prev.unlockedCharacters,
+                  selectedCharacter: unlockedNow ? char.id : prev.selectedCharacter,
                 });
+                soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
               },
-              `Reward Claimed: Unlocked ${char.name}!`
+              unlockedNow ? `Unlocked ${char.name}!` : `${char.name}: ${nextCount}/${needed} Ads`
             );
           }}
           onClose={() => {
@@ -858,24 +984,40 @@ export default function App() {
           onSelectSkin={(id) => updateProfile({ ...profile, selectedSkin: id })}
           onUnlockSkinWithCoins={(skin) => {
             if (profile.coins < skin.unlockCoins) return;
+            soundEngine.play('coin');
             updateProfile({
               ...profile,
               coins: profile.coins - skin.unlockCoins,
-              unlockedSkins: [...profile.unlockedSkins, skin.id],
+              unlockedSkins: Array.from(new Set([...profile.unlockedSkins, skin.id])),
               selectedSkin: skin.id,
             });
           }}
           onUnlockSkinWithAd={(skin) => {
+            const needed = Math.max(1, skin.unlockAds || 1);
+            const cur = Number(profileRef.current.adProgress?.[`skin_${skin.id}`] || 0);
+            const nextCount = cur + 1;
+            const unlockedNow = nextCount >= needed;
             triggerRewardedAd(
-              `Unlock ${skin.name} sword skin`,
+              `${skin.name} (${nextCount}/${needed})`,
               () => {
+                const prev = profileRef.current;
+                const nextProgress = { ...(prev.adProgress || {}) };
+                if (unlockedNow) {
+                  delete nextProgress[`skin_${skin.id}`];
+                } else {
+                  nextProgress[`skin_${skin.id}`] = nextCount;
+                }
                 updateProfile({
-                  ...profileRef.current,
-                  unlockedSkins: Array.from(new Set([...profileRef.current.unlockedSkins, skin.id])),
-                  selectedSkin: skin.id,
+                  ...prev,
+                  adProgress: nextProgress,
+                  unlockedSkins: unlockedNow
+                    ? Array.from(new Set([...prev.unlockedSkins, skin.id]))
+                    : prev.unlockedSkins,
+                  selectedSkin: unlockedNow ? skin.id : prev.selectedSkin,
                 });
+                soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
               },
-              `Reward Claimed: Unlocked ${skin.name}!`
+              unlockedNow ? `Unlocked ${skin.name}!` : `${skin.name}: ${nextCount}/${needed} Ads`
             );
           }}
           onSaveDeathMessage={(deathMessage, publicKillAnnounce) => {
@@ -896,12 +1038,59 @@ export default function App() {
           adNotice={adNotice}
           onRewardCoins={() => {
             triggerRewardedAd(
-              'Claim +150 Gold Coins',
+              '+250 Coins',
               () => {
-                updateProfile({ ...profileRef.current, coins: profileRef.current.coins + 150 });
+                updateProfile({ ...profileRef.current, coins: profileRef.current.coins + 250 });
                 soundEngine.play('coin');
               },
-              'Reward Claimed: +150 Gold Coins!'
+              '+250 Coins!'
+            );
+          }}
+          onBuyUpgradeWithCoins={(upg) => {
+            const lv = Number(profile.shopUpgrades?.[upg.id] || 0);
+            if (lv >= upg.maxLevel) return;
+            const cost = upg.coinCosts[lv];
+            if (profile.coins < cost) return;
+            soundEngine.play('levelUp');
+            const nextProgress = { ...(profile.adProgress || {}) };
+            delete nextProgress[`upg_${upg.id}`];
+            updateProfile({
+              ...profile,
+              coins: profile.coins - cost,
+              adProgress: nextProgress,
+              shopUpgrades: { ...(profile.shopUpgrades || {}), [upg.id]: lv + 1 },
+            });
+          }}
+          onBuyUpgradeWithAd={(upg) => {
+            const prevNow = profileRef.current;
+            const lvNow = Number(prevNow.shopUpgrades?.[upg.id] || 0);
+            if (lvNow >= upg.maxLevel) return;
+            const needed = Math.max(1, upg.adCosts[lvNow] || 1);
+            const cur = Number(prevNow.adProgress?.[`upg_${upg.id}`] || 0);
+            const nextCount = cur + 1;
+            const upgradedNow = nextCount >= needed;
+            triggerRewardedAd(
+              `${upg.name} (${nextCount}/${needed})`,
+              () => {
+                const prev = profileRef.current;
+                const curLv = Number(prev.shopUpgrades?.[upg.id] || 0);
+                if (curLv >= upg.maxLevel) return;
+                const nextProgress = { ...(prev.adProgress || {}) };
+                if (upgradedNow) {
+                  delete nextProgress[`upg_${upg.id}`];
+                } else {
+                  nextProgress[`upg_${upg.id}`] = nextCount;
+                }
+                updateProfile({
+                  ...prev,
+                  adProgress: nextProgress,
+                  shopUpgrades: upgradedNow
+                    ? { ...(prev.shopUpgrades || {}), [upg.id]: curLv + 1 }
+                    : prev.shopUpgrades,
+                });
+                soundEngine.play(upgradedNow ? 'levelUp' : 'coin');
+              },
+              upgradedNow ? `${upg.name} Lv.${lvNow + 1}!` : `${upg.name}: ${nextCount}/${needed} Ads`
             );
           }}
           onOpenChars={() => {
@@ -925,6 +1114,17 @@ export default function App() {
         <SettingsModal
           profile={profile}
           onUpdateProfile={updateProfile}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'room' && (
+        <RoomModal
+          inMatch={screen === 'playing'}
+          selectedMap={selectedMap}
+          onCreateFriendRoom={handleCreateFriendRoom}
+          onJoinFriendCode={handleJoinFriendCode}
+          onJoinOpenRoom={handleJoinOpenRoom}
           onClose={() => setActiveModal(null)}
         />
       )}

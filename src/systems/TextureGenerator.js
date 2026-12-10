@@ -284,6 +284,308 @@ export function generateGameTextures(scene) {
     ctx.restore();
   });
 
+  // Defence Shield Pickup (96x96 beveled Steel & Sapphire Aegis Shield)
+  makeSmoothCanvas(scene, 'orb_shield', 96, 96, (ctx) => {
+    const aura = ctx.createRadialGradient(48, 48, 8, 48, 48, 42);
+    aura.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
+    aura.addColorStop(0.6, 'rgba(14, 165, 233, 0.12)');
+    aura.addColorStop(1, 'rgba(14, 165, 233, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(48, 48, 42, 0, Math.PI * 2);
+    ctx.fill();
+
+    const shieldPath = (sx, sy) => {
+      ctx.beginPath();
+      ctx.moveTo(0, -29 * sy);
+      ctx.lineTo(23 * sx, -20 * sy);
+      ctx.quadraticCurveTo(24 * sx, 10 * sy, 0, 30 * sy);
+      ctx.quadraticCurveTo(-24 * sx, 10 * sy, -23 * sx, -20 * sy);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.translate(48, 48);
+    ctx.shadowColor = 'rgba(56, 189, 248, 0.72)';
+    ctx.shadowBlur = 9;
+
+    // Gold-trim armored outer bevel
+    shieldPath(1.06, 1.05);
+    const trimGrad = ctx.createLinearGradient(-24, -30, 24, 30);
+    trimGrad.addColorStop(0, '#fef08a');
+    trimGrad.addColorStop(0.45, '#f59e0b');
+    trimGrad.addColorStop(1, '#92400e');
+    ctx.fillStyle = trimGrad;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Inner recessed shield plate
+    shieldPath(0.84, 0.84);
+    ctx.save();
+    ctx.clip();
+
+    // Left bright beveled sapphire half
+    const leftGrad = ctx.createLinearGradient(-20, -26, 0, 26);
+    leftGrad.addColorStop(0, '#e0f2fe');
+    leftGrad.addColorStop(0.35, '#38bdf8');
+    leftGrad.addColorStop(1, '#0284c7');
+    ctx.fillStyle = leftGrad;
+    ctx.fillRect(-26, -30, 26, 62);
+
+    // Right deeper cobalt half
+    const rightGrad = ctx.createLinearGradient(0, -26, 20, 26);
+    rightGrad.addColorStop(0, '#0ea5e9');
+    rightGrad.addColorStop(0.55, '#1d4ed8');
+    rightGrad.addColorStop(1, '#1e3a8a');
+    ctx.fillStyle = rightGrad;
+    ctx.fillRect(0, -30, 26, 62);
+
+    // Crisp center steel ridge
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.65)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.lineTo(0, 26);
+    ctx.stroke();
+    ctx.restore();
+
+    // Outline around inner plate
+    shieldPath(0.84, 0.84);
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Rivets at upper corners
+    ctx.fillStyle = '#fef08a';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.2;
+    for (const [rx, ry] of [[-17, -15], [17, -15]]) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Golden diamond boss emblem
+    const bossGrad = ctx.createLinearGradient(-7, -9, 7, 9);
+    bossGrad.addColorStop(0, '#ffffff');
+    bossGrad.addColorStop(0.4, '#fde047');
+    bossGrad.addColorStop(1, '#d97706');
+    ctx.fillStyle = bossGrad;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(7.5, -1);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-7.5, -1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Specular glint on top-left steel bevel
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-11, -12, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  });
+
+  // Speed Boost Potion Pickup (96x96 Winged Emerald Elixir Vial)
+  makeSmoothCanvas(scene, 'orb_speed_potion', 96, 96, (ctx) => {
+    const aura = ctx.createRadialGradient(48, 50, 6, 48, 50, 42);
+    aura.addColorStop(0, 'rgba(52, 211, 153, 0.36)');
+    aura.addColorStop(0.55, 'rgba(16, 185, 129, 0.14)');
+    aura.addColorStop(1, 'rgba(16, 185, 129, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(48, 50, 42, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(48, 51);
+    ctx.rotate(-0.18);
+
+    // Stylized golden feather winglets behind flask shoulders
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      const wingGrad = ctx.createLinearGradient(10, -14, 30, 4);
+      wingGrad.addColorStop(0, '#fde047');
+      wingGrad.addColorStop(0.6, '#f59e0b');
+      wingGrad.addColorStop(1, '#d97706');
+      ctx.fillStyle = wingGrad;
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(11, -4);
+      ctx.quadraticCurveTo(24, -18, 30, -13);
+      ctx.lineTo(23, -5);
+      ctx.lineTo(29, -3);
+      ctx.lineTo(20, 3);
+      ctx.lineTo(25, 6);
+      ctx.lineTo(12, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Cork stopper
+    ctx.fillStyle = '#b45309';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.2;
+    roundRectPath(ctx, -5.5, -31, 11, 8, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Faceted crystal flask silhouette
+    const flaskPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(-7, -23);
+      ctx.lineTo(7, -23);
+      ctx.lineTo(7, -14);
+      ctx.lineTo(19, -2);
+      ctx.lineTo(19, 17);
+      ctx.quadraticCurveTo(19, 25, 10, 26);
+      ctx.lineTo(-10, 26);
+      ctx.quadraticCurveTo(-19, 25, -19, 17);
+      ctx.lineTo(-19, -2);
+      ctx.lineTo(-7, -14);
+      ctx.closePath();
+    };
+
+    // Dark-tinted glass container base
+    ctx.shadowColor = 'rgba(52, 211, 153, 0.78)';
+    ctx.shadowBlur = 9;
+    flaskPath();
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.34)';
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Clipped glowing emerald potion inside
+    ctx.save();
+    flaskPath();
+    ctx.clip();
+
+    const liqGrad = ctx.createLinearGradient(-18, -4, 18, 26);
+    liqGrad.addColorStop(0, '#a7f3d0');
+    liqGrad.addColorStop(0.38, '#10b981');
+    liqGrad.addColorStop(1, '#047857');
+    ctx.fillStyle = liqGrad;
+    ctx.fillRect(-22, -4, 44, 34);
+
+    // Bright meniscus top surface
+    ctx.fillStyle = '#ecfdf5';
+    ctx.beginPath();
+    ctx.ellipse(0, -4, 17, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Effervescent bubbles & crisp vertical glass glare
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.9)';
+    ctx.beginPath();
+    ctx.arc(-6, 12, 2.6, 0, Math.PI * 2);
+    ctx.arc(5, 6, 1.9, 0, Math.PI * 2);
+    ctx.arc(2, 17, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    roundRectPath(ctx, -14, -10, 4.5, 28, 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp outer glass outline
+    flaskPath();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Gold neck collar ring
+    const neckGrad = ctx.createLinearGradient(-9, -22, 9, -18);
+    neckGrad.addColorStop(0, '#fef08a');
+    neckGrad.addColorStop(0.5, '#f59e0b');
+    neckGrad.addColorStop(1, '#b45309');
+    ctx.fillStyle = neckGrad;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, -9.5, -24, 19, 6, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  });
+
+  // Active Protective Defence Barrier Aura (160x160 crisp faceted hex ward arcs)
+  makeSmoothCanvas(scene, 'fx_shield_ring', 160, 160, (ctx) => {
+    const c = 80;
+    const outerR = 62;
+    const innerR = 54;
+
+    // Subtle crisp glass rim
+    ctx.strokeStyle = 'rgba(14, 165, 233, 0.25)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(c, c, 57, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 3 armored energy barrier arcs evenly spaced around hero
+    for (let k = 0; k < 3; k++) {
+      const a0 = k * ((Math.PI * 2) / 3) - 0.62;
+      const a1 = a0 + 1.24;
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(56, 189, 248, 0.85)';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(c, c, outerR, a0, a1);
+      ctx.arc(c, c, innerR, a1, a0, true);
+      ctx.closePath();
+
+      const arcGrad = ctx.createRadialGradient(c, c, innerR, c, c, outerR);
+      arcGrad.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
+      arcGrad.addColorStop(0.55, 'rgba(125, 211, 252, 0.85)');
+      arcGrad.addColorStop(1, 'rgba(224, 242, 254, 0.95)');
+      ctx.fillStyle = arcGrad;
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = 'rgba(8, 47, 73, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+  });
+
+  // Active Speed Potion Cyclone Aura (128x128 crisp emerald-gold wind blades)
+  makeSmoothCanvas(scene, 'fx_speed_aura', 128, 128, (ctx) => {
+    const c = 64;
+    for (let k = 0; k < 3; k++) {
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(k * ((Math.PI * 2) / 3));
+
+      ctx.shadowColor = 'rgba(52, 211, 153, 0.85)';
+      ctx.shadowBlur = 7;
+      ctx.beginPath();
+      ctx.arc(0, 0, 50, -0.55, 0.52);
+      ctx.quadraticCurveTo(38, 16, 26, 26);
+      ctx.arc(0, 0, 40, 0.42, -0.55, true);
+      ctx.closePath();
+
+      const windGrad = ctx.createLinearGradient(30, -30, 35, 30);
+      windGrad.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+      windGrad.addColorStop(0.5, 'rgba(52, 211, 153, 0.85)');
+      windGrad.addColorStop(1, 'rgba(16, 185, 129, 0.15)');
+      ctx.fillStyle = windGrad;
+      ctx.fill();
+      ctx.restore();
+    }
+  });
+
   // 3. Hand-painted Arena Ground Tiles (256x256 seamless)
   for (const map of ARENA_MAPS) {
     const key = `tile_${map.id}`;
