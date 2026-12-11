@@ -10,6 +10,7 @@ export const PlayerState = schema({
   y: t.float32().default(0),
   vx: t.float32().default(0),
   vy: t.float32().default(0),
+  moveSpeed: t.float32().default(290),
   hp: t.float32().default(120),
   maxHp: t.float32().default(120),
   level: t.uint16().default(1),

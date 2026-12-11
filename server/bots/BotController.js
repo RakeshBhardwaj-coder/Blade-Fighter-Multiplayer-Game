@@ -12,16 +12,17 @@ export function updateBotInput(bot, state, _dt, isPvpMode) {
   let steerX = 0;
   let steerY = 0;
 
-  // 1. Keep away from arena boundary
+  // 1. Keep inside current safe zone & arena boundary
   const bx = bot.x;
   const by = bot.y;
   const distSqCenter = bx * bx + by * by;
-  const safeBorder = ARENA_RADIUS - 160;
+  const activeZone = Math.min(ARENA_RADIUS, state.safeRadius || ARENA_RADIUS);
+  const safeBorder = Math.max(120, activeZone - 240);
   if (distSqCenter > safeBorder * safeBorder) {
     const distFromCenter = Math.sqrt(distSqCenter) || 1;
-    const push = (distFromCenter - safeBorder) / 120;
-    steerX -= (bx / distFromCenter) * push * 2.5;
-    steerY -= (by / distFromCenter) * push * 2.5;
+    const push = Math.min(4.2, (distFromCenter - safeBorder) / 95 + 1.0);
+    steerX -= (bx / distFromCenter) * push * 2.6;
+    steerY -= (by / distFromCenter) * push * 2.6;
   }
 
   const mySwords = bot.swordCount || 1;

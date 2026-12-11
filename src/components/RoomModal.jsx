@@ -230,7 +230,7 @@ export default function RoomModal({
                         {m.isHost && <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                         <span className="truncate">{m.name}</span>
                         <span className="text-[10px] text-slate-400 font-normal">
-                          {m.isLocal ? '· You' : m.isBot ? '· AI' : '· Friend'}
+                          {m.isLocal ? '· You' : !m.isBot ? '· Friend' : ''}
                         </span>
                       </span>
                       <span className="font-mono-num text-[11px] text-amber-300 flex items-center gap-1 shrink-0">

@@ -1,4 +1,10 @@
-import { Coins, Crown, Pause, Play, Shield, Skull, Swords, Volume2, VolumeX, LogOut, Sparkles, UserPlus, Users, Zap } from 'lucide-react';
+import { Clock, Coins, Crown, Pause, Play, Shield, Skull, Swords, Volume2, VolumeX, LogOut, Sparkles, UserPlus, Users, Zap } from 'lucide-react';
+import {
+  CHARACTERS,
+  FINAL_SHOWDOWN_REMAINING_SECONDS,
+  MATCH_DURATION_SECONDS,
+  ZONE_SHRINK_AT_REMAINING_SECONDS,
+} from '../data/gameConfig.js';
 
 function formatTime(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -10,6 +16,7 @@ export default function InGameHUD({
   hud,
   killFeed,
   killConfirm,
+  killerSpotlight,
   banner,
   paused,
   muted,
@@ -24,16 +31,59 @@ export default function InGameHUD({
   const xpPct = Math.max(0, Math.min(100, ((hud?.xp || 0) / Math.max(1, hud?.xpToNext || 1)) * 100));
   const swordCount = Math.max(0, hud?.swordCount ?? 2);
   const lowBlades = swordCount <= 1;
-  const nitro = Math.max(0, Math.min(100, hud?.nitro ?? 100));
-  const boosting = Boolean(hud?.boosting);
+  const remainingSec = hud?.remainingTime ?? Math.max(0, MATCH_DURATION_SECONDS - (hud?.matchTime || 0));
+  const isFinalShowdown = remainingSec <= FINAL_SHOWDOWN_REMAINING_SECONDS;
+  const isShrinking = remainingSec <= ZONE_SHRINK_AT_REMAINING_SECONDS;
+  const shrinkInSec = Math.max(0, remainingSec - ZONE_SHRINK_AT_REMAINING_SECONDS);
+  const aliveCount = hud?.aliveCount ?? (Array.isArray(hud?.players) ? hud.players.filter((p) => p.alive).length : 0);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-3 sm:p-5">
+      {/* Top-Center: Compact Match Countdown Timer (non-intrusive) */}
+      <div className="pointer-events-none fixed top-2.5 sm:top-4 left-1/2 -translate-x-1/2 z-30">
+        <div
+          className={`bg-[#0D121D]/94 border rounded-xl px-2.5 sm:px-3.5 py-1.5 shadow-md flex items-center gap-1.5 sm:gap-2.5 transition-colors ${
+            isFinalShowdown
+              ? 'border-rose-500/80 shadow-rose-500/20'
+              : isShrinking
+              ? 'border-amber-500/65'
+              : 'border-slate-800'
+          }`}
+        >
+          <Clock
+            className={`w-3.5 h-3.5 shrink-0 ${
+              isFinalShowdown ? 'text-rose-400 animate-pulse' : isShrinking ? 'text-amber-400' : 'text-sky-400'
+            }`}
+          />
+          <span
+            className={`font-mono-num font-extrabold text-xs sm:text-sm tracking-wide ${
+              isFinalShowdown ? 'text-rose-300' : isShrinking ? 'text-amber-300' : 'text-white'
+            }`}
+          >
+            {formatTime(remainingSec)}
+          </span>
+          <span className="text-slate-700 hidden sm:inline">|</span>
+          {isFinalShowdown ? (
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-rose-400 whitespace-nowrap animate-pulse">
+              1 Winner · {aliveCount}
+            </span>
+          ) : isShrinking ? (
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-400 whitespace-nowrap">
+              Shrinking
+            </span>
+          ) : (
+            <span className="hidden sm:inline text-[10px] font-semibold uppercase tracking-wider text-slate-400 whitespace-nowrap">
+              Shrink {formatTime(shrinkInSec)}
+            </span>
+          )}
+        </div>
+      </div>
+
       {/* Top HUD Bar */}
       <div className="flex items-start justify-between gap-3">
         {/* Top-left: Swords & Level Progress */}
         <div className="flex flex-col gap-2">
-          <div className={`w-36 sm:w-48 bg-[#0D121D]/90 backdrop-blur-md border rounded-xl p-2.5 shadow-sm ${
+          <div className={`w-28 sm:w-48 bg-[#0D121D]/92 border rounded-xl p-2 sm:p-2.5 shadow-sm ${
             lowBlades ? 'border-red-500/60' : 'border-slate-800'
           }`}>
             <div className="flex items-center justify-between text-xs mb-1.5">
@@ -55,7 +105,7 @@ export default function InGameHUD({
 
           {/* Active Buffs (Compact) */}
           {(((hud?.shieldCount ?? 0) > 0 && (hud?.shieldTimer ?? 0) > 0) || (hud?.speedBoostTimer ?? 0) > 0) && (
-            <div className="w-36 sm:w-48 bg-[#0D121D]/90 backdrop-blur-md border border-slate-800 rounded-xl p-2 shadow-sm flex flex-col gap-1.5 text-xs">
+            <div className="w-36 sm:w-48 bg-[#0D121D]/92 border border-slate-800 rounded-xl p-2 shadow-sm flex flex-col gap-1.5 text-xs">
               {(hud?.shieldCount ?? 0) > 0 && (hud?.shieldTimer ?? 0) > 0 && (
                 <div className="flex items-center justify-between text-cyan-400">
                   <span className="flex items-center gap-1 font-medium">
@@ -80,7 +130,7 @@ export default function InGameHUD({
 
         {/* Top-right: Kills, Coins, Friends, Pause */}
         <div className="flex items-center gap-2 pointer-events-auto">
-          <div className="hidden sm:flex items-center gap-3 bg-[#0D121D]/90 backdrop-blur-md border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-semibold">
+          <div className="hidden sm:flex items-center gap-3 bg-[#0D121D]/92 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-semibold">
             <span className="flex items-center gap-1.5 text-slate-200 font-mono-num">
               <Skull className="w-3.5 h-3.5 text-red-400" />
               {hud?.kills ?? 0}
@@ -108,7 +158,7 @@ export default function InGameHUD({
           <button
             onClick={onToggleMute}
             aria-label="Toggle Sound"
-            className="w-10 h-10 rounded-xl bg-[#0D121D]/90 border border-slate-800 flex items-center justify-center text-slate-300 hover:text-white hover:border-slate-700 transition cursor-pointer"
+            className="w-10 h-10 rounded-xl bg-[#0D121D]/92 border border-slate-800 flex items-center justify-center text-slate-300 hover:text-white hover:border-slate-700 transition cursor-pointer"
           >
             {muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -116,32 +166,75 @@ export default function InGameHUD({
           <button
             onClick={onTogglePause}
             aria-label="Pause"
-            className="w-10 h-10 rounded-xl bg-[#0D121D]/90 border border-slate-800 flex items-center justify-center text-slate-300 hover:text-white hover:border-slate-700 transition cursor-pointer"
+            className="w-10 h-10 rounded-xl bg-[#0D121D]/92 border border-slate-800 flex items-center justify-center text-slate-300 hover:text-white hover:border-slate-700 transition cursor-pointer"
           >
             <Pause className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Right side subtle joined player names indicator */}
-      <div className="fixed right-3 top-16 flex flex-col items-end gap-0.5 pointer-events-none select-none opacity-40">
+      {/* Right side joined players indicator: compact & transparent on mobile */}
+      <div className="fixed right-1.5 sm:right-4 top-12 sm:top-16 flex flex-col items-end pointer-events-none select-none z-20">
         {Array.isArray(hud?.players) && hud.players.length > 0 && (
-          <div className="flex flex-col items-end gap-0.5 max-w-[130px]">
-            {hud.players.slice(0, 5).map((pl, idx) => (
-              <span
-                key={pl.id}
-                className="text-[9px] font-mono tracking-tighter text-slate-400 truncate bg-slate-950/40 px-1 py-0.5 rounded border border-slate-800/40"
-              >
-                {idx + 1}. {pl.name}
+          <div className="bg-transparent sm:bg-[#0B0F17]/35 border-0 sm:border sm:border-slate-800/40 rounded-lg px-1 py-0.5 sm:p-1.5 flex flex-col gap-0.5 w-28 sm:w-48">
+            <div className="flex items-center justify-between text-[8px] sm:text-[9.5px] font-bold text-slate-300/70 sm:border-b sm:border-slate-700/40 pb-0.5 px-0.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
+              <span className="flex items-center gap-1">
+                <Users className="w-2.5 h-2.5 text-amber-400/80" />
+                <span>Arena</span>
               </span>
-            ))}
+              <span className="font-mono-num text-[8px] sm:text-[9px] text-emerald-400/80">
+                {hud.players.length}
+              </span>
+            </div>
+            <div className="flex flex-col gap-[1px] max-h-32 sm:max-h-48 overflow-hidden">
+              {hud.players.slice(0, 10).map((pl, idx) => {
+                const isYou = pl.isLocal;
+                const isFriend = !pl.isBot && !pl.isLocal;
+                return (
+                  <div
+                    key={pl.id}
+                    className={`flex items-center justify-between gap-1 text-[8px] sm:text-[9.5px] font-mono leading-none px-1 py-[1.5px] rounded drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)] ${
+                      isYou
+                        ? 'bg-amber-500/10 text-amber-300/85 font-bold'
+                        : isFriend
+                        ? 'bg-emerald-500/10 text-emerald-300/85 font-bold'
+                        : pl.alive
+                        ? 'text-slate-200/65'
+                        : 'text-slate-400/40 line-through'
+                    }`}
+                  >
+                    <span className="truncate flex items-center gap-0.5 min-w-0">
+                      {pl.isKing && <Crown className="w-2 h-2 text-amber-400/85 shrink-0" />}
+                      <span className="truncate">
+                        {idx + 1}.{pl.name}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-0.5 shrink-0">
+                      {isYou && (
+                        <span className="hidden sm:inline text-[7.5px] font-sans font-extrabold text-amber-300/85 px-0.5 rounded bg-amber-400/10">
+                          YOU
+                        </span>
+                      )}
+                      {isFriend && (
+                        <span className="hidden sm:inline text-[7.5px] font-sans font-extrabold text-emerald-300/85 px-0.5 rounded bg-emerald-400/10">
+                          FR
+                        </span>
+                      )}
+                      <span className="text-[8px] sm:text-[9.5px] font-mono-num font-bold text-sky-300/75">
+                        Lv.{pl.level ?? 1}
+                      </span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Kill Confirmation & Banners (Minimal & Centered Top) */}
+      {/* Kill Confirmation & Banners (Minimal & Centered just below Top Timer) */}
       {killConfirm && (
-        <div className="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-40 bg-[#111722]/95 border border-slate-700 rounded-xl px-4 py-2 flex items-center gap-2.5 shadow-xl backdrop-blur-md">
+        <div className="pointer-events-none fixed top-14 sm:top-16 left-1/2 -translate-x-1/2 z-40 bg-[#111722]/95 border border-slate-700 rounded-xl px-4 py-2 flex items-center gap-2.5 shadow-xl">
           <Skull className="w-4 h-4 text-amber-400 shrink-0" />
           <div className="text-left">
             <div className="text-xs font-bold text-white tracking-wide uppercase">{killConfirm.title}</div>
@@ -153,49 +246,51 @@ export default function InGameHUD({
       )}
 
       {banner && !killConfirm && (
-        <div className="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-40 bg-[#111722]/95 border border-slate-700 text-slate-200 px-4 py-1.5 rounded-xl font-display font-semibold text-xs shadow-xl flex items-center gap-2">
+        <div className="pointer-events-none fixed top-14 sm:top-16 left-1/2 -translate-x-1/2 z-40 bg-[#111722]/95 border border-slate-700 text-slate-200 px-4 py-1.5 rounded-xl font-display font-semibold text-xs shadow-xl flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span>{banner}</span>
         </div>
       )}
 
-      {/* Bottom Right: Nitro Sprint Button */}
-      <div className="flex items-end justify-end gap-3">
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onBoostChange?.(true);
-          }}
-          onPointerUp={(e) => {
-            e.stopPropagation();
-            onBoostChange?.(false);
-          }}
-          onPointerCancel={() => onBoostChange?.(false)}
-          onPointerLeave={() => onBoostChange?.(false)}
-          className={`pointer-events-auto w-32 sm:w-36 rounded-xl p-2.5 border backdrop-blur-md transition cursor-pointer select-none touch-none shadow-md ${
-            boosting
-              ? 'bg-amber-500/20 border-amber-500/80'
-              : 'bg-[#0D121D]/90 border-slate-800 hover:border-slate-700'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-200 mb-1.5">
-            <span className="flex items-center gap-1.5">
-              <Zap className={`w-3.5 h-3.5 ${boosting ? 'text-amber-400 fill-amber-400' : 'text-slate-400'}`} />
-              <span>NITRO</span>
-            </span>
-            <span className="text-[10px] text-slate-400 font-mono-num">HOLD</span>
+      {/* Bottom Center: 2-Second Killer Spotlight ("under who killed") before Game Over UI opens */}
+      {killerSpotlight && (() => {
+        const killerChar = CHARACTERS.find((c) => c.id === killerSpotlight.killerCharacterId) || CHARACTERS[0];
+        return (
+          <div className="pointer-events-none fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[92vw] max-w-sm bg-[#0D1320]/95 border border-rose-500/50 rounded-2xl p-3 shadow-2xl overflow-hidden">
+            <div className="flex items-center gap-3">
+              {killerChar.portrait ? (
+                <img
+                  src={killerChar.portrait}
+                  alt={killerChar.name}
+                  referrerPolicy="no-referrer"
+                  className="w-11 h-11 rounded-xl object-cover border border-rose-400/60 shrink-0"
+                />
+              ) : (
+                <div className="w-11 h-11 rounded-xl bg-slate-800 border border-rose-400/60 flex items-center justify-center shrink-0">
+                  <Skull className="w-5 h-5 text-rose-400" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1 text-left">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-400">
+                  <Swords className="w-3 h-3 shrink-0" />
+                  <span>Eliminated By</span>
+                </div>
+                <div className="font-display font-bold text-sm sm:text-base text-white truncate">
+                  {killerSpotlight.killerName || 'Blade Rival'}
+                </div>
+                {killerSpotlight.deathMessage && (
+                  <div className="text-[11px] text-amber-300/90 italic truncate">
+                    "{killerSpotlight.deathMessage}"
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="mt-2.5 h-1 w-full bg-slate-800/90 rounded-full overflow-hidden">
+              <div key={killerSpotlight.key || killerSpotlight.killerName} className="h-full bg-gradient-to-r from-rose-500 to-amber-400 animate-killer-bar" />
+            </div>
           </div>
-          <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
-            <div
-              className={`h-full transition-[width] duration-75 ${
-                boosting ? 'bg-amber-400' : 'bg-sky-500'
-              }`}
-              style={{ width: `${nitro}%` }}
-            />
-          </div>
-        </button>
-      </div>
+        );
+      })()}
 
       {/* Pause Menu Modal */}
       {paused && (

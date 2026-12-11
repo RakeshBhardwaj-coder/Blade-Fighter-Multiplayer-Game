@@ -95,3 +95,16 @@
   animation: killFeedSlideFade 1.0s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes killerBarShrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-killer-bar {
+  transform-origin: left center;
+  animation: killerBarShrink 2s linear forwards;
+}

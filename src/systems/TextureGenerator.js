@@ -284,113 +284,109 @@ export function generateGameTextures(scene) {
     ctx.restore();
   });
 
-  // Defence Shield Pickup (96x96 beveled Steel & Sapphire Aegis Shield)
+  // Defence Shield Pickup (96x96 Futuristic Hex-Core Energy Aegis Shield)
   makeSmoothCanvas(scene, 'orb_shield', 96, 96, (ctx) => {
-    const aura = ctx.createRadialGradient(48, 48, 8, 48, 48, 42);
-    aura.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
-    aura.addColorStop(0.6, 'rgba(14, 165, 233, 0.12)');
-    aura.addColorStop(1, 'rgba(14, 165, 233, 0)');
+    const aura = ctx.createRadialGradient(48, 48, 8, 48, 48, 44);
+    aura.addColorStop(0, 'rgba(34, 211, 238, 0.45)');
+    aura.addColorStop(0.55, 'rgba(6, 182, 212, 0.16)');
+    aura.addColorStop(1, 'rgba(6, 182, 212, 0)');
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(48, 48, 42, 0, Math.PI * 2);
+    ctx.arc(48, 48, 44, 0, Math.PI * 2);
     ctx.fill();
 
-    const shieldPath = (sx, sy) => {
+    const hexShieldPath = (sx, sy) => {
       ctx.beginPath();
-      ctx.moveTo(0, -29 * sy);
-      ctx.lineTo(23 * sx, -20 * sy);
-      ctx.quadraticCurveTo(24 * sx, 10 * sy, 0, 30 * sy);
-      ctx.quadraticCurveTo(-24 * sx, 10 * sy, -23 * sx, -20 * sy);
+      ctx.moveTo(0, -32 * sy);
+      ctx.lineTo(25 * sx, -20 * sy);
+      ctx.lineTo(27 * sx, 2 * sy);
+      ctx.lineTo(14 * sx, 22 * sy);
+      ctx.lineTo(0, 32 * sy);
+      ctx.lineTo(-14 * sx, 22 * sy);
+      ctx.lineTo(-27 * sx, 2 * sy);
+      ctx.lineTo(-25 * sx, -20 * sy);
       ctx.closePath();
     };
 
     ctx.save();
     ctx.translate(48, 48);
-    ctx.shadowColor = 'rgba(56, 189, 248, 0.72)';
-    ctx.shadowBlur = 9;
+    ctx.shadowColor = 'rgba(34, 211, 238, 0.85)';
+    ctx.shadowBlur = 11;
 
-    // Gold-trim armored outer bevel
-    shieldPath(1.06, 1.05);
-    const trimGrad = ctx.createLinearGradient(-24, -30, 24, 30);
-    trimGrad.addColorStop(0, '#fef08a');
-    trimGrad.addColorStop(0.45, '#f59e0b');
-    trimGrad.addColorStop(1, '#92400e');
-    ctx.fillStyle = trimGrad;
+    // Outer armored obsidian-gold bevel frame
+    hexShieldPath(1.04, 1.04);
+    const frameGrad = ctx.createLinearGradient(-26, -32, 26, 32);
+    frameGrad.addColorStop(0, '#fef08a');
+    frameGrad.addColorStop(0.45, '#38bdf8');
+    frameGrad.addColorStop(1, '#0284c7');
+    ctx.fillStyle = frameGrad;
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#070b14';
+    ctx.lineWidth = 2.8;
     ctx.stroke();
 
-    // Inner recessed shield plate
-    shieldPath(0.84, 0.84);
+    // Inner recessed energy-glass face
+    hexShieldPath(0.83, 0.83);
     ctx.save();
     ctx.clip();
 
-    // Left bright beveled sapphire half
-    const leftGrad = ctx.createLinearGradient(-20, -26, 0, 26);
-    leftGrad.addColorStop(0, '#e0f2fe');
-    leftGrad.addColorStop(0.35, '#38bdf8');
-    leftGrad.addColorStop(1, '#0284c7');
-    ctx.fillStyle = leftGrad;
-    ctx.fillRect(-26, -30, 26, 62);
+    const coreBg = ctx.createRadialGradient(0, -4, 3, 0, 2, 30);
+    coreBg.addColorStop(0, '#ecfeff');
+    coreBg.addColorStop(0.32, '#22d3ee');
+    coreBg.addColorStop(0.75, '#0369a1');
+    coreBg.addColorStop(1, '#0c1938');
+    ctx.fillStyle = coreBg;
+    ctx.fillRect(-30, -34, 60, 68);
 
-    // Right deeper cobalt half
-    const rightGrad = ctx.createLinearGradient(0, -26, 20, 26);
-    rightGrad.addColorStop(0, '#0ea5e9');
-    rightGrad.addColorStop(0.55, '#1d4ed8');
-    rightGrad.addColorStop(1, '#1e3a8a');
-    ctx.fillStyle = rightGrad;
-    ctx.fillRect(0, -30, 26, 62);
-
-    // Crisp center steel ridge
-    ctx.strokeStyle = 'rgba(224, 242, 254, 0.65)';
-    ctx.lineWidth = 1.8;
+    // Subtle hexagonal tech facets inside plate
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.28)';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(0, -26);
-    ctx.lineTo(0, 26);
+    ctx.moveTo(0, -28);
+    ctx.lineTo(0, 28);
+    ctx.moveTo(-24, -6);
+    ctx.lineTo(24, -6);
+    ctx.moveTo(-18, 12);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(18, 12);
     ctx.stroke();
     ctx.restore();
 
-    // Outline around inner plate
-    shieldPath(0.84, 0.84);
-    ctx.strokeStyle = '#090d16';
+    // Crisp inner plate outline
+    hexShieldPath(0.83, 0.83);
+    ctx.strokeStyle = '#070b14';
     ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    // Rivets at upper corners
-    ctx.fillStyle = '#fef08a';
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 1.2;
-    for (const [rx, ry] of [[-17, -15], [17, -15]]) {
-      ctx.beginPath();
-      ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Golden diamond boss emblem
-    const bossGrad = ctx.createLinearGradient(-7, -9, 7, 9);
-    bossGrad.addColorStop(0, '#ffffff');
-    bossGrad.addColorStop(0.4, '#fde047');
-    bossGrad.addColorStop(1, '#d97706');
-    ctx.fillStyle = bossGrad;
-    ctx.strokeStyle = '#090d16';
+    // Glowing Cyan-Gold Energy Reactor Emblem at center
+    ctx.save();
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.9)';
+    ctx.shadowBlur = 6;
+    const gemGrad = ctx.createLinearGradient(0, -13, 0, 13);
+    gemGrad.addColorStop(0, '#ffffff');
+    gemGrad.addColorStop(0.45, '#fde047');
+    gemGrad.addColorStop(1, '#06b6d4');
+    ctx.fillStyle = gemGrad;
+    ctx.strokeStyle = '#070b14';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(7.5, -1);
-    ctx.lineTo(0, 10);
-    ctx.lineTo(-7.5, -1);
+    ctx.moveTo(0, -13);
+    ctx.lineTo(10, -2);
+    ctx.lineTo(6, 11);
+    ctx.lineTo(0, 14);
+    ctx.lineTo(-6, 11);
+    ctx.lineTo(-10, -2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
 
-    // Specular glint on top-left steel bevel
-    ctx.fillStyle = '#ffffff';
+    // Specular highlight bevel
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
     ctx.beginPath();
-    ctx.arc(-11, -12, 2.1, 0, Math.PI * 2);
+    ctx.ellipse(-10, -15, 4.5, 1.8, -0.5, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -520,43 +516,87 @@ export function generateGameTextures(scene) {
     ctx.restore();
   });
 
-  // Active Protective Defence Barrier Aura (160x160 crisp faceted hex ward arcs)
-  makeSmoothCanvas(scene, 'fx_shield_ring', 160, 160, (ctx) => {
-    const c = 80;
-    const outerR = 62;
-    const innerR = 54;
+  // Active Protective Defence Barrier Aura (184x184 Cyber-Hex Aegis Forcefield with 4 Armor Ward Plates)
+  makeSmoothCanvas(scene, 'fx_shield_ring', 184, 184, (ctx) => {
+    const c = 92;
+    const domeR = 66;
 
-    // Subtle crisp glass rim
-    ctx.strokeStyle = 'rgba(14, 165, 233, 0.25)';
-    ctx.lineWidth = 5;
+    // Translucent plasma forcefield dome
+    const domeGrad = ctx.createRadialGradient(c, c, 24, c, c, domeR);
+    domeGrad.addColorStop(0, 'rgba(6, 182, 212, 0.03)');
+    domeGrad.addColorStop(0.68, 'rgba(34, 211, 238, 0.14)');
+    domeGrad.addColorStop(0.92, 'rgba(103, 232, 249, 0.36)');
+    domeGrad.addColorStop(1, 'rgba(224, 242, 254, 0.0)');
+    ctx.fillStyle = domeGrad;
     ctx.beginPath();
-    ctx.arc(c, c, 57, 0, Math.PI * 2);
+    ctx.arc(c, c, domeR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer octagonal faceted energy ring
+    ctx.save();
+    ctx.strokeStyle = 'rgba(165, 243, 252, 0.72)';
+    ctx.lineWidth = 2.4;
+    ctx.shadowColor = 'rgba(34, 211, 238, 0.9)';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    const sides = 12;
+    for (let i = 0; i <= sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const rx = c + Math.cos(a) * 63;
+      const ry = c + Math.sin(a) * 63;
+      if (i === 0) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
     ctx.stroke();
+    ctx.restore();
 
-    // 3 armored energy barrier arcs evenly spaced around hero
-    for (let k = 0; k < 3; k++) {
-      const a0 = k * ((Math.PI * 2) / 3) - 0.62;
-      const a1 = a0 + 1.24;
+    // Inner runic dashed shield circuit ring
+    ctx.save();
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.arc(c, c, 53, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
 
+    // 4 Chamfered Aegis Ward Plates spaced evenly around hero
+    for (let k = 0; k < 4; k++) {
+      const baseAng = k * (Math.PI / 2);
       ctx.save();
-      ctx.shadowColor = 'rgba(56, 189, 248, 0.85)';
-      ctx.shadowBlur = 8;
+      ctx.translate(c, c);
+      ctx.rotate(baseAng);
+
+      ctx.shadowColor = 'rgba(34, 211, 238, 0.95)';
+      ctx.shadowBlur = 9;
+
+      // Armored curved deflector plate
       ctx.beginPath();
-      ctx.arc(c, c, outerR, a0, a1);
-      ctx.arc(c, c, innerR, a1, a0, true);
+      ctx.arc(0, 0, 72, -0.34, 0.34);
+      ctx.arc(0, 0, 62, 0.28, -0.28, true);
       ctx.closePath();
 
-      const arcGrad = ctx.createRadialGradient(c, c, innerR, c, c, outerR);
-      arcGrad.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
-      arcGrad.addColorStop(0.55, 'rgba(125, 211, 252, 0.85)');
-      arcGrad.addColorStop(1, 'rgba(224, 242, 254, 0.95)');
-      ctx.fillStyle = arcGrad;
+      const plateGrad = ctx.createLinearGradient(60, -24, 74, 24);
+      plateGrad.addColorStop(0, '#fde047');
+      plateGrad.addColorStop(0.3, '#ecfeff');
+      plateGrad.addColorStop(0.65, '#22d3ee');
+      plateGrad.addColorStop(1, '#0284c7');
+      ctx.fillStyle = plateGrad;
       ctx.fill();
-      ctx.restore();
+      ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = 'rgba(8, 47, 73, 0.85)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#082f49';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
+
+      // Center jewel on each ward plate
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(67, 0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
     }
   });
 
@@ -844,18 +884,44 @@ export function generateGameTextures(scene) {
     ctx.stroke();
   });
 
-  // Shield Sword
-  {
-    const g = scene.make.graphics({ x: 0, y: 0, add: false });
-    g.lineStyle(2, 0x0f172a, 1);
-    g.fillStyle(0x3b82f6, 0.9);
-    g.fillRoundedRect(4, 6, 24, 34, 8);
-    g.strokeRoundedRect(4, 6, 24, 34, 8);
-    g.fillStyle(0xe0f2fe, 0.9);
-    g.fillTriangle(16, 10, 22, 34, 10, 34);
-    g.generateTexture('sword_shield', 32, 44);
-    g.destroy();
-  }
+  // Shield Sword (Aegis Crystal Bastion Blade)
+  makeSmoothCanvas(scene, 'sword_shield', 36, 48, (ctx) => {
+    ctx.save();
+    ctx.translate(18, 24);
+    ctx.shadowColor = 'rgba(34, 211, 238, 0.75)';
+    ctx.shadowBlur = 5;
+
+    ctx.beginPath();
+    ctx.moveTo(0, -19);
+    ctx.lineTo(13, -10);
+    ctx.lineTo(11, 10);
+    ctx.lineTo(0, 19);
+    ctx.lineTo(-11, 10);
+    ctx.lineTo(-13, -10);
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(-12, -18, 12, 18);
+    grad.addColorStop(0, '#ecfeff');
+    grad.addColorStop(0.4, '#22d3ee');
+    grad.addColorStop(1, '#0369a1');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.strokeStyle = '#082f49';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-5, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  });
 
   // Projectile Textures
   const makeProj = (key, color, core) => {

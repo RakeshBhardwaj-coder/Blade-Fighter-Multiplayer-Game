@@ -3,6 +3,9 @@
 export const ARENA_RADIUS = 4200;
 export const MAX_ROOM_PARTICIPANTS = 10;
 export const MATCHMAKING_WAIT_SECONDS = 15;
+export const MATCH_DURATION_SECONDS = 300; // 5:00 countdown match
+export const ZONE_SHRINK_AT_REMAINING_SECONDS = 180; // Safe zone begins shrinking at 3:00 left
+export const FINAL_SHOWDOWN_REMAINING_SECONDS = 30; // Final 30s: no respawns, only 1 winner
 
 export const GAME_MODES = [
   {
@@ -111,7 +114,7 @@ export const CHARACTERS = [
     unlockScore: 0,
     unlockCoins: 0,
     unlockAds: 0,
-    bonuses: { maxHp: 130, speed: 345, damageMult: 1.0, startingSwords: 2, critChance: 0.1 },
+    bonuses: { maxHp: 130, speed: 500, damageMult: 1.0, startingSwords: 2, critChance: 0.1 },
   },
   {
     id: 'frost_warden',
@@ -125,7 +128,7 @@ export const CHARACTERS = [
     unlockScore: 1500,
     unlockCoins: 300,
     unlockAds: 1,
-    bonuses: { maxHp: 135, speed: 385, damageMult: 1.12, startingSwords: 2, critChance: 0.14 },
+    bonuses: { maxHp: 135, speed: 540, damageMult: 1.12, startingSwords: 2, critChance: 0.14 },
   },
   {
     id: 'pyro_templar',
@@ -139,7 +142,7 @@ export const CHARACTERS = [
     unlockScore: 0,
     unlockCoins: 900,
     unlockAds: 2,
-    bonuses: { maxHp: 155, speed: 355, damageMult: 1.24, startingSwords: 3, critChance: 0.16 },
+    bonuses: { maxHp: 155, speed: 515, damageMult: 1.24, startingSwords: 3, critChance: 0.16 },
   },
   {
     id: 'shadow_reaper',
@@ -153,7 +156,7 @@ export const CHARACTERS = [
     unlockScore: 4500,
     unlockCoins: 2200,
     unlockAds: 2,
-    bonuses: { maxHp: 145, speed: 380, damageMult: 1.38, startingSwords: 3, critChance: 0.28 },
+    bonuses: { maxHp: 145, speed: 535, damageMult: 1.38, startingSwords: 3, critChance: 0.28 },
   },
   {
     id: 'storm_valkyrie',
@@ -167,7 +170,7 @@ export const CHARACTERS = [
     unlockScore: 8000,
     unlockCoins: 5000,
     unlockAds: 3,
-    bonuses: { maxHp: 165, speed: 395, damageMult: 1.52, startingSwords: 4, critChance: 0.24 },
+    bonuses: { maxHp: 165, speed: 555, damageMult: 1.52, startingSwords: 4, critChance: 0.24 },
   },
   {
     id: 'void_warlord',
@@ -181,7 +184,7 @@ export const CHARACTERS = [
     unlockScore: 0,
     unlockCoins: 10000,
     unlockAds: 4,
-    bonuses: { maxHp: 190, speed: 405, damageMult: 1.7, startingSwords: 5, critChance: 0.34 },
+    bonuses: { maxHp: 190, speed: 575, damageMult: 1.7, startingSwords: 5, critChance: 0.34 },
   },
 ];
 
@@ -359,6 +362,9 @@ export const BOT_NAMES = [
   'Thorne', 'Zeph7', 'KiraX', 'DanteV', 'LyraMoon',
   'Soren_X', 'AshValk', 'Draven9', 'NyxShadow', 'OrionBlade',
   'ShadowFox', 'Blaze_07', 'AlexPlayz', 'Kairo24', 'Samurai77',
+  'Phoenix_99', 'GhostRider', 'CyberWolf', 'ViperX', 'DragonSlayer',
+  'Striker7', 'NeonKnight', 'Ronin42', 'ThunderFox', 'FrostBite',
+  'BladeMaster', 'TitanV', 'Eclipse9', 'ValkyrieX', 'StormRider',
 ];
 
 export const KILL_GRATITUDE_CALLOUTS = [

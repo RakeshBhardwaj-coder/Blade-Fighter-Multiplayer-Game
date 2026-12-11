@@ -8,6 +8,7 @@ const MAX_DATA_BYTES = 1000000; // Stay safely under CrazyGames 1 MB data limit
 class CrazyGamesBridge {
   constructor() {
     this.initialized = false;
+    this._sdkReady = false;
     this.environment = 'disabled'; // 'crazygames' | 'local' | 'disabled'
     this.user = null;
     this.muteAudio = false;
@@ -21,6 +22,19 @@ class CrazyGamesBridge {
     this._lastRoomPayloadKey = '';
   }
 
+  _shouldLoadSdk() {
+    if (typeof window === 'undefined') return false;
+    if (window.CrazyGames?.SDK) return true;
+    const host = (window.location.hostname || '').toLowerCase();
+    const ref = (document.referrer || '').toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('useLocalSdk') === 'true') return true;
+    if (host === 'localhost' || host === '127.0.0.1') return true;
+    if (host.endsWith('crazygames.com') || host.endsWith('crazygames-qa.com')) return true;
+    if (ref.includes('crazygames')) return true;
+    return false;
+  }
+
   async init() {
     if (this._initPromise) return this._initPromise;
     this._initPromise = this._doInit();
@@ -30,13 +44,26 @@ class CrazyGamesBridge {
   async _doInit() {
     if (typeof window === 'undefined') return this;
     try {
+      if (!this._shouldLoadSdk()) {
+        this.environment = 'disabled';
+        this.initialized = true;
+        this._sdkReady = false;
+        return this;
+      }
+
       if (!window.CrazyGames?.SDK) {
-        await this._loadScript(SDK_SCRIPT_URL, 2500);
+        await this._loadScript(SDK_SCRIPT_URL, 3000);
       }
       if (window.CrazyGames?.SDK) {
         await window.CrazyGames.SDK.init();
-        this.environment = window.CrazyGames.SDK.environment || 'disabled';
+        const env = window.CrazyGames.SDK.environment || 'disabled';
+        this.environment = env;
         this.initialized = true;
+        this._sdkReady = env !== 'disabled';
+
+        if (!this._sdkReady) {
+          return this;
+        }
 
         try {
           const gameMod = window.CrazyGames.SDK.game;
@@ -95,15 +122,29 @@ class CrazyGamesBridge {
       }
     } catch {
       this.environment = 'disabled';
-      this.initialized = false;
+      this.initialized = true;
+      this._sdkReady = false;
     }
     return this;
   }
 
   _loadScript(src, timeoutMs) {
     return new Promise((resolve) => {
-      if (document.querySelector(`script[src="${src}"]`)) {
+      if (window.CrazyGames?.SDK) {
         resolve(true);
+        return;
+      }
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        const timer = setTimeout(() => resolve(Boolean(window.CrazyGames?.SDK)), timeoutMs);
+        existing.addEventListener('load', () => {
+          clearTimeout(timer);
+          resolve(Boolean(window.CrazyGames?.SDK));
+        }, { once: true });
+        existing.addEventListener('error', () => {
+          clearTimeout(timer);
+          resolve(false);
+        }, { once: true });
         return;
       }
       const script = document.createElement('script');
@@ -132,7 +173,7 @@ class CrazyGamesBridge {
   }
 
   isPortalActive() {
-    return this.initialized && this.environment !== 'disabled';
+    return this.initialized && this._sdkReady && this.environment !== 'disabled';
   }
 
   isAdBlocked() {

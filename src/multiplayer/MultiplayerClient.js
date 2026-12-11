@@ -267,8 +267,8 @@ class MultiplayerClient {
 
   sendInput(dx, dy, boost = false) {
     if (!this.room) return;
-    const qx = Math.round((Number(dx) || 0) * 20) / 20;
-    const qy = Math.round((Number(dy) || 0) * 20) / 20;
+    const qx = Math.round((Number(dx) || 0) * 100) / 100;
+    const qy = Math.round((Number(dy) || 0) * 100) / 100;
     const b = Boolean(boost);
     const isZero = qx === 0 && qy === 0 && !b;
     const wasZero = this._lastSentDx === 0 && this._lastSentDy === 0 && !this._lastSentBoost;
@@ -276,8 +276,7 @@ class MultiplayerClient {
 
     const now = performance.now();
     const changed = qx !== this._lastSentDx || qy !== this._lastSentDy || b !== this._lastSentBoost;
-    if (!isZero && !changed && now - this.lastInputSentAt < 100) return;
-    if (!isZero && changed && b === this._lastSentBoost && now - this.lastInputSentAt < 20) return;
+    if (!isZero && !changed && now - this.lastInputSentAt < 140) return;
 
     this.lastInputSentAt = now;
     this._lastSentDx = qx;

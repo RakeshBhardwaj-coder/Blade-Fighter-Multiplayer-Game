@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine.js';
-import { ARENA_MAPS, ARENA_RADIUS, CHARACTERS } from '../data/gameConfig.js';
+import { ARENA_MAPS, ARENA_RADIUS, CHARACTERS, MATCH_DURATION_SECONDS } from '../data/gameConfig.js';
 import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { DamageTextPool, NitroEffectPool, ParticlePool } from '../systems/ObjectPool.js';
 import { generateGameTextures } from '../systems/TextureGenerator.js';
@@ -32,6 +32,19 @@ export class ArenaScene extends Phaser.Scene {
     this.vignetteCleared = true;
     this.joystick = { active: false, pointerId: null, originX: 0, originY: 0, dx: 0, dy: 0 };
     this.wasBossActive = false;
+    this.spectateTargetId = null;
+    this.camFocusX = null;
+    this.camFocusY = null;
+    this._lastSafeRadius = null;
+    this._safeRingCleared = true;
+    this._safeArrowCleared = true;
+    this._zoomTextScale = 1;
+    this._lastHudKey = '';
+    this._pressedKeys = new Set();
+  }
+
+  setSpectateTarget(id) {
+    this.spectateTargetId = id || null;
   }
 
   init(data) {
@@ -106,8 +119,29 @@ export class ArenaScene extends Phaser.Scene {
 
     // Keyboard & Pointer controls
     this.cursors = this.input.keyboard.createCursorKeys();
-    this.wasd = this.input.keyboard.addKeys('W,A,S,D,ESC');
+    this.wasd = this.input.keyboard.addKeys('W,A,S,D,ESC,SPACE');
     this.shiftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
+
+    this._onWinKeyDown = (ev) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (!this._pressedKeys.has(ev.code)) {
+        this._pressedKeys.add(ev.code);
+        this._flushQuickInput();
+      }
+    };
+    this._onWinKeyUp = (ev) => {
+      if (this._pressedKeys.delete(ev.code)) {
+        this._flushQuickInput();
+      }
+    };
+    this._onWinBlur = () => {
+      this._pressedKeys.clear();
+      this._flushQuickInput();
+    };
+    window.addEventListener('keydown', this._onWinKeyDown);
+    window.addEventListener('keyup', this._onWinKeyUp);
+    window.addEventListener('blur', this._onWinBlur);
 
     this.input.keyboard.on('keydown-ESC', () => {
       this.bridge?.onTogglePause?.();
@@ -115,6 +149,9 @@ export class ArenaScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (pointer) => {
       soundEngine.unlock();
+      if (document.activeElement && document.activeElement !== document.body) {
+        document.activeElement.blur?.();
+      }
       if (this.joystick.active) return;
       this.joystick.active = true;
       this.joystick.pointerId = pointer.id;
@@ -128,16 +165,15 @@ export class ArenaScene extends Phaser.Scene {
       if (!this.joystick.active || pointer.id !== this.joystick.pointerId) return;
       const dx = pointer.x - this.joystick.originX;
       const dy = pointer.y - this.joystick.originY;
-      const maxDist = 56;
       const dist = Math.hypot(dx, dy);
-      if (dist > 4) {
-        const clamped = Math.min(dist, maxDist);
-        this.joystick.dx = (dx / dist) * (clamped / maxDist);
-        this.joystick.dy = (dy / dist) * (clamped / maxDist);
+      if (dist > 1.5) {
+        this.joystick.dx = dx / dist;
+        this.joystick.dy = dy / dist;
       } else {
         this.joystick.dx = 0;
         this.joystick.dy = 0;
       }
+      this._flushQuickInput();
     });
 
     const releaseJoy = (pointer) => {
@@ -146,6 +182,7 @@ export class ArenaScene extends Phaser.Scene {
         this.joystick.pointerId = null;
         this.joystick.dx = 0;
         this.joystick.dy = 0;
+        this._flushQuickInput();
       }
     };
     this.input.on('pointerup', releaseJoy);
@@ -159,7 +196,32 @@ export class ArenaScene extends Phaser.Scene {
 
     this.events.once('shutdown', () => {
       this._unsubFx?.();
+      window.removeEventListener('keydown', this._onWinKeyDown);
+      window.removeEventListener('keyup', this._onWinKeyUp);
+      window.removeEventListener('blur', this._onWinBlur);
     });
+  }
+
+  _gatherMoveInput() {
+    const keys = this._pressedKeys;
+    let dx = 0;
+    let dy = 0;
+    if (this.cursors?.left?.isDown || this.wasd?.A?.isDown || keys.has('ArrowLeft') || keys.has('KeyA')) dx -= 1;
+    if (this.cursors?.right?.isDown || this.wasd?.D?.isDown || keys.has('ArrowRight') || keys.has('KeyD')) dx += 1;
+    if (this.cursors?.up?.isDown || this.wasd?.W?.isDown || keys.has('ArrowUp') || keys.has('KeyW')) dy -= 1;
+    if (this.cursors?.down?.isDown || this.wasd?.S?.isDown || keys.has('ArrowDown') || keys.has('KeyS')) dy += 1;
+
+    if (dx === 0 && dy === 0 && this.joystick.active) {
+      dx = this.joystick.dx;
+      dy = this.joystick.dy;
+    }
+    return { dx, dy };
+  }
+
+  _flushQuickInput() {
+    if (this.bridge?.getLocalSim?.() || !multiplayerClient.room) return;
+    const { dx, dy } = this._gatherMoveInput();
+    multiplayerClient.sendInput(dx, dy, false);
   }
 
   handleFxBatch(batch) {
@@ -347,20 +409,10 @@ export class ArenaScene extends Phaser.Scene {
     const dt = this.hitstopTimer > 0 ? rawDt * 0.14 : this.deathSlowMoTimer > 0 ? rawDt * 0.42 : rawDt;
     const localSim = this.bridge?.getLocalSim?.();
 
-    // 1. Gather movement input (keyboard + virtual joystick)
-    let dx = 0;
-    let dy = 0;
-    if (this.cursors.left.isDown || this.wasd.A.isDown) dx -= 1;
-    if (this.cursors.right.isDown || this.wasd.D.isDown) dx += 1;
-    if (this.cursors.up.isDown || this.wasd.W.isDown) dy -= 1;
-    if (this.cursors.down.isDown || this.wasd.S.isDown) dy += 1;
+    // 1. Gather movement input (keyboard + instant DOM keys + virtual joystick)
+    const { dx, dy } = this._gatherMoveInput();
 
-    if (dx === 0 && dy === 0 && this.joystick.active) {
-      dx = this.joystick.dx;
-      dy = this.joystick.dy;
-    }
-
-    const boostPressed = Boolean(this.shiftKey?.isDown || this.cursors?.shift?.isDown || this.bridge?.getBoost?.());
+    const boostPressed = false;
     const inLen = Math.hypot(dx, dy);
     const normDx = inLen > 0.04 ? dx / Math.max(1, inLen) : 0;
     const normDy = inLen > 0.04 ? dy / Math.max(1, inLen) : 0;
@@ -384,10 +436,12 @@ export class ArenaScene extends Phaser.Scene {
     const vTop = wv.y - pad;
     const vBottom = wv.bottom + pad;
 
+    this._zoomTextScale = Math.min(1.65, Math.max(1, 1 / Math.pow(Math.max(0.42, cam.zoom), 0.72)));
+
     const stamp = ++this.syncFrame;
     const isLocalSim = Boolean(localSim);
-    this._syncPlayers(state, localId, dt, stamp, vLeft, vRight, vTop, vBottom, normDx, normDy, isLocalSim, boostPressed);
-    const activeBoss = this._syncEnemies(state, localId, dt, stamp, vLeft, vRight, vTop, vBottom, isLocalSim);
+    this._syncPlayers(state, localId, dt, _time, stamp, vLeft, vRight, vTop, vBottom, normDx, normDy, isLocalSim, boostPressed);
+    const activeBoss = this._syncEnemies(state, localId, dt, _time, stamp, vLeft, vRight, vTop, vBottom, isLocalSim);
     this._syncOrbs(state, _time, stamp, vLeft, vRight, vTop, vBottom);
     this._syncProjectiles(state, stamp, vLeft, vRight, vTop, vBottom);
     this._updateScatterAnims(dt);
@@ -422,8 +476,27 @@ export class ArenaScene extends Phaser.Scene {
         const zoomLerp = 1 - Math.exp(-5.5 * dt);
         cam.setZoom(Phaser.Math.Linear(cam.zoom, targetZoom, zoomLerp));
       }
-      cam.scrollX = localView.container.x - cam.width / 2;
-      cam.scrollY = localView.container.y - cam.height / 2;
+      if (lp?.alive) {
+        this.spectateTargetId = null;
+        this.camFocusX = localView.container.x;
+        this.camFocusY = localView.container.y;
+      } else {
+        const killerView = this.spectateTargetId
+          ? this.playerViews.get(this.spectateTargetId) || this.enemyViews.get(this.spectateTargetId)
+          : null;
+        const goalX = killerView ? killerView.container.x : localView.container.x;
+        const goalY = killerView ? killerView.container.y : localView.container.y;
+        if (this.camFocusX == null || this.camFocusY == null) {
+          this.camFocusX = localView.container.x;
+          this.camFocusY = localView.container.y;
+        }
+        const panLerp = 1 - Math.exp(-8.5 * dt);
+        this.camFocusX = Phaser.Math.Linear(this.camFocusX, goalX, panLerp);
+        this.camFocusY = Phaser.Math.Linear(this.camFocusY, goalY, panLerp);
+      }
+
+      cam.scrollX = (this.camFocusX ?? localView.container.x) - cam.width / 2;
+      cam.scrollY = (this.camFocusY ?? localView.container.y) - cam.height / 2;
 
       if (this.shakeTrauma > 0) {
         const shake = this.shakeTrauma * this.shakeTrauma * 6;
@@ -442,38 +515,40 @@ export class ArenaScene extends Phaser.Scene {
       soundEngine.setMusicTrack(state.mapId === 'dark' || state.mapId === 'dungeon' ? 'dark' : 'battle');
     }
 
-    // Throttled HUD state emission (~10Hz)
-    if (_time - this.lastHudEmit > 100) {
+    // Throttled HUD state emission (~6.7Hz, plus instant emit on sword/level/alive changes)
+    const lpHud = state.players?.get(localId);
+    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.alive}` : '';
+    if (lpHud && (_time - this.lastHudEmit > 150 || hudKey !== this._lastHudKey)) {
       this.lastHudEmit = _time;
-      const lp = state.players?.get(localId);
+      this._lastHudKey = hudKey;
+      const lp = lpHud;
       if (lp) {
         const roster = [];
-        const seenNames = new Set();
         state.players?.forEach((pl, pid) => {
-          const name = pl.name || 'Warrior';
-          if (!seenNames.has(name)) {
-            seenNames.add(name);
-            roster.push({
-              id: pid,
-              name,
-              level: pl.level || 1,
-              alive: Boolean(pl.alive),
-              isLocal: pid === localId,
-              isKing: Boolean(pl.isKing),
-              isBot: Boolean(pl.isBot),
-            });
-          }
+          roster.push({
+            id: pid,
+            name: pl.name || 'Warrior',
+            level: pl.level || 1,
+            alive: Boolean(pl.alive),
+            isLocal: pid === localId,
+            isKing: Boolean(pl.isKing),
+            isBot: Boolean(pl.isBot),
+          });
         });
         roster.sort(
           (a, b) =>
+            Number(b.isLocal) - Number(a.isLocal) ||
+            Number(!b.isBot) - Number(!a.isBot) ||
             Number(b.alive) - Number(a.alive) ||
             Number(b.isKing) - Number(a.isKing) ||
             b.level - a.level
         );
 
         let humanCount = 0;
+        let aliveCount = 0;
         state.players?.forEach((pl) => {
           if (!pl.isBot) humanCount += 1;
+          if (pl.alive) aliveCount += 1;
         });
 
         this.bridge?.onHudUpdate?.({
@@ -501,8 +576,11 @@ export class ArenaScene extends Phaser.Scene {
           isPrivate: Boolean(state.isPrivate),
           isMultiplayer: !isLocalSim,
           humanCount,
+          aliveCount,
           players: roster,
           matchTime: Math.floor(state.matchTime || 0),
+          remainingTime: Math.max(0, Math.ceil(MATCH_DURATION_SECONDS - (state.matchTime || 0))),
+          safeRadius: Math.round(state.safeRadius || ARENA_RADIUS),
           wave: state.wave || 1,
           boss: activeBoss
             ? {
@@ -656,10 +734,11 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  _syncPlayers(state, localId, dt, stamp, vLeft, vRight, vTop, vBottom, normDx = 0, normDy = 0, isLocalSim = false, boostPressed = false) {
+  _syncPlayers(state, localId, dt, timeMs, stamp, vLeft, vRight, vTop, vBottom, normDx = 0, normDy = 0, isLocalSim = false, boostPressed = false) {
     const remoteLerp = 1 - Math.pow(0.0001, dt);
-    const reconcileLerp = 1 - Math.pow(0.015, dt);
-    const now = performance.now();
+    const softDriftLerp = 1 - Math.exp(-4.5 * dt);
+    const idleSettleLerp = 1 - Math.exp(-10 * dt);
+    const now = timeMs || performance.now();
 
     state.players?.forEach((p, id) => {
       let view = this.playerViews.get(id);
@@ -691,15 +770,14 @@ export class ArenaScene extends Phaser.Scene {
         crown.setScale(0.85);
         crown.setVisible(isKing);
         const badgeColor = id === localId ? '#FDE047' : isKing ? '#FBBF24' : '#38BDF8';
-        const lvlBadge = this.add.text(0, 34, `Lv.${p.level || 1}`, {
+        const lvlBadge = this.add.text(0, 38, `Lv.${p.level || 1}`, {
           fontFamily: 'JetBrains Mono, monospace',
-          fontSize: '11px',
+          fontSize: '12px',
           fontStyle: 'bold',
           color: badgeColor,
           stroke: '#090D16',
-          strokeThickness: 3,
+          strokeThickness: 3.5,
         }).setOrigin(0.5);
-        lvlBadge.setVisible(false);
 
         const shieldRing = this.add.image(0, 0, 'fx_shield_ring');
         shieldRing.setVisible(false);
@@ -721,6 +799,8 @@ export class ArenaScene extends Phaser.Scene {
           crown,
           nameTxt,
           lvlBadge,
+          lvlBaseY: 38,
+          lvlPhase: Math.random() * TWO_PI,
           swords: [],
           orbitAngle: p.orbitAngle || 0,
           stamp,
@@ -763,7 +843,7 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       const isLocal = id === localId;
-      const inView = isLocal || (p.x >= vLeft && p.x <= vRight && p.y >= vTop && p.y <= vBottom);
+      const inView = isLocal || id === this.spectateTargetId || (p.x >= vLeft && p.x <= vRight && p.y >= vTop && p.y <= vBottom);
 
       if (!inView) {
         if (view.container.visible) view.container.setVisible(false);
@@ -793,47 +873,63 @@ export class ArenaScene extends Phaser.Scene {
         view.container.x = p.x;
         view.container.y = p.y;
       } else {
+        const serverJump = Math.hypot(p.x - (view.lastServerX ?? p.x), p.y - (view.lastServerY ?? p.y));
         if (p.x !== view.lastServerX || p.y !== view.lastServerY) {
           view.lastServerX = p.x;
           view.lastServerY = p.y;
           view.patchAge = 0;
         } else {
-          view.patchAge = Math.min(0.065, (view.patchAge || 0) + dt);
+          view.patchAge = Math.min(0.055, (view.patchAge || 0) + dt);
         }
         const extX = p.x + (p.vx || 0) * view.patchAge;
         const extY = p.y + (p.vy || 0) * view.patchAge;
 
         if (isLocal) {
-          const charCfg = CHARACTERS.find((c) => c.id === p.characterId) || CHARACTERS[0];
-          const extraBlades = Math.max(0, (p.swordCount || 2) - 2);
-          const sizeSlowMult = Math.max(0.45, 1 / (1 + extraBlades * 0.045 + Math.max(0, (p.scale || 1) - 1) * 0.25));
-          const baseSpd = charCfg.bonuses.speed;
-          const serverSpd = Math.hypot(p.vx || 0, p.vy || 0);
-          const predNitroActive = Boolean(p.boosting || (boostPressed && (p.nitro ?? 100) > 2));
-          const potionMult = (p.speedBoostTimer || 0) > 0 ? 1.48 : 1;
-          const predSpeed = Math.max(serverSpd, baseSpd * sizeSlowMult * (predNitroActive ? 1.58 : 1) * potionMult);
+          if (serverJump > 180) {
+            view.container.x = p.x;
+            view.container.y = p.y;
+          } else {
+            const charCfg = CHARACTERS.find((c) => c.id === p.characterId) || CHARACTERS[0];
+            const extraBlades = Math.max(0, (p.swordCount || 2) - 2);
+            const sizeSlowMult = Math.max(0.65, 1 / (1 + extraBlades * 0.02 + Math.max(0, (p.scale || 1) - 1) * 0.16));
+            const baseSpd = p.moveSpeed || charCfg.bonuses.speed;
+            const potionMult = (p.speedBoostTimer || 0) > 0 ? 1.6 : 1;
+            const predSpeed = baseSpd * sizeSlowMult * potionMult;
 
-          if (normDx !== 0 || normDy !== 0) {
-            let nx = view.container.x + normDx * predSpeed * dt;
-            let ny = view.container.y + normDy * predSpeed * dt;
-            const dSq = nx * nx + ny * ny;
-            const maxR = ARENA_RADIUS - 28;
-            if (dSq > maxR * maxR) {
-              const r = maxR / Math.sqrt(dSq);
-              nx *= r;
-              ny *= r;
+            if (normDx !== 0 || normDy !== 0) {
+              let nx = view.container.x + normDx * predSpeed * dt;
+              let ny = view.container.y + normDy * predSpeed * dt;
+              const dSq = nx * nx + ny * ny;
+              const maxR = ARENA_RADIUS - 28;
+              if (dSq > maxR * maxR) {
+                const r = maxR / Math.sqrt(dSq);
+                nx *= r;
+                ny *= r;
+              }
+              view.container.x = nx;
+              view.container.y = ny;
+
+              // Only nudge gently if well beyond normal RTT lead so we never bottleneck active movement
+              const err = Math.hypot(extX - view.container.x, extY - view.container.y);
+              if (err > 260) {
+                view.container.x = extX;
+                view.container.y = extY;
+              } else if (err > 115) {
+                view.container.x = Phaser.Math.Linear(view.container.x, extX, softDriftLerp);
+                view.container.y = Phaser.Math.Linear(view.container.y, extY, softDriftLerp);
+              }
+            } else {
+              // When stopped, wait for server velocity to settle before reconciling to avoid stop-rubberbanding
+              const serverSpd = Math.hypot(p.vx || 0, p.vy || 0);
+              const err = Math.hypot(p.x - view.container.x, p.y - view.container.y);
+              if (err > 220) {
+                view.container.x = extX;
+                view.container.y = extY;
+              } else if (serverSpd <= 10 && err > 6) {
+                view.container.x = Phaser.Math.Linear(view.container.x, p.x, idleSettleLerp);
+                view.container.y = Phaser.Math.Linear(view.container.y, p.y, idleSettleLerp);
+              }
             }
-            view.container.x = nx;
-            view.container.y = ny;
-          }
-
-          const err = Math.hypot(extX - view.container.x, extY - view.container.y);
-          if (err > 130) {
-            view.container.x = extX;
-            view.container.y = extY;
-          } else if (err > 3) {
-            view.container.x = Phaser.Math.Linear(view.container.x, extX, reconcileLerp);
-            view.container.y = Phaser.Math.Linear(view.container.y, extY, reconcileLerp);
           }
         } else {
           view.container.x = Phaser.Math.Linear(view.container.x, extX, remoteLerp);
@@ -842,20 +938,30 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       const pScale = p.scale || 1;
-      const zoomTextScale = Math.min(1.65, Math.max(1, 1 / Math.pow(Math.max(0.42, this.cameras.main.zoom), 0.72)));
+      const zoomTextScale = this._zoomTextScale;
       const labelMult = Math.max(1, 1 + (pScale - 1) * 0.72);
       if (Math.abs(view.lastScale - pScale) > 0.002) {
         view.lastScale = pScale;
         view.body.setScale(pScale);
       }
-      view.nameTxt.setY(-40 * labelMult - (zoomTextScale - 1) * 14);
-      view.crown?.setY(-60 * labelMult - (zoomTextScale - 1) * 20);
-      view.lvlBadge.setY(32 * labelMult + (zoomTextScale - 1) * 12);
-      view.nameTxt.setScale(zoomTextScale);
-      view.lvlBadge.setScale(zoomTextScale);
+      if (
+        Math.abs((view.lastLabelMult ?? -1) - labelMult) > 0.002 ||
+        Math.abs((view.lastZoomTextScale ?? -1) - zoomTextScale) > 0.002
+      ) {
+        view.lastLabelMult = labelMult;
+        view.lastZoomTextScale = zoomTextScale;
+        view.nameTxt.setY(-40 * labelMult - (zoomTextScale - 1) * 14);
+        view.crown?.setY(-60 * labelMult - (zoomTextScale - 1) * 20);
+        view.lvlBaseY = 38 * labelMult + (zoomTextScale - 1) * 12;
+        view.nameTxt.setScale(zoomTextScale);
+        view.lvlBadge.setScale(zoomTextScale);
+      }
+      view.lvlBadge.y = (view.lvlBaseY ?? 38) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
 
       const targetAlpha = p.invulnTimer > 0 ? 0.72 + 0.28 * Math.sin(now * 0.014) : 1;
-      view.body.setAlpha(targetAlpha);
+      if (Math.abs(view.body.alpha - targetAlpha) > 0.01) {
+        view.body.setAlpha(targetAlpha);
+      }
 
       const isKing = Boolean(p.isKing);
       if (view.lastIsKing !== isKing) {
@@ -884,7 +990,9 @@ export class ArenaScene extends Phaser.Scene {
         view.hitFlashTimer = Math.max(0, view.hitFlashTimer - dt);
         view.body.setTint(0xfca5a5);
         view.body.setScale(pScale * (1 + (view.hitFlashTimer / 0.14) * 0.18));
-      } else {
+        view.hadHitFlash = true;
+      } else if (view.hadHitFlash) {
+        view.hadHitFlash = false;
         view.body.clearTint();
         view.body.setScale(pScale);
       }
@@ -918,10 +1026,11 @@ export class ArenaScene extends Phaser.Scene {
         const shTimer = p.shieldTimer || 0;
         if (shields > 0) {
           view.shieldRing.setVisible(true);
-          view.shieldRing.setScale(pScale * (0.64 + shields * 0.045));
-          const warnBlink = shTimer > 0 && shTimer <= 1.8 ? 0.45 + 0.45 * Math.sin(now * 0.025) : 0.86;
+          const pulse = 0.96 + 0.055 * Math.sin(now * 0.009);
+          view.shieldRing.setScale(pScale * (0.62 + shields * 0.04) * pulse);
+          const warnBlink = shTimer > 0 && shTimer <= 1.8 ? 0.48 + 0.46 * Math.sin(now * 0.025) : 0.92;
           view.shieldRing.setAlpha(warnBlink);
-          view.shieldRing.rotation += 1.35 * dt;
+          view.shieldRing.rotation += 1.65 * dt;
         } else if (view.shieldRing.visible) {
           view.shieldRing.setVisible(false);
         }
@@ -1127,10 +1236,11 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  _syncEnemies(state, localId, dt, stamp, vLeft, vRight, vTop, vBottom, isLocalSim = false) {
+  _syncEnemies(state, localId, dt, timeMs, stamp, vLeft, vRight, vTop, vBottom, isLocalSim = false) {
     const localPlayer = state.players?.get(localId);
     const localSwordCount = localPlayer?.swordCount ?? 2;
     const lerp = 1 - Math.pow(0.0001, dt);
+    const now = timeMs || performance.now();
     let activeBoss = null;
 
     state.enemies?.forEach((e, id) => {
@@ -1157,15 +1267,15 @@ export class ArenaScene extends Phaser.Scene {
           strokeThickness: 3,
         }).setOrigin(0.5);
 
-        const lvlBadge = this.add.text(0, e.isBoss ? 44 : 32, `Lv.${Math.max(1, eSwords)}`, {
+        const baseLvlY = e.isBoss ? 50 : 38;
+        const lvlBadge = this.add.text(0, baseLvlY, `Lv.${Math.max(1, eSwords)}`, {
           fontFamily: 'JetBrains Mono, monospace',
-          fontSize: e.isBoss ? '12px' : '11px',
+          fontSize: e.isBoss ? '13px' : '11.5px',
           fontStyle: 'bold',
           color: badgeColor,
           stroke: '#090D16',
           strokeThickness: 3.5,
         }).setOrigin(0.5);
-        lvlBadge.setVisible(false);
 
         const crown = this.add.image(0, -68, 'boss_crown');
         crown.setScale(e.isBoss ? 1.1 : 0.9);
@@ -1177,6 +1287,8 @@ export class ArenaScene extends Phaser.Scene {
           body,
           nameTxt,
           lvlBadge,
+          lvlBaseY: baseLvlY,
+          lvlPhase: Math.random() * TWO_PI,
           crown,
           swords: [],
           orbitAngle: e.orbitAngle || 0,
@@ -1200,7 +1312,7 @@ export class ArenaScene extends Phaser.Scene {
 
       view.stamp = stamp;
 
-      const inView = e.x >= vLeft && e.x <= vRight && e.y >= vTop && e.y <= vBottom;
+      const inView = id === this.spectateTargetId || (e.x >= vLeft && e.x <= vRight && e.y >= vTop && e.y <= vBottom);
       if (!inView) {
         if (view.container.visible) view.container.setVisible(false);
         view.container.x = e.x;
@@ -1229,7 +1341,7 @@ export class ArenaScene extends Phaser.Scene {
           view.lastServerY = e.y;
           view.patchAge = 0;
         } else {
-          view.patchAge = Math.min(0.06, (view.patchAge || 0) + dt);
+          view.patchAge = Math.min(0.055, (view.patchAge || 0) + dt);
         }
         const extX = e.x + view.vxEst * view.patchAge;
         const extY = e.y + view.vyEst * view.patchAge;
@@ -1238,22 +1350,31 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       const eScale = e.scale || 1;
-      const eZoomTextScale = Math.min(1.65, Math.max(1, 1 / Math.pow(Math.max(0.42, this.cameras.main.zoom), 0.72)));
+      const eZoomTextScale = this._zoomTextScale;
       const eLabelMult = Math.max(1, 1 + (eScale - 1) * 0.72);
       if (Math.abs(view.lastScale - eScale) > 0.002) {
         view.lastScale = eScale;
         view.body.setScale(eScale);
       }
-      view.nameTxt.setY((e.isBoss ? -52 : -40) * eLabelMult - (eZoomTextScale - 1) * 14);
-      view.crown?.setY(-68 * eLabelMult - (eZoomTextScale - 1) * 20);
-      view.lvlBadge.setY((e.isBoss ? 44 : 32) * eLabelMult + (eZoomTextScale - 1) * 12);
-      view.nameTxt.setScale(eZoomTextScale);
-      view.lvlBadge.setScale(eZoomTextScale);
+      if (
+        Math.abs((view.lastLabelMult ?? -1) - eLabelMult) > 0.002 ||
+        Math.abs((view.lastZoomTextScale ?? -1) - eZoomTextScale) > 0.002
+      ) {
+        view.lastLabelMult = eLabelMult;
+        view.lastZoomTextScale = eZoomTextScale;
+        view.nameTxt.setY((e.isBoss ? -52 : -40) * eLabelMult - (eZoomTextScale - 1) * 14);
+        view.crown?.setY(-68 * eLabelMult - (eZoomTextScale - 1) * 20);
+        view.lvlBaseY = (e.isBoss ? 50 : 38) * eLabelMult + (eZoomTextScale - 1) * 12;
+        view.nameTxt.setScale(eZoomTextScale);
+        view.lvlBadge.setScale(eZoomTextScale);
+      }
+      view.lvlBadge.y = (view.lvlBaseY ?? (e.isBoss ? 50 : 38)) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
 
       const burning = Boolean(e.burning);
       if (view.lastBurning !== burning) {
         view.lastBurning = burning;
-        view.body.setTint(burning ? 0xf97316 : 0xffffff);
+        if (burning) view.body.setTint(0xf97316);
+        else view.body.clearTint();
       }
 
       const isKing = Boolean(e.isKing);
@@ -1277,8 +1398,11 @@ export class ArenaScene extends Phaser.Scene {
         view.hitFlashTimer = Math.max(0, view.hitFlashTimer - dt);
         view.body.setTint(0xfef08a);
         view.body.setScale(eScale * (1 + (view.hitFlashTimer / 0.13) * 0.2));
-      } else {
-        if (!burning) view.body.clearTint();
+        view.hadHitFlash = true;
+      } else if (view.hadHitFlash) {
+        view.hadHitFlash = false;
+        if (burning) view.body.setTint(0xf97316);
+        else view.body.clearTint();
         view.body.setScale(eScale);
       }
       if (view.lastSwordCount !== eSwords) {
@@ -1358,7 +1482,8 @@ export class ArenaScene extends Phaser.Scene {
   _syncOrbs(state, timeMs, stamp, vLeft, vRight, vTop, vBottom) {
     const bobBase = timeMs * 0.005;
     const swordPulseBase = timeMs * 0.007;
-    const now = performance.now();
+    const hasScatterSpots = this.recentScatterSpots.length > 0;
+    const now = hasScatterSpots ? performance.now() : 0;
 
     state.orbs?.forEach((o, id) => {
       let item = this.orbViews.get(id);
@@ -1383,7 +1508,7 @@ export class ArenaScene extends Phaser.Scene {
       item.stamp = stamp;
 
       let flyingToHere = false;
-      if (o.kind === 'sword' && this.recentScatterSpots.length > 0) {
+      if (o.kind === 'sword' && hasScatterSpots) {
         for (let i = 0; i < this.recentScatterSpots.length; i++) {
           const sp = this.recentScatterSpots[i];
           if (sp.until > now && Math.abs(sp.x - o.x) < 20 && Math.abs(sp.y - o.y) < 20) {
@@ -1400,19 +1525,17 @@ export class ArenaScene extends Phaser.Scene {
       }
       if (!item.img.visible) item.img.setVisible(true);
 
+      const phase = (o.x + o.y) * 0.01;
       item.img.x = o.x;
-      item.img.y = o.y + Math.sin(bobBase + (o.x + o.y) * 0.01) * 3;
+      item.img.y = o.y + Math.sin(bobBase + phase) * 3;
       if (item.kind === 'sword') {
-        const sc = 0.54 + Math.sin(swordPulseBase + (o.x + o.y) * 0.01) * 0.04;
-        item.img.setScale(sc);
-        item.img.rotation = Math.sin(bobBase + (o.x + o.y) * 0.008) * 0.07;
+        item.img.setScale(0.54 + Math.sin(swordPulseBase + phase) * 0.04);
+        item.img.rotation = Math.sin(bobBase + phase * 0.8) * 0.07;
       } else if (item.kind === 'shield' || item.kind === 'speed_potion') {
-        const sc = 0.56 + Math.sin(swordPulseBase + (o.x + o.y) * 0.01) * 0.035;
-        item.img.setScale(sc);
+        item.img.setScale(0.56 + Math.sin(swordPulseBase + phase) * 0.035);
         item.img.rotation = item.kind === 'speed_potion' ? Math.sin(bobBase * 0.8 + o.x * 0.01) * 0.06 : 0;
       } else {
-        const baseScale = 0.68;
-        item.img.setScale(baseScale + Math.sin(swordPulseBase + (o.x + o.y) * 0.015) * 0.04);
+        item.img.setScale(0.68 + Math.sin(swordPulseBase + phase * 1.5) * 0.04);
       }
     });
 
@@ -1501,17 +1624,12 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   _renderTransientFx(state, dt) {
-    let hasBossTelegraph = false;
-    state.enemies?.forEach((e) => {
-      if (e.isBoss && e.telegraphTimer > 0 && e.telegraphRadius > 0) hasBossTelegraph = true;
-    });
-
     let hasBuffTimers = false;
     state.players?.forEach((p) => {
       if (p.alive && ((p.shieldCount > 0 && p.shieldTimer > 0) || p.speedBoostTimer > 0)) hasBuffTimers = true;
     });
 
-    const hasActiveFx = hasBossTelegraph || hasBuffTimers || this.transientRings.length > 0 || this.slashArcs.length > 0;
+    const hasActiveFx = hasBuffTimers || this.transientRings.length > 0 || this.slashArcs.length > 0;
     if (!hasActiveFx) {
       if (!this.fxCleared) {
         this.fxGraphics.clear();
@@ -1536,13 +1654,16 @@ export class ArenaScene extends Phaser.Scene {
         const spPct = p.speedBoostTimer > 0 ? Math.max(0, Math.min(1, p.speedBoostTimer / 4.0)) : 0;
 
         if (shPct > 0) {
-          const r = 34 * sc;
-          this.fxGraphics.lineStyle(3.2, 0x0f172a, 0.55);
+          const r = 36 * sc;
+          const endAng = -HALF_PI + TWO_PI * shPct;
+          this.fxGraphics.lineStyle(3.4, 0x082f49, 0.6);
           this.fxGraphics.strokeCircle(cx, cy, r);
-          this.fxGraphics.lineStyle(2.6, 0x38bdf8, 0.92);
+          this.fxGraphics.lineStyle(2.8, 0x22d3ee, 0.95);
           this.fxGraphics.beginPath();
-          this.fxGraphics.arc(cx, cy, r, -HALF_PI, -HALF_PI + TWO_PI * shPct, false);
+          this.fxGraphics.arc(cx, cy, r, -HALF_PI, endAng, false);
           this.fxGraphics.strokePath();
+          this.fxGraphics.fillStyle(0xfef08a, 0.95);
+          this.fxGraphics.fillCircle(cx + Math.cos(endAng) * r, cy + Math.sin(endAng) * r, 2.6 * sc);
         }
         if (spPct > 0) {
           const r = (shPct > 0 ? 28.5 : 33) * sc;
@@ -1552,19 +1673,6 @@ export class ArenaScene extends Phaser.Scene {
           this.fxGraphics.beginPath();
           this.fxGraphics.arc(cx, cy, r, -HALF_PI, -HALF_PI + TWO_PI * spPct, false);
           this.fxGraphics.strokePath();
-        }
-      });
-    }
-
-    // Boss AoE telegraph danger indicators
-    if (hasBossTelegraph) {
-      state.enemies?.forEach((e) => {
-        if (e.isBoss && e.telegraphTimer > 0 && e.telegraphRadius > 0) {
-          const pct = Math.max(0, Math.min(1, 1 - e.telegraphTimer / 1.35));
-          this.fxGraphics.fillStyle(0xef4444, 0.14 + pct * 0.14);
-          this.fxGraphics.fillCircle(e.telegraphX, e.telegraphY, e.telegraphRadius * pct);
-          this.fxGraphics.lineStyle(3, 0xef4444, 0.85);
-          this.fxGraphics.strokeCircle(e.telegraphX, e.telegraphY, e.telegraphRadius);
         }
       });
     }
@@ -1627,16 +1735,57 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   _renderSafeZone(state, localId) {
-    const safeRadius = state?.safeRadius || 4200;
+    const safeRadius = state?.safeRadius || ARENA_RADIUS;
     if (!this.safeZoneGraphics) {
       this.safeZoneGraphics = this.add.graphics();
       this.safeZoneGraphics.setDepth(4);
+      this.safeArrowGraphics = this.add.graphics();
+      this.safeArrowGraphics.setDepth(5);
     }
-    this.safeZoneGraphics.clear();
-    this.safeZoneGraphics.lineStyle(6, 0xef4444, 0.85);
-    this.safeZoneGraphics.strokeCircle(0, 0, safeRadius);
-    this.safeZoneGraphics.lineStyle(2, 0xfca5a5, 0.4);
-    this.safeZoneGraphics.strokeCircle(0, 0, safeRadius + 12);
+
+    if (safeRadius >= ARENA_RADIUS - 10) {
+      if (!this._safeRingCleared) {
+        this.safeZoneGraphics.clear();
+        this._safeRingCleared = true;
+        this._lastSafeRadius = null;
+      }
+    } else if (this._lastSafeRadius === null || Math.abs(safeRadius - this._lastSafeRadius) >= 4) {
+      this._safeRingCleared = false;
+      this._lastSafeRadius = safeRadius;
+      this.safeZoneGraphics.clear();
+      this.safeZoneGraphics.lineStyle(6, 0xef4444, 0.85);
+      this.safeZoneGraphics.strokeCircle(0, 0, safeRadius);
+      this.safeZoneGraphics.lineStyle(2, 0xfca5a5, 0.4);
+      this.safeZoneGraphics.strokeCircle(0, 0, safeRadius + 12);
+    }
+
+    const localView = this.playerViews.get(localId);
+    const lp = state?.players?.get(localId);
+    let drawArrow = false;
+    if (localView && lp?.alive) {
+      const px = localView.container.x;
+      const py = localView.container.y;
+      const dist = Math.hypot(px, py);
+      if (dist > safeRadius - 120 && safeRadius < ARENA_RADIUS - 10) {
+        drawArrow = true;
+        this._safeArrowCleared = false;
+        this.safeArrowGraphics.clear();
+        const angToCenter = Math.atan2(-py, -px);
+        const guideDist = 92 * (lp.scale || 1);
+        const tipX = px + Math.cos(angToCenter) * (guideDist + 16);
+        const tipY = py + Math.sin(angToCenter) * (guideDist + 16);
+        const leftX = px + Math.cos(angToCenter + 0.14) * guideDist;
+        const leftY = py + Math.sin(angToCenter + 0.14) * guideDist;
+        const rightX = px + Math.cos(angToCenter - 0.14) * guideDist;
+        const rightY = py + Math.sin(angToCenter - 0.14) * guideDist;
+        this.safeArrowGraphics.fillStyle(0x22d3ee, 0.92);
+        this.safeArrowGraphics.fillTriangle(tipX, tipY, leftX, leftY, rightX, rightY);
+      }
+    }
+    if (!drawArrow && !this._safeArrowCleared) {
+      this.safeArrowGraphics.clear();
+      this._safeArrowCleared = true;
+    }
   }
 
   _renderBigThreatPointers(state, localId, timeMs) {

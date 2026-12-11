@@ -27,7 +27,7 @@ import {
   ShopModal,
 } from './components/Modals.jsx';
 import { crazyGames } from './crazygames/CrazyGamesSDK.js';
-import { ARENA_MAPS } from './data/gameConfig.js';
+import { ARENA_MAPS, FINAL_SHOWDOWN_REMAINING_SECONDS, ZONE_SHRINK_AT_REMAINING_SECONDS } from './data/gameConfig.js';
 import { recordLeaderboardResult } from './data/LocalLeaderboard.js';
 import { applyMatchRewards, createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
 import { multiplayerClient } from './multiplayer/MultiplayerClient.js';
@@ -51,6 +51,7 @@ export default function App() {
   const [joiningOnline, setJoiningOnline] = useState(false);
   const [hud, setHud] = useState(null);
   const [deathData, setDeathData] = useState(null);
+  const [killerSpotlight, setKillerSpotlight] = useState(null);
   const [paused, setPaused] = useState(false);
   const [killFeed, setKillFeed] = useState([]);
   const [killConfirm, setKillConfirm] = useState(null);
@@ -69,9 +70,42 @@ export default function App() {
   const sceneRef = useRef(null);
   const bannerTimerRef = useRef(null);
   const killConfirmTimerRef = useRef(null);
+  const deathRevealTimerRef = useRef(null);
+  const announcedPhaseRef = useRef('safe');
   const boostRef = useRef(false);
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
   const profileRef = useRef(profile);
   profileRef.current = profile;
+
+  const clearDeathDelay = useCallback(() => {
+    if (deathRevealTimerRef.current) {
+      clearTimeout(deathRevealTimerRef.current);
+      deathRevealTimerRef.current = null;
+    }
+    setKillerSpotlight(null);
+    sceneRef.current?.setSpectateTarget?.(null);
+  }, []);
+
+  const triggerDelayedGameOver = useCallback(
+    (payload, { isLocal = false } = {}) => {
+      clearDeathDelay();
+      setDeathData(null);
+      setKillerSpotlight({ ...payload, key: `${Date.now()}_${Math.random()}` });
+      sceneRef.current?.setSpectateTarget?.(payload?.killerId || null);
+
+      deathRevealTimerRef.current = setTimeout(() => {
+        deathRevealTimerRef.current = null;
+        setKillerSpotlight(null);
+        sceneRef.current?.setSpectateTarget?.(null);
+        if (isLocal && payload?.canRespawn !== false && localSimRef.current) {
+          localSimRef.current.paused = true;
+        }
+        setDeathData(payload);
+      }, 2000);
+    },
+    [clearDeathDelay]
+  );
 
   const updateProfile = useCallback((nextProfile) => {
     setProfile(nextProfile);
@@ -128,6 +162,7 @@ export default function App() {
         }
         localSimRef.current = null;
         boostRef.current = false;
+        clearDeathDelay();
         setDeathData(null);
         setPaused(false);
         setKillFeed([]);
@@ -145,16 +180,16 @@ export default function App() {
         return false;
       }
     },
-    [syncRoomToSdk]
+    [syncRoomToSdk, clearDeathDelay]
   );
 
   // Init CrazyGames SDK, Profile, Invite Link Auto-Join, Instant Multiplayer, and Runtime JoinRoom/Auth Listeners
   useEffect(() => {
     let mounted = true;
-    crazyGames.loadingStart();
 
     (async () => {
       await crazyGames.init();
+      crazyGames.loadingStart();
       const [loaded] = await Promise.all([loadPlayerProfile(), soundEngine.restoreCustomMusic()]);
       if (!mounted) return;
       setProfile(loaded);
@@ -267,10 +302,70 @@ export default function App() {
     }, 2400);
   }, []);
 
+  const handleMatchEnded = useCallback(
+    (payload) => {
+      soundEngine.play('victory');
+      crazyGames.gameplayStop();
+      clearDeathDelay();
+      const isVictory = Boolean(payload?.isVictory);
+      const winnerName = payload?.winnerName || 'Blade Champion';
+      const scoreVal = payload?.score ?? 0;
+      const killsVal = payload?.kills ?? 0;
+      const coinsVal = payload?.coins ?? 0;
+      const survVal = payload?.survivalTime ?? payload?.matchTime ?? 300;
+
+      setDeathData({
+        isMatchEnd: true,
+        isVictory,
+        winnerName,
+        winnerCharacterId: payload?.winnerCharacterId || 'crimson_knight',
+        killerName: winnerName,
+        killerCharacterId: payload?.winnerCharacterId || 'crimson_knight',
+        deathMessage: isVictory ? 'You are the #1 Arena Champion!' : `${winnerName} claimed #1 Victory!`,
+        score: scoreVal,
+        survivalTime: survVal,
+        kills: killsVal,
+        coins: coinsVal,
+        canRespawn: false,
+      });
+
+      if (isVictory) {
+        const updated = applyMatchRewards(profileRef.current, {
+          score: scoreVal,
+          survivalTime: survVal,
+          kills: killsVal,
+          bossKills: payload?.bossKills || 0,
+          pvpKills: payload?.pvpKills || 0,
+          coinsEarned: Math.max(40, coinsVal + 50),
+          xpEarned: Math.max(50, Math.floor(scoreVal / 8)),
+        });
+        updateProfile(updated);
+      }
+    },
+    [clearDeathDelay, updateProfile]
+  );
+
+  // Subtle zone shrink (3:00) & final 30s announcements
+  useEffect(() => {
+    if (screen !== 'playing' || hud?.remainingTime == null) {
+      announcedPhaseRef.current = 'safe';
+      return;
+    }
+    const rem = hud.remainingTime;
+    if (rem <= FINAL_SHOWDOWN_REMAINING_SECONDS && announcedPhaseRef.current !== 'final') {
+      announcedPhaseRef.current = 'final';
+      handleBanner('FINAL 30s · Only 1 Survivor Wins!');
+    } else if (rem <= ZONE_SHRINK_AT_REMAINING_SECONDS && rem > FINAL_SHOWDOWN_REMAINING_SECONDS && announcedPhaseRef.current === 'safe') {
+      announcedPhaseRef.current = 'shrinking';
+      handleBanner('Zone Shrinking Started! Move Inside!');
+    }
+  }, [screen, hud?.remainingTime, handleBanner]);
+
   useEffect(() => {
     return () => {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
       if (killConfirmTimerRef.current) clearTimeout(killConfirmTimerRef.current);
+      if (deathRevealTimerRef.current) clearTimeout(deathRevealTimerRef.current);
     };
   }, []);
 
@@ -299,7 +394,7 @@ export default function App() {
     const unsubKilled = multiplayerClient.on('player_killed', (payload) => {
       soundEngine.play('playerDeath');
       crazyGames.gameplayStop();
-      setDeathData(payload);
+      triggerDelayedGameOver(payload, { isLocal: false });
 
       const updated = applyMatchRewards(profileRef.current, {
         score: payload.score,
@@ -318,15 +413,12 @@ export default function App() {
     });
 
     const unsubMatchEnded = multiplayerClient.on('match_ended', (payload) => {
-      soundEngine.play('victory');
-      crazyGames.gameplayStop();
-      setDeathData({
-        killerName: 'Match Time Limit (5m)',
-        deathMessage: '5-minute match concluded! Well fought.',
-        score: hud?.score || 1500,
-        survivalTime: payload?.matchTime || 300,
-        kills: hud?.kills || 0,
-        coins: hud?.coins || 60,
+      const latestHud = hudRef.current;
+      handleMatchEnded({
+        ...payload,
+        score: payload?.score ?? latestHud?.score ?? 0,
+        kills: payload?.kills ?? latestHud?.kills ?? 0,
+        coins: payload?.coins ?? latestHud?.coins ?? 0,
       });
     });
 
@@ -337,7 +429,7 @@ export default function App() {
       unsubMatchEnded?.();
       unsubLeave?.();
     };
-  }, [updateProfile, handleBanner]);
+  }, [updateProfile, handleBanner, triggerDelayedGameOver, clearDeathDelay, handleMatchEnded]);
 
   const getJoinOptions = (mapId, overrideName) => ({
     username: overrideName || profile.username,
@@ -355,6 +447,7 @@ export default function App() {
     (mapId, overrideName) => {
       multiplayerClient.leave();
       setIsMultiplayer(false);
+      clearDeathDelay();
       setDeathData(null);
       setPaused(false);
       setKillFeed([]);
@@ -379,7 +472,7 @@ export default function App() {
         onKilled: (payload) => {
           soundEngine.play('playerDeath');
           crazyGames.gameplayStop();
-          setDeathData(payload);
+          triggerDelayedGameOver(payload, { isLocal: true });
 
           const pSnap = localSimRef.current?.players?.get(localSimRef.current.localId);
           const updated = applyMatchRewards(profileRef.current, {
@@ -402,13 +495,17 @@ export default function App() {
             bossKills: payload.bossKills,
           });
         },
+        onMatchEnded: (payload) => {
+          handleMatchEnded(payload);
+        },
       });
 
+      announcedPhaseRef.current = 'safe';
       setActiveModal(null);
       setScreen('playing');
       crazyGames.gameplayStart();
     },
-    [profile, handleBanner, updateProfile]
+    [profile, handleBanner, updateProfile, clearDeathDelay, triggerDelayedGameOver, handleMatchEnded]
   );
 
   // Single-click Online Play (joins open online room or creates one filled with fake online players)
@@ -428,6 +525,7 @@ export default function App() {
       if (room) {
         localSimRef.current = null;
         boostRef.current = false;
+        clearDeathDelay();
         setIsMultiplayer(true);
         setSelectedMap(room.state?.mapId || randomMap);
         setDeathData(null);
@@ -496,17 +594,26 @@ export default function App() {
     });
   };
 
-  const handleTogglePause = () => {
+  const handleTogglePause = useCallback(() => {
     soundEngine.play('click');
     setPaused((prev) => {
       const next = !prev;
       if (localSimRef.current) localSimRef.current.paused = next;
       return next;
     });
-  };
+  }, []);
+
+  const handleSceneReady = useCallback((scene) => {
+    sceneRef.current = scene;
+  }, []);
+
+  const handleBoostChange = useCallback((active) => {
+    boostRef.current = Boolean(active);
+  }, []);
 
   const finishLeaveToMenu = async () => {
     boostRef.current = false;
+    clearDeathDelay();
     crazyGames.gameplayStop();
     crazyGames.leftRoom();
     localSimRef.current = null;
@@ -559,6 +666,7 @@ export default function App() {
       if (!room) return false;
       localSimRef.current = null;
       boostRef.current = false;
+      clearDeathDelay();
       setIsMultiplayer(true);
       setSelectedMap(room.state?.mapId || chosenMap);
       setDeathData(null);
@@ -636,6 +744,7 @@ export default function App() {
       const waitSec = Math.min(90, nextRespawns * 25 + Math.floor(survivalSec / 60) * 15);
       setAdCooldownUntil(Date.now() + waitSec * 1000);
     }
+    clearDeathDelay();
     setDeathData(null);
     setAdNotice('');
     if (isMultiplayer) {
@@ -878,23 +987,20 @@ export default function App() {
             onKillConfirm={handleKillConfirm}
             onBanner={handleBanner}
             onTogglePause={handleTogglePause}
-            onSceneReady={(scene) => {
-              sceneRef.current = scene;
-            }}
+            onSceneReady={handleSceneReady}
           />
           <InGameHUD
             hud={hud}
             killFeed={killFeed}
             killConfirm={killConfirm}
+            killerSpotlight={killerSpotlight}
             banner={banner}
             paused={paused}
             muted={isMuted}
             canInvite={true}
             onCopyInvite={handleCopyInvite}
             onOpenRoomModal={() => setActiveModal('room')}
-            onBoostChange={(active) => {
-              boostRef.current = Boolean(active);
-            }}
+            onBoostChange={handleBoostChange}
             onTogglePause={handleTogglePause}
             onToggleMute={() => {
               const nextMute = profile.settings.musicEnabled || profile.settings.sfxEnabled;
@@ -920,6 +1026,7 @@ export default function App() {
           adNotice={adNotice}
           onRespawnWithAd={handleWatchAdRespawn}
           onRespawnWithCoins={handleCoinRespawn}
+          onPlayAgain={handlePlayOnline}
           onLeaveArena={handleLeaveMatch}
         />
       )}
