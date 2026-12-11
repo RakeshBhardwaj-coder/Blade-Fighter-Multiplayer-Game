@@ -104,9 +104,10 @@ export const ARENA_MAPS = [
 export const CHARACTERS = [
   {
     id: 'crimson_knight',
-    name: 'Crimson Knight',
-    icon: 'Shield',
-    portrait: '/src/assets/images/char_crimson_knight_1795857455116.jpg',
+    name: 'Crimson Devil',
+    icon: 'Flame',
+    portrait: '/assets/aistudio/player1_91dd2547.png',
+    sprite: '/assets/aistudio/player1_91dd2547.png',
     primaryColor: 0xdc2626,
     secondaryColor: 0x94a3b8,
     visorColor: 0xfbbf24,

@@ -557,7 +557,7 @@ export class LocalSimulation {
         const sizeSlowMult = Math.max(0.65, 1 / (1 + extraBlades * 0.02 + Math.max(0, (p.scale || 1) - 1) * 0.16));
         const potionMult = (p.speedBoostTimer || 0) > 0 ? 1.6 : 1;
         const kingMult = p.isKing ? 1.05 : 1;
-        const effectiveSpeed = meta.speed * sizeSlowMult * potionMult * kingMult;
+        const effectiveSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult * kingMult;
 
         p.vx = dirX * effectiveSpeed;
         p.vy = dirY * effectiveSpeed;

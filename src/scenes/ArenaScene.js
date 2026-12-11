@@ -51,6 +51,14 @@ export class ArenaScene extends Phaser.Scene {
     this.bridge = data?.bridge || this.registry?.get('bridge') || null;
   }
 
+  preload() {
+    for (const ch of CHARACTERS) {
+      if (ch.sprite && !this.textures.exists(`raw_char_${ch.id}`)) {
+        this.load.image(`raw_char_${ch.id}`, ch.sprite);
+      }
+    }
+  }
+
   create() {
     generateGameTextures(this);
 

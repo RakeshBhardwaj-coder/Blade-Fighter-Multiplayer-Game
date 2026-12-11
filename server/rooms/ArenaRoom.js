@@ -593,7 +593,7 @@ export class ArenaRoom extends Room {
         const extraBlades = Math.max(0, (player.swordCount || 2) - 2);
         const sizeSlowMult = Math.max(0.65, 1 / (1 + extraBlades * 0.02 + Math.max(0, (player.scale || 1) - 1) * 0.16));
         const potionMult = (player.speedBoostTimer || 0) > 0 ? 1.6 : 1;
-        const maxSpeed = meta.speed * sizeSlowMult * potionMult;
+        const maxSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult;
         player.vx = meta.inputX * maxSpeed;
         player.vy = meta.inputY * maxSpeed;
         player.x += player.vx * dt;

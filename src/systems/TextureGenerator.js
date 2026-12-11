@@ -669,8 +669,23 @@ export function generateGameTextures(scene) {
     g.destroy();
   }
 
-  // 4. Characters (64x64 top-down cartoon fantasy heroes)
+  // 4. Characters (64x64 top-down cartoon fantasy heroes / custom sprites)
   for (const ch of CHARACTERS) {
+    const rawKey = `raw_char_${ch.id}`;
+    if (ch.sprite && scene.textures.exists(rawKey)) {
+      const sourceImg = scene.textures.get(rawKey).getSourceImage();
+      if (sourceImg) {
+        makeSmoothCanvas(scene, `char_${ch.id}`, 64, 64, (ctx) => {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+          ctx.beginPath();
+          ctx.ellipse(32, 52, 20, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.drawImage(sourceImg, 5, 3, 54, 54);
+        });
+        continue;
+      }
+    }
+
     const g = scene.make.graphics({ x: 0, y: 0, add: false });
     // Shadow
     g.fillStyle(0x000000, 0.35);
