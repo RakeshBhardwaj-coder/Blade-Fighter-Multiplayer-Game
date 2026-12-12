@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Coins,
-  Compass,
-  Flame,
+  Loader2,
+  Map as MapIcon,
   Play,
-  Shield,
   Smile,
   Swords,
   Trophy,
   Users,
   Volume2,
   VolumeX,
-  Loader2,
 } from 'lucide-react';
 import { soundEngine } from './audio/SoundEngine.js';
 import DeathScreen from './components/DeathScreen.jsx';
@@ -48,7 +46,7 @@ import {
   resolveCustomFaceColorTheme,
   setCachedCustomFaceDataUrl,
 } from './systems/FaceCustomizer.js';
-import { DEMO_TUTORIAL_STEPS, LocalSimulation } from './systems/LocalSimulation.js';
+import { LocalSimulation } from './systems/LocalSimulation.js';
 import { sanitizeUsername } from './utils/sanitize.js';
 
 function pickRandomMapId() {
@@ -90,12 +88,6 @@ export default function App() {
   const [respawnCount, setRespawnCount] = useState(0);
   const [adCooldownUntil, setAdCooldownUntil] = useState(0);
   const [nameInput, setNameInput] = useState(() => createDefaultProfile().username);
-  const [tutorialState, setTutorialState] = useState({
-    stepIndex: 0,
-    stepId: 'collect',
-    progress: 0,
-    callout: 'COLLECT SWORDS',
-  });
 
   const localSimRef = useRef(null);
   const sceneRef = useRef(null);
@@ -110,6 +102,8 @@ export default function App() {
   hudRef.current = hud;
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const customFacePreviewRef = useRef(customFacePreview);
+  customFacePreviewRef.current = customFacePreview;
 
   const activeColorTheme = useMemo(() => resolveProfileColorTheme(profile), [profile]);
   const colorThemeRef = useRef(activeColorTheme);
@@ -117,7 +111,7 @@ export default function App() {
 
   const activeMenuMapId = profile.selectedMap || selectedMap || 'deep_moss';
 
-  // Keep live menu background tutorial simulation active on menu and paused while modals are open
+  // Keep live menu background simulation running smoothly while customizing Face, Arena, or Sword
   useEffect(() => {
     if (screen !== 'menu') {
       demoSimRef.current = null;
@@ -125,9 +119,10 @@ export default function App() {
       return;
     }
 
+    const startMap = profileRef.current.selectedMap || selectedMap || 'deep_moss';
     demoSimRef.current = new LocalSimulation({
       mode: 'demo',
-      mapId: activeMenuMapId,
+      mapId: startMap,
       username: profileRef.current.username,
       characterId: profileRef.current.selectedCharacter,
       colorTheme: colorThemeRef.current,
@@ -139,23 +134,25 @@ export default function App() {
     return () => {
       demoSimRef.current = null;
     };
-  }, [screen, activeMenuMapId]);
+  }, [screen]);
 
   useEffect(() => {
-    if (screen !== 'menu' || !demoSimRef.current) return;
-    demoSimRef.current.updateDemoLoadout({
+    if (screen !== 'menu') return;
+    demoSimRef.current?.updateDemoLoadout({
       username: profile.username,
       characterId: profile.selectedCharacter,
       colorTheme: activeColorTheme,
       skinId: profile.selectedSkin,
+      mapId: activeMenuMapId,
     });
-  }, [screen, profile.username, profile.selectedCharacter, activeColorTheme, profile.selectedSkin]);
+    demoSceneRef.current?.setMap?.(activeMenuMapId);
+  }, [screen, profile.username, profile.selectedCharacter, activeColorTheme, profile.selectedSkin, activeMenuMapId]);
 
   useEffect(() => {
     if (demoSimRef.current) {
-      demoSimRef.current.paused = Boolean(activeModal);
+      demoSimRef.current.paused = Boolean(adLoading);
     }
-  }, [activeModal]);
+  }, [adLoading]);
 
 
 
@@ -280,7 +277,9 @@ export default function App() {
       soundEngine.applySettings(loaded.settings);
       setSdkMuted(Boolean(crazyGames.muteAudio));
       renderAndCacheCustomFaceDataUrl(loaded.customFace).then((url) => {
-        if (mounted) setCustomFacePreview(url);
+        if (!mounted) return;
+        setCustomFacePreview(url);
+        demoSceneRef.current?.setCustomFaceTexture?.(url, Boolean(loaded.customFace?.enabled));
       });
       crazyGames.loadingStop();
 
@@ -889,25 +888,25 @@ export default function App() {
 
   return (
     <div className="relative w-full h-full bg-[#0B0F17] text-slate-100 overflow-hidden select-none">
-      {/* Main Menu with Live Interactive Tutorial Background */}
+      {/* Main Menu with Live Interactive Arena Preview */}
       {screen === 'menu' && (
         <div className="relative w-full h-full flex flex-col justify-between overflow-hidden">
-          {/* Live Phaser Game Running in Background as Visual Tutorial */}
+          {/* Live Phaser Game Running in Background */}
           <div className="fixed inset-0 z-0 pointer-events-none">
             <GameCanvas
-              key={`menu_demo_${activeMenuMapId}_${customFacePreview ? 'cf' : 'std'}`}
+              key="menu_demo"
               mode="demo"
               mapId={activeMenuMapId}
               localSimRef={demoSimRef}
               colorThemeRef={colorThemeRef}
+              customFaceEnabled={Boolean(profile.customFace?.enabled)}
               reducedParticles={profile.settings.reducedParticles}
               orientationPref="landscape"
               isDemo={true}
-              onTutorialUpdate={setTutorialState}
               onSceneReady={handleDemoSceneReady}
             />
             {/* Edge-weighted vignette keeps center arena crystal-clear while ensuring readable top/bottom UI contrast */}
-            <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_46%,rgba(11,15,23,0.06)_0%,rgba(11,15,23,0.38)_64%,rgba(11,15,23,0.88)_100%)]" />
+            <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_46%,rgba(11,15,23,0.04)_0%,rgba(11,15,23,0.34)_64%,rgba(11,15,23,0.88)_100%)]" />
           </div>
 
           {/* Top Left Coins + Top Right Audio & Leaderboard Quick Controls */}
@@ -959,139 +958,116 @@ export default function App() {
             </div>
           </div>
 
-          {/* Main Menu Overlay: Title + Synced Live Tutorial Strip on Top, Open Arena in Center, Play/Loadout Dock at Bottom */}
-          <main className="relative z-10 w-full flex-1 min-h-0 max-w-2xl mx-auto px-3 pb-2.5 sm:pb-4 flex flex-col justify-between items-center text-center pointer-events-none">
-            {/* Top: Title + Live Tutorial Strip */}
-            <div className="w-full flex flex-col items-center gap-1.5 sm:gap-2 pt-0.5 shrink-0 pointer-events-auto">
-              <h1 className="font-display font-extrabold text-white tracking-tight leading-none text-2xl sm:text-4xl md:text-5xl text-balance drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)]">
+          {/* Main Menu Overlay: Clean Title at Top, Open Live Arena in Center, Icon Selectors + Play Dock at Bottom */}
+          <main className="relative z-10 w-full flex-1 min-h-0 max-w-xl mx-auto px-3 pb-3 sm:pb-5 flex flex-col justify-between items-center text-center pointer-events-none">
+            <div className="w-full flex flex-col items-center pt-1 sm:pt-2 shrink-0">
+              <h1 className="font-display font-extrabold text-white tracking-tight leading-none text-3xl sm:text-5xl text-balance drop-shadow-[0_4px_18px_rgba(0,0,0,0.88)]">
                 Blade <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">Fight</span>
               </h1>
-
-              {/* Synced Live Tutorial Guide showing what the background demo is demonstrating right now */}
-              {(() => {
-                const activeIdx = tutorialState?.stepIndex ?? 0;
-                const activeStep = DEMO_TUTORIAL_STEPS[activeIdx] || DEMO_TUTORIAL_STEPS[0];
-                const stepIcons = [Swords, Shield, Flame, Compass];
-                const ActiveIcon = stepIcons[activeIdx] || Swords;
-
-                return (
-                  <div className="w-full max-w-xl bg-[#0B0F17]/82 backdrop-blur-md border border-white/14 rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 shadow-xl text-left">
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ActiveIcon className="w-4 h-4 text-orange-400 shrink-0" />
-                        <div className="min-w-0 flex items-baseline gap-1.5 truncate">
-                          <span className="text-[11px] sm:text-xs font-display font-bold text-orange-300 whitespace-nowrap shrink-0">
-                            How to Play · {activeStep.num}. {activeStep.title}
-                          </span>
-                          <span className="hidden sm:inline text-slate-500" aria-hidden="true">—</span>
-                          <span className="hidden sm:inline text-xs text-slate-200 truncate">
-                            {activeStep.hint}
-                          </span>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-mono-num text-slate-400 whitespace-nowrap shrink-0">
-                        {activeIdx + 1}/{DEMO_TUTORIAL_STEPS.length}
-                      </span>
-                    </div>
-
-                    {/* Mobile 1-line hint */}
-                    <p className="sm:hidden text-[11px] text-slate-200 leading-snug mb-1.5">
-                      {activeStep.hint}
-                    </p>
-
-                    {/* Clickable 4-Step Segmented Tutorial Controls */}
-                    <div className="grid grid-cols-4 gap-1 [@media(max-height:520px)]:hidden">
-                      {DEMO_TUTORIAL_STEPS.map((st, idx) => {
-                        const isActive = idx === activeIdx;
-                        return (
-                          <button
-                            key={st.id}
-                            type="button"
-                            onClick={() => {
-                              soundEngine.unlock();
-                              soundEngine.play('click');
-                              demoSimRef.current?.setTutorialStep?.(idx);
-                              setTutorialState({
-                                stepIndex: idx,
-                                stepId: st.id,
-                                progress: 0,
-                              });
-                            }}
-                            className={`relative overflow-hidden rounded-lg px-1.5 py-1.5 text-center transition cursor-pointer border ${
-                              isActive
-                                ? 'bg-orange-500/20 border-orange-400/70 text-white'
-                                : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
-                            }`}
-                          >
-                            <div className="text-[10px] sm:text-[11px] font-semibold truncate whitespace-nowrap">
-                              <span className="font-mono-num text-orange-400 mr-1">{st.num}</span>
-                              {st.title}
-                            </div>
-                            {isActive && (
-                              <div className="absolute inset-x-0 bottom-0 h-0.5 bg-white/10">
-                                <div
-                                  className="h-full bg-gradient-to-r from-orange-400 to-amber-300 transition-[width] duration-100"
-                                  style={{ width: `${Math.round((tutorialState?.progress || 0) * 100)}%` }}
-                                />
-                              </div>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })()}
             </div>
 
-            {/* Center Viewing Window: Intentionally Open so players see the Live Tutorial Arena in action */}
-            <div className="flex-1 min-h-[110px] w-full pointer-events-none" aria-hidden="true" />
+            {/* Center Viewing Window: Unobstructed Live Preview Arena */}
+            <div className="flex-1 min-h-[140px] w-full pointer-events-none" aria-hidden="true" />
 
-            {/* Bottom Control Dock: Loadout Selectors, Name + Play, Play with Friends, Audio */}
-            <div className="w-full max-w-md bg-[#0B0F17]/84 backdrop-blur-md border border-white/14 rounded-2xl p-2.5 sm:p-3 shadow-2xl space-y-2 shrink-0 pointer-events-auto">
-              {/* Selectors Row: Face, Arena, Sword */}
+            {/* Bottom Control Dock: Icon Selectors (Face / Arena / Sword), Name + Play, Play with Friends, Audio */}
+            <div className="w-full max-w-md bg-[#0B0F17]/84 backdrop-blur-md border border-white/14 rounded-2xl p-2.5 sm:p-3 shadow-2xl space-y-2.5 shrink-0 pointer-events-auto">
+              {/* Visual Icon Selectors Row: Face, Arena, Sword */}
               {(() => {
                 const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
                 const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
                 const currentMap = ARENA_MAPS.find((m) => m.id === activeMenuMapId) || ARENA_MAPS[0];
                 const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
+                const swordCell = currentSkin?.spriteCell || { row: 1, col: 0 };
+                const swordColPct = SWORD_SHEET_COLS > 1 ? (swordCell.col / (SWORD_SHEET_COLS - 1)) * 100 : 0;
+                const swordRowPct = SWORD_SHEET_ROWS > 1 ? (swordCell.row / (SWORD_SHEET_ROWS - 1)) * 100 : 0;
+                const swordEdgeHex = `#${(currentSkin?.edgeColor || 0xf59e0b).toString(16).padStart(6, '0')}`;
 
                 return (
-                  <div className="w-full grid grid-cols-3 gap-1.5">
+                  <div className="w-full grid grid-cols-3 gap-2">
                     <button
                       type="button"
-                      onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('face'); }}
-                      className="bg-white/5 hover:bg-white/12 border border-white/12 rounded-xl px-2 py-1.5 flex items-center justify-center gap-1.5 cursor-pointer transition min-w-0"
+                      onClick={() => {
+                        soundEngine.unlock();
+                        soundEngine.play('click');
+                        setActiveModal('face');
+                      }}
+                      title={`Face: ${faceEnabled ? 'Custom Face' : activeChar.name}`}
+                      aria-label="Choose Face"
+                      className="group bg-white/6 hover:bg-white/14 border border-white/12 hover:border-orange-400/60 rounded-xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
-                      <span className="w-5 h-5 rounded-full overflow-hidden border border-orange-400/70 bg-black/50 flex items-center justify-center shrink-0">
+                      <span className="w-10 h-10 rounded-full overflow-hidden border-2 border-orange-400/75 bg-[#0B0F17] flex items-center justify-center shadow-md group-hover:scale-105 transition-transform shrink-0">
                         {faceEnabled ? (
-                          <img src={customFacePreview} alt="Face" className="w-4 h-4 object-contain" />
+                          <img src={customFacePreview} alt="Face" className="w-8 h-8 object-contain" />
                         ) : activeChar.portrait ? (
-                          <img src={activeChar.portrait} alt={activeChar.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                          <img
+                            src={activeChar.portrait}
+                            alt={activeChar.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
-                          <Smile className="w-3.5 h-3.5 text-orange-400" />
+                          <Smile className="w-5 h-5 text-orange-400" />
                         )}
                       </span>
-                      <div className="text-left min-w-0">
-                        <div className="text-[10px] text-orange-400 font-semibold leading-none">Face</div>
-                        <div className="font-bold text-xs text-white truncate">{faceEnabled ? 'Custom' : activeChar.name}</div>
-                      </div>
+                      <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap leading-none">
+                        Face
+                      </span>
                     </button>
+
                     <button
                       type="button"
-                      onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('arenas'); }}
-                      className="bg-white/5 hover:bg-white/12 border border-white/12 rounded-xl px-2 py-1.5 text-center cursor-pointer transition min-w-0"
+                      onClick={() => {
+                        soundEngine.unlock();
+                        soundEngine.play('click');
+                        setActiveModal('arenas');
+                      }}
+                      title={`Arena: ${currentMap.name}`}
+                      aria-label="Choose Arena"
+                      className="group bg-white/6 hover:bg-white/14 border border-white/12 hover:border-emerald-400/60 rounded-xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
-                      <div className="text-[10px] text-orange-400 font-semibold leading-none">Arena</div>
-                      <div className="font-bold text-xs text-white truncate mt-0.5">{currentMap.name}</div>
+                      <span
+                        className="relative w-10 h-10 rounded-xl overflow-hidden border-2 border-emerald-400/70 bg-[#0B0F17] flex items-center justify-center shadow-md group-hover:scale-105 transition-transform shrink-0"
+                        style={{
+                          backgroundColor: currentMap.bgPrimary,
+                          backgroundImage: currentMap.texturePath ? `url('${currentMap.texturePath}')` : undefined,
+                          backgroundSize: '48px 48px',
+                        }}
+                      >
+                        <span className="absolute inset-0 bg-black/20" />
+                        <MapIcon className="relative w-4 h-4 text-emerald-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap leading-none">
+                        Arena
+                      </span>
                     </button>
+
                     <button
                       type="button"
-                      onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('armory'); }}
-                      className="bg-white/5 hover:bg-white/12 border border-white/12 rounded-xl px-2 py-1.5 text-center cursor-pointer transition min-w-0"
+                      onClick={() => {
+                        soundEngine.unlock();
+                        soundEngine.play('click');
+                        setActiveModal('armory');
+                      }}
+                      title={`Sword: ${currentSkin.name}`}
+                      aria-label="Choose Sword"
+                      className="group bg-white/6 hover:bg-white/14 border border-white/12 hover:border-amber-400/60 rounded-xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
-                      <div className="text-[10px] text-orange-400 font-semibold leading-none">Sword</div>
-                      <div className="font-bold text-xs text-white truncate mt-0.5">{currentSkin.name}</div>
+                      <span
+                        className="w-10 h-10 rounded-xl overflow-hidden border-2 border-amber-400/70 bg-[#0B0F17] flex items-center justify-center p-1 shadow-md group-hover:scale-105 transition-transform shrink-0"
+                        style={{ boxShadow: `inset 0 0 12px ${swordEdgeHex}44` }}
+                      >
+                        <span
+                          className="h-full aspect-[177/288] bg-no-repeat drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]"
+                          style={{
+                            backgroundImage: `url('${SWORD_SPRITE_SHEET_PATH}')`,
+                            backgroundSize: `${SWORD_SHEET_COLS * 100}% ${SWORD_SHEET_ROWS * 100}%`,
+                            backgroundPosition: `${swordColPct}% ${swordRowPct}%`,
+                          }}
+                        />
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap leading-none">
+                        Sword
+                      </span>
                     </button>
                   </div>
                 );
@@ -1243,6 +1219,7 @@ export default function App() {
             localSimRef={localSimRef}
             boostRef={boostRef}
             colorThemeRef={colorThemeRef}
+            customFaceEnabled={Boolean(profile.customFace?.enabled)}
             reducedParticles={profile.settings.reducedParticles}
             orientationPref={profile.settings.orientationPref}
             onHudUpdate={setHud}
@@ -1350,24 +1327,45 @@ export default function App() {
       {activeModal === 'face' && (
         <FaceCustomizerModal
           profile={profile}
+          onLivePreviewChange={(previewUrl, detectedTheme) => {
+            demoSceneRef.current?.setCustomFaceTexture?.(previewUrl, true);
+            if (detectedTheme) {
+              demoSimRef.current?.updateDemoLoadout({ colorTheme: detectedTheme });
+            }
+          }}
           onSaveCustomFace={(nextCustomFace, previewDataUrl) => {
             soundEngine.play('levelUp');
-            const nextProfile = { ...profile, customFace: nextCustomFace };
+            const nextProfile = { ...profileRef.current, customFace: nextCustomFace };
+            profileRef.current = nextProfile;
             updateProfile(nextProfile);
             if (nextCustomFace.enabled && previewDataUrl) {
               setCachedCustomFaceDataUrl(previewDataUrl);
+              customFacePreviewRef.current = previewDataUrl;
               setCustomFacePreview(previewDataUrl);
+              demoSceneRef.current?.setCustomFaceTexture?.(previewDataUrl, true);
               renderAndCacheCustomFaceDataUrl(nextCustomFace).then((url) => {
-                if (url) setCustomFacePreview(url);
+                if (url) {
+                  customFacePreviewRef.current = url;
+                  setCustomFacePreview(url);
+                  demoSceneRef.current?.setCustomFaceTexture?.(url, true);
+                }
               });
             } else {
               setCachedCustomFaceDataUrl(null);
+              customFacePreviewRef.current = null;
               setCustomFacePreview(null);
+              demoSceneRef.current?.setCustomFaceTexture?.(null, false);
               renderAndCacheCustomFaceDataUrl(nextCustomFace);
             }
           }}
           onClose={() => {
             setActiveModal(null);
+            const savedEnabled = Boolean(profileRef.current?.customFace?.enabled);
+            demoSceneRef.current?.setCustomFaceTexture?.(
+              savedEnabled ? customFacePreviewRef.current : null,
+              savedEnabled
+            );
+            demoSimRef.current?.updateDemoLoadout({ colorTheme: resolveProfileColorTheme(profileRef.current) });
           }}
         />
       )}

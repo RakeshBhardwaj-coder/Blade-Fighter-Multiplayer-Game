@@ -20,37 +20,6 @@ function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
-export const DEMO_TUTORIAL_STEPS = [
-  {
-    id: 'collect',
-    num: '01',
-    title: 'Collect Blades',
-    hint: 'Move (WASD / Drag) to gather glowing swords and coins',
-    duration: 5.5,
-  },
-  {
-    id: 'powerups',
-    num: '02',
-    title: 'Grab Power-Ups',
-    hint: 'Pick up Shields to block hits and Potions for speed',
-    duration: 5.0,
-  },
-  {
-    id: 'clash',
-    num: '03',
-    title: 'Nitro & Clash',
-    hint: 'Hold Nitro (Space) and strike smaller green-level foes',
-    duration: 6.0,
-  },
-  {
-    id: 'dodge',
-    num: '04',
-    title: 'Dodge Bigger Rivals',
-    hint: 'Watch red warning arrows and weave away until you grow',
-    duration: 5.5,
-  },
-];
-
 export class LocalSimulation {
   constructor({ mode, mapId, username, characterId, colorTheme, skinId, shopUpgrades, deathMessage, publicKillAnnounce, onFx, onLevelUp, onKilled, onMatchEnded }) {
     this.mode = mode || 'solo';
@@ -91,11 +60,6 @@ export class LocalSimulation {
     this.localDeathTimer = 0;
     this.pendingDeathPayload = null;
 
-    this.demoStepIndex = 0;
-    this.demoStepElapsed = 0;
-    this.demoTarget = null;
-    this.demoCallout = '';
-
     const localSpawn = this.isDemo ? { x: -80, y: 20 } : this._findSafeSpawnPoint(this.localId);
     const charCfg = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
     this._createPlayer(this.localId, {
@@ -116,12 +80,12 @@ export class LocalSimulation {
       const lp = this.players.get(this.localId);
       const lMeta = this.playerMeta.get(this.localId);
       if (lp && lMeta) {
-        lp.swordCount = 3;
-        lp.hp = 3;
-        lp.maxHp = 3;
+        lp.swordCount = 4;
+        lp.hp = 4;
+        lp.maxHp = 4;
         lp.invulnTimer = 0.2;
-        lMeta.weapons.orbit = 3;
-        lp.weaponsCsv = 'orbit:3';
+        lMeta.weapons.orbit = 4;
+        lp.weaponsCsv = 'orbit:4';
         this._recalcPlayerScale(lp);
       }
     }
@@ -153,12 +117,11 @@ export class LocalSimulation {
         const botP = this.players.get(botId);
         const botMeta = this.playerMeta.get(botId);
         if (botP && botMeta) {
-          // Keep 1 bigger titan rival and several smaller prey rivals for clear tutorial demonstrations
-          const targetSwords = i === 0 ? 8 : i === 1 ? 4 : 1 + (i % 2);
+          const targetSwords = i === 0 ? 7 : i === 1 ? 4 : 1 + (i % 2);
           botP.swordCount = targetSwords;
           botP.hp = targetSwords;
           botP.maxHp = targetSwords;
-          botP.level = i === 0 ? 4 : 1;
+          botP.level = i === 0 ? 3 : 1;
           botP.invulnTimer = 0.2;
           botMeta.weapons.orbit = targetSwords;
           botP.weaponsCsv = `orbit:${targetSwords}`;
@@ -168,23 +131,22 @@ export class LocalSimulation {
     }
 
     if (this.isDemo) {
-      // Focused demonstration theater right around center so tutorial targets are always on-screen
-      for (let i = 0; i < 26; i++) {
+      // Focused showcase arena around center
+      for (let i = 0; i < 24; i++) {
         const ang = Math.random() * Math.PI * 2;
         const dist = 110 + Math.sqrt(Math.random()) * 780;
         this._spawnOrb(i % 4 === 0 ? 'coin_large' : 'coin', Math.cos(ang) * dist, Math.sin(ang) * dist, i % 4 === 0 ? 15 : 5);
       }
-      for (let i = 0; i < 48; i++) {
+      for (let i = 0; i < 44; i++) {
         const ang = Math.random() * Math.PI * 2;
         const dist = 90 + Math.sqrt(Math.random()) * 780;
         this._spawnOrb('sword', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
       }
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2;
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
         const dist = 180 + (i % 2) * 210;
         this._spawnOrb(i % 2 === 0 ? 'shield' : 'speed_potion', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
       }
-      this._seedDemoStepTargets(0);
     } else {
       // Scatter mid and large coins across the arena (no blue XP pills)
       for (let i = 0; i < 78; i++) {
@@ -313,8 +275,9 @@ export class LocalSimulation {
     }
   }
 
-  updateDemoLoadout({ username, characterId, colorTheme, skinId } = {}) {
+  updateDemoLoadout({ username, characterId, colorTheme, skinId, mapId } = {}) {
     if (!this.isDemo) return;
+    if (mapId) this.mapId = mapId;
     const p = this.players.get(this.localId);
     if (!p) return;
     if (username) {
@@ -323,292 +286,106 @@ export class LocalSimulation {
     if (characterId) p.characterId = characterId;
     if (colorTheme !== undefined) p.colorTheme = colorTheme;
     if (skinId) p.skinId = skinId;
-  }
 
-  getTutorialState() {
-    const step = DEMO_TUTORIAL_STEPS[this.demoStepIndex] || DEMO_TUTORIAL_STEPS[0];
-    const progress = Math.max(0, Math.min(1, this.demoStepElapsed / Math.max(1, step.duration)));
-    return {
-      stepIndex: this.demoStepIndex,
-      stepId: step.id,
-      progress,
-      target: this.demoTarget,
-      callout: this.demoCallout,
-    };
-  }
-
-  setTutorialStep(index) {
-    if (!this.isDemo) return;
-    const safeIdx = ((index % DEMO_TUTORIAL_STEPS.length) + DEMO_TUTORIAL_STEPS.length) % DEMO_TUTORIAL_STEPS.length;
-    this.demoStepIndex = safeIdx;
-    this.demoStepElapsed = 0;
-    this._seedDemoStepTargets(safeIdx);
-  }
-
-  _seedDemoStepTargets(stepIndex) {
-    const p = this.players.get(this.localId);
-    if (!p || !p.alive) return;
-
-    if (stepIndex === 0) {
-      // Ensure 3 collectible sword orbs sit right ahead for an obvious pickup sequence
-      const baseAng = Math.atan2(-p.y, -p.x) || 0.35;
-      for (let i = 0; i < 3; i++) {
-        const ang = baseAng + (i - 1) * 0.45;
-        const d = 140 + i * 55;
-        this._spawnOrb('sword', clamp(p.x + Math.cos(ang) * d, -780, 780), clamp(p.y + Math.sin(ang) * d, -780, 780), 1, 14);
-      }
-      if (p.swordCount > 7) {
-        p.swordCount = 3;
-        p.hp = 3;
-        p.maxHp = 3;
-        this._recalcPlayerScale(p);
-      }
-    } else if (stepIndex === 1) {
-      // Ensure a shield or speed potion is nearby in front of the demo hero
-      const ang = Math.atan2(-p.y, -p.x) + 0.3;
-      const d = 175;
-      this._spawnOrb('shield', clamp(p.x + Math.cos(ang) * d, -760, 760), clamp(p.y + Math.sin(ang) * d, -760, 760), 1, 12);
-      this._spawnOrb('speed_potion', clamp(p.x + Math.cos(ang + 0.7) * (d + 45), -760, 760), clamp(p.y + Math.sin(ang + 0.7) * (d + 45), -760, 760), 1, 12);
-    } else if (stepIndex === 2) {
-      // Make sure hero has at least 4 swords & nitro, and bring a weak target within view
-      if (p.swordCount < 4) {
-        p.swordCount = 4;
-        p.hp = 4;
-        p.maxHp = 4;
-        this._recalcPlayerScale(p);
-      }
-      p.nitro = 100;
-      let hasWeak = false;
-      this.players.forEach((r, rid) => {
-        if (rid !== this.localId && r.alive && r.swordCount < p.swordCount && Math.hypot(r.x - p.x, r.y - p.y) < 380) {
-          hasWeak = true;
-        }
-      });
-      if (!hasWeak) {
-        let candidate = null;
-        this.players.forEach((r, rid) => {
-          if (rid !== this.localId && rid !== 'bot_0') candidate = r;
-        });
-        if (candidate) {
-          const ang = Math.atan2(-p.y, -p.x);
-          candidate.alive = true;
-          candidate.invulnTimer = 0;
-          candidate.swordCount = 2;
-          candidate.hp = 2;
-          candidate.maxHp = 2;
-          candidate.x = clamp(p.x + Math.cos(ang) * 240, -760, 760);
-          candidate.y = clamp(p.y + Math.sin(ang) * 240, -760, 760);
-          this._recalcPlayerScale(candidate);
-        }
-      }
-    } else if (stepIndex === 3) {
-      // Position the strong giant rival nearby so the red warning arrow & dodge are crystal clear
-      const titan = this.players.get('bot_0');
-      if (titan) {
-        titan.alive = true;
-        titan.invulnTimer = 0;
-        const wanted = Math.max(8, (p.swordCount || 3) + 4);
-        titan.swordCount = wanted;
-        titan.hp = wanted;
-        titan.maxHp = wanted;
-        titan.level = Math.max(4, (p.level || 1) + 3);
-        const ang = Math.atan2(p.y, p.x) + 0.5;
-        titan.x = clamp(p.x + Math.cos(ang) * 290, -780, 780);
-        titan.y = clamp(p.y + Math.sin(ang) * 290, -780, 780);
-        this._recalcPlayerScale(titan);
-      }
+    const loadout = computeLoadoutBonuses(p.characterId, p.skinId, this.shopUpgrades);
+    p.swordSizeMult = loadout.swordSizeMult || 1.0;
+    p.swordOrbitSpeed = 4.4 + loadout.spinBonus;
+    p.swordDamage = Math.round(24 * loadout.damageMult);
+    p.moveSpeed = loadout.speed;
+    const meta = this.playerMeta.get(this.localId);
+    if (meta) {
+      meta.speed = loadout.speed;
+      meta.swordRangeBonus = loadout.swordRangeBonus || 0;
     }
+    this._recalcPlayerScale(p);
   }
 
-  _stepDemoDirector(dt) {
-    const step = DEMO_TUTORIAL_STEPS[this.demoStepIndex] || DEMO_TUTORIAL_STEPS[0];
-    this.demoStepElapsed += dt;
-    if (this.demoStepElapsed >= step.duration) {
-      this.demoStepElapsed = 0;
-      this.demoStepIndex = (this.demoStepIndex + 1) % DEMO_TUTORIAL_STEPS.length;
-      this._seedDemoStepTargets(this.demoStepIndex);
-    }
-
+  _stepDemoShowcase(dt) {
     const p = this.players.get(this.localId);
     const meta = this.playerMeta.get(this.localId);
     if (!p || !meta) return;
 
-    // Ensure demo hero never stays dead or starved of blades
     if (!p.alive || p.swordCount <= 0) {
       p.alive = true;
-      p.swordCount = 3;
-      p.hp = 3;
-      p.maxHp = 3;
-      p.invulnTimer = 1.2;
+      p.swordCount = 4;
+      p.hp = 4;
+      p.maxHp = 4;
+      p.invulnTimer = 1.0;
       p.nitro = 100;
-      meta.weapons.orbit = 3;
-      p.weaponsCsv = 'orbit:3';
+      meta.weapons.orbit = 4;
+      p.weaponsCsv = 'orbit:4';
       this._recalcPlayerScale(p);
     }
 
-    // Keep demo hero comfortably inside the central tutorial arena
-    const distFromCenter = Math.hypot(p.x, p.y);
+    const mySwords = p.swordCount || 1;
     let steerX = 0;
     let steerY = 0;
     let wantBoost = false;
-    this.demoTarget = null;
-    this.demoCallout = '';
 
-    const activeStep = DEMO_TUTORIAL_STEPS[this.demoStepIndex] || DEMO_TUTORIAL_STEPS[0];
-
-    // Gentle threat avoidance during steps 0-2 so demo hero looks smart
-    let immediateThreat = null;
-    let immediateThreatD = 260;
-    if (activeStep.id !== 'dodge') {
-      this.players.forEach((r, rid) => {
-        if (rid === this.localId || !r.alive) return;
-        if ((r.swordCount || 1) > (p.swordCount || 1) + 1) {
-          const d = Math.hypot(r.x - p.x, r.y - p.y);
-          if (d < immediateThreatD) {
-            immediateThreatD = d;
-            immediateThreat = r;
-          }
+    // 1. Avoid significantly stronger rivals
+    let threat = null;
+    let threatD = 270;
+    this.players.forEach((r, rid) => {
+      if (rid === this.localId || !r.alive) return;
+      if ((r.swordCount || 1) > mySwords + 1) {
+        const d = Math.hypot(r.x - p.x, r.y - p.y);
+        if (d < threatD) {
+          threatD = d;
+          threat = r;
         }
-      });
-    }
-
-    if (activeStep.id === 'collect') {
-      this.demoCallout = 'COLLECT SWORDS';
-      let bestSword = null;
-      let bestD = Infinity;
-      this.orbs.forEach((o) => {
-        if (o.kind !== 'sword' && o.kind !== 'coin_large') return;
-        const d = Math.hypot(o.x - p.x, o.y - p.y) * (o.kind === 'sword' ? 1 : 1.45);
-        if (d < bestD) {
-          bestD = d;
-          bestSword = o;
-        }
-      });
-      if (bestSword) {
-        const dx = bestSword.x - p.x;
-        const dy = bestSword.y - p.y;
-        const d = Math.hypot(dx, dy) || 1;
-        steerX = dx / d;
-        steerY = dy / d;
-        this.demoTarget = {
-          x: bestSword.x,
-          y: bestSword.y,
-          kind: 'collect',
-          label: bestSword.kind === 'sword' ? '+1 SWORD' : '+COINS',
-        };
       }
-    } else if (activeStep.id === 'powerups') {
-      this.demoCallout = 'POWER-UP SHIELD & SPEED';
-      let bestBuff = null;
-      let bestD = Infinity;
-      this.orbs.forEach((o) => {
-        if (o.kind !== 'shield' && o.kind !== 'speed_potion') return;
-        const d = Math.hypot(o.x - p.x, o.y - p.y);
-        if (d < bestD) {
-          bestD = d;
-          bestBuff = o;
-        }
-      });
-      if (!bestBuff) {
-        this._seedDemoStepTargets(1);
-      } else {
-        const dx = bestBuff.x - p.x;
-        const dy = bestBuff.y - p.y;
-        const d = Math.hypot(dx, dy) || 1;
-        steerX = dx / d;
-        steerY = dy / d;
-        this.demoTarget = {
-          x: bestBuff.x,
-          y: bestBuff.y,
-          kind: 'powerup',
-          label: bestBuff.kind === 'shield' ? 'SHIELD' : 'SPEED',
-        };
-      }
-    } else if (activeStep.id === 'clash') {
-      this.demoCallout = 'NITRO ATTACK!';
+    });
+
+    if (threat) {
+      const dx = (p.x - threat.x) / Math.max(1, threatD);
+      const dy = (p.y - threat.y) / Math.max(1, threatD);
+      const weave = Math.sin(this.matchTime * 2.4) * 0.35;
+      steerX = dx - dy * weave;
+      steerY = dy + dx * weave;
+      wantBoost = threatD < 210 && (p.nitro || 0) > 25;
+    } else {
+      // 2. Chase a nearby weaker target or gather closest sword/buff orb
       let prey = null;
-      let bestD = Infinity;
-      const myS = p.swordCount || 1;
+      let preyD = 320;
       this.players.forEach((r, rid) => {
         if (rid === this.localId || !r.alive) return;
-        if ((r.swordCount || 1) < myS) {
+        if ((r.swordCount || 1) < mySwords) {
           const d = Math.hypot(r.x - p.x, r.y - p.y);
-          if (d < bestD) {
-            bestD = d;
+          if (d < preyD) {
+            preyD = d;
             prey = r;
           }
         }
       });
-      this.enemies.forEach((e) => {
-        if ((e.swordCount || 1) < myS) {
-          const d = Math.hypot(e.x - p.x, e.y - p.y);
-          if (d < bestD) {
-            bestD = d;
-            prey = e;
-          }
-        }
-      });
-      if (prey) {
-        const dx = prey.x - p.x;
-        const dy = prey.y - p.y;
-        const d = Math.hypot(dx, dy) || 1;
-        steerX = dx / d;
-        steerY = dy / d;
-        wantBoost = d > 95 && (p.nitro || 0) > 12;
-        this.demoTarget = {
-          x: prey.x,
-          y: prey.y,
-          kind: 'clash',
-          label: `STRIKE Lv.${prey.level || prey.swordCount || 1}`,
-        };
+
+      if (prey && mySwords >= 4) {
+        const d = Math.max(1, preyD);
+        steerX = (prey.x - p.x) / d;
+        steerY = (prey.y - p.y) / d;
+        wantBoost = d > 110 && d < 260 && (p.nitro || 0) > 40;
       } else {
-        const ang = this.matchTime * 1.4;
-        steerX = Math.cos(ang);
-        steerY = Math.sin(ang);
-        wantBoost = (p.nitro || 0) > 25;
-      }
-    } else {
-      // Step 3: dodge bigger rival
-      this.demoCallout = 'DODGE STRONGER FOE!';
-      let threat = null;
-      let bestD = Infinity;
-      const myS = p.swordCount || 1;
-      this.players.forEach((r, rid) => {
-        if (rid === this.localId || !r.alive) return;
-        if ((r.swordCount || 1) > myS) {
-          const d = Math.hypot(r.x - p.x, r.y - p.y);
-          if (d < bestD) {
-            bestD = d;
-            threat = r;
+        let bestOrb = null;
+        let bestScore = Infinity;
+        this.orbs.forEach((o) => {
+          const d = Math.hypot(o.x - p.x, o.y - p.y);
+          const weight = o.kind === 'sword' ? 0.85 : o.kind === 'shield' || o.kind === 'speed_potion' ? 0.95 : 1.3;
+          const sc = d * weight;
+          if (sc < bestScore) {
+            bestScore = sc;
+            bestOrb = o;
           }
+        });
+        if (bestOrb) {
+          const dx = bestOrb.x - p.x;
+          const dy = bestOrb.y - p.y;
+          const d = Math.hypot(dx, dy) || 1;
+          steerX = dx / d;
+          steerY = dy / d;
         }
-      });
-      if (threat) {
-        const awayX = p.x - threat.x;
-        const awayY = p.y - threat.y;
-        const d = Math.hypot(awayX, awayY) || 1;
-        const weave = Math.sin(this.matchTime * 3.1) * 0.45;
-        const ux = awayX / d;
-        const uy = awayY / d;
-        steerX = ux - uy * weave;
-        steerY = uy + ux * weave;
-        wantBoost = d < 280 && (p.nitro || 0) > 15;
-        this.demoTarget = {
-          x: threat.x,
-          y: threat.y,
-          kind: 'dodge',
-          label: `DANGER Lv.${threat.level || threat.swordCount || 4}`,
-        };
       }
     }
 
-    if (immediateThreat) {
-      const ax = (p.x - immediateThreat.x) / Math.max(1, immediateThreatD);
-      const ay = (p.y - immediateThreat.y) / Math.max(1, immediateThreatD);
-      steerX += ax * 1.35;
-      steerY += ay * 1.35;
-    }
-
+    const distFromCenter = Math.hypot(p.x, p.y);
     if (distFromCenter > 760) {
       const pull = (distFromCenter - 760) / 140;
       steerX -= (p.x / distFromCenter) * pull * 1.8;
@@ -620,8 +397,8 @@ export class LocalSimulation {
       this.input.dx = steerX / sLen;
       this.input.dy = steerY / sLen;
     } else {
-      this.input.dx = Math.cos(this.matchTime);
-      this.input.dy = Math.sin(this.matchTime);
+      this.input.dx = Math.cos(this.matchTime * 0.8);
+      this.input.dy = Math.sin(this.matchTime * 0.8);
     }
     this.input.boost = wantBoost;
   }
@@ -846,7 +623,7 @@ export class LocalSimulation {
 
     if (this.isDemo) {
       this.safeRadius = ARENA_RADIUS;
-      this._stepDemoDirector(dt);
+      this._stepDemoShowcase(dt);
     } else {
       // Safe Zone Shrink: Full until 3:00 left, shrinks 3:00 -> 0:30, tightens further 0:30 -> 0:00
       const shrinkStartElapsed = MATCH_DURATION_SECONDS - ZONE_SHRINK_AT_REMAINING_SECONDS;

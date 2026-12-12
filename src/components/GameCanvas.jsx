@@ -8,11 +8,11 @@ const GameCanvas = memo(function GameCanvas({
   localSimRef,
   boostRef,
   colorThemeRef,
+  customFaceEnabled = true,
   reducedParticles,
   orientationPref,
   isDemo = false,
   onHudUpdate,
-  onTutorialUpdate,
   onPlayerKilled,
   onKillFeed,
   onKillConfirm,
@@ -22,9 +22,14 @@ const GameCanvas = memo(function GameCanvas({
 }) {
   const containerRef = useRef(null);
   const gameRef = useRef(null);
+  const sceneRef = useRef(null);
+  const mapIdRef = useRef(mapId);
+  mapIdRef.current = mapId;
+  const customFaceEnabledRef = useRef(customFaceEnabled);
+  customFaceEnabledRef.current = customFaceEnabled;
+
   const callbacksRef = useRef({
     onHudUpdate,
-    onTutorialUpdate,
     onPlayerKilled,
     onKillFeed,
     onKillConfirm,
@@ -35,7 +40,6 @@ const GameCanvas = memo(function GameCanvas({
 
   callbacksRef.current = {
     onHudUpdate,
-    onTutorialUpdate,
     onPlayerKilled,
     onKillFeed,
     onKillConfirm,
@@ -48,16 +52,20 @@ const GameCanvas = memo(function GameCanvas({
     if (!containerRef.current) return;
 
     const bridge = {
-      getMapId: () => mapId,
+      getMapId: () => mapIdRef.current,
       getMode: () => mode,
       isDemo: () => Boolean(isDemo),
+      isCustomFaceEnabled: () => Boolean(customFaceEnabledRef.current),
       getLocalSim: () => localSimRef.current,
       getBoost: () => Boolean(boostRef?.current),
       getColorTheme: () => colorThemeRef?.current || '',
       isReducedParticles: () => reducedParticles,
-      attachScene: (scene) => callbacksRef.current.onSceneReady?.(scene),
+      attachScene: (scene) => {
+        sceneRef.current = scene;
+        scene?.setMap?.(mapIdRef.current);
+        callbacksRef.current.onSceneReady?.(scene);
+      },
       onHudUpdate: (hud) => callbacksRef.current.onHudUpdate?.(hud),
-      onTutorialUpdate: (tut) => callbacksRef.current.onTutorialUpdate?.(tut),
       onKillFeed: (item) => callbacksRef.current.onKillFeed?.(item),
       onKillConfirm: (item) => callbacksRef.current.onKillConfirm?.(item),
       onBanner: (text) => callbacksRef.current.onBanner?.(text),
@@ -94,12 +102,17 @@ const GameCanvas = memo(function GameCanvas({
     game.scene.add('ArenaScene', ArenaScene, true, { bridge });
 
     return () => {
+      sceneRef.current = null;
       try {
         game.destroy(true);
       } catch {}
       gameRef.current = null;
     };
-  }, [mapId, mode, localSimRef, reducedParticles]);
+  }, [mode, isDemo, localSimRef, reducedParticles]);
+
+  useEffect(() => {
+    sceneRef.current?.setMap?.(mapId);
+  }, [mapId]);
 
   const aspectClass =
     orientationPref === 'portrait'

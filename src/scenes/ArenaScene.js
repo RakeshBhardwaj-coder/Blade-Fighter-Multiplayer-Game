@@ -11,7 +11,7 @@ import {
 } from '../data/gameConfig.js';
 import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { DamageTextPool, NitroEffectPool, ParticlePool } from '../systems/ObjectPool.js';
-import { getCachedCustomFaceDataUrl } from '../systems/FaceCustomizer.js';
+import { getBotRandomFaceCanvases, getCachedCustomFaceDataUrl } from '../systems/FaceCustomizer.js';
 import { generateGameTextures } from '../systems/TextureGenerator.js';
 
 const TWO_PI = Math.PI * 2;
@@ -53,6 +53,9 @@ export class ArenaScene extends Phaser.Scene {
         ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)')?.matches)
     );
     this._seenTouch = false;
+    this.botFacePoolCount = 0;
+    this._customFaceToken = 0;
+    this._customFaceEnabled = true;
   }
 
   setSpectateTarget(id) {
@@ -83,7 +86,8 @@ export class ArenaScene extends Phaser.Scene {
     if (this.textures.exists('raw_char_custom_local')) {
       this.textures.remove('raw_char_custom_local');
     }
-    const customFaceUrl = getCachedCustomFaceDataUrl();
+    const customFaceEnabled = this.bridge?.isCustomFaceEnabled?.();
+    const customFaceUrl = customFaceEnabled === false ? null : getCachedCustomFaceDataUrl();
     if (customFaceUrl) {
       this.load.image('raw_char_custom_local', customFaceUrl);
     }
@@ -91,6 +95,9 @@ export class ArenaScene extends Phaser.Scene {
 
   create() {
     generateGameTextures(this);
+    this._customFaceEnabled =
+      (this.bridge?.isCustomFaceEnabled?.() ?? true) && this.textures.exists('char_custom_local');
+    this._initBotRandomFacePool();
 
     const mapId = this.bridge?.getMapId?.() || 'deep_moss';
     const mapCfg = ARENA_MAPS.find((m) => m.id === mapId) || ARENA_MAPS[0];
@@ -108,6 +115,7 @@ export class ArenaScene extends Phaser.Scene {
     runeG.lineStyle(2, mapCfg.accentHex, 0.25);
     runeG.strokeCircle(0, 0, 140);
     runeG.strokeCircle(0, 0, 260);
+    this.runeGraphics = runeG;
 
     // Graphics layer for boss telegraphs, nitro ribbon trails, and blast rings
     this.nitroTrailGraphics = this.add.graphics();
@@ -115,24 +123,6 @@ export class ArenaScene extends Phaser.Scene {
     this.nitroTrailGraphics.setBlendMode(Phaser.BlendModes?.ADD ?? 1);
     this.fxGraphics = this.add.graphics();
     this.fxGraphics.setDepth(70);
-    this.tutorialGraphics = this.add.graphics();
-    this.tutorialGraphics.setDepth(92);
-    this.tutorialTargetLabel = this.add.text(0, 0, '', {
-      fontFamily: 'Outfit, Plus Jakarta Sans, sans-serif',
-      fontSize: '12px',
-      fontStyle: 'bold',
-      color: '#FEF08A',
-      stroke: '#090D16',
-      strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(98).setVisible(false);
-    this.tutorialHeroCallout = this.add.text(0, 0, '', {
-      fontFamily: 'Outfit, Plus Jakarta Sans, sans-serif',
-      fontSize: '13px',
-      fontStyle: 'bold',
-      color: '#FFFFFF',
-      stroke: '#090D16',
-      strokeThickness: 4.5,
-    }).setOrigin(0.5).setDepth(98).setVisible(false);
     this.threatGraphics = this.add.graphics();
     this.threatGraphics.setDepth(95);
     this.threatLabels = [];
@@ -578,7 +568,6 @@ export class ArenaScene extends Phaser.Scene {
     this._renderTransientFx(state, dt);
     this._renderSafeZone(state, localId);
     this._renderBigThreatPointers(state, localId, _time);
-    this._renderDemoTutorialOverlay(isDemo ? localSim : null, localId, _time);
     const localAlive = Boolean(state.players?.get(localId)?.alive);
     this._renderJoystick(!isDemo && localAlive);
     this._updateAmbientMotes(dt, wv);
@@ -646,17 +635,14 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
 
-    // Throttled HUD / Tutorial state emission
+    // Throttled HUD state emission
     const lpHud = state.players?.get(localId);
     const outZoneActive = Boolean(lpHud?.alive && (lpHud?.outsideZoneTimer || 0) > 0.01);
-    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.alive}|${outZoneActive}|${isDemo ? localSim?.demoStepIndex : ''}` : '';
-    const emitInterval = isDemo ? 110 : outZoneActive ? 85 : 150;
+    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.alive}|${outZoneActive}` : '';
+    const emitInterval = isDemo ? 240 : outZoneActive ? 85 : 150;
     if (lpHud && (_time - this.lastHudEmit > emitInterval || hudKey !== this._lastHudKey)) {
       this.lastHudEmit = _time;
       this._lastHudKey = hudKey;
-      if (isDemo) {
-        this.bridge?.onTutorialUpdate?.(localSim?.getTutorialState?.() || null);
-      }
       const lp = lpHud;
       if (lp) {
         const roster = [];
@@ -897,8 +883,9 @@ export class ArenaScene extends Phaser.Scene {
         nitroFlame.setBlendMode(addBlend);
         nitroFlame.setVisible(false);
         nitroFlame.setAlpha(0);
-        const useCustomFace = id === localId && this.textures.exists('char_custom_local');
-        const charTexKey = useCustomFace ? 'char_custom_local' : `char_${p.characterId || 'crimson_knight'}`;
+        const isLocalSpawn = id === localId;
+        const botFaceIdx = p.isBot && !isLocalSpawn ? Math.floor(Math.random() * 28) : -1;
+        const charTexKey = this._resolvePlayerTextureKey(p, id, localId, botFaceIdx);
         const body = this.add.image(0, 0, charTexKey);
         const isKing = Boolean(p.isKing);
         const nameTxt = this.add.text(0, -40, p.name || 'Warrior', {
@@ -939,6 +926,8 @@ export class ArenaScene extends Phaser.Scene {
           speedAura,
           body,
           charTexKey,
+          botFaceIdx,
+          wasAlive: Boolean(p.alive),
           crown,
           nameTxt,
           lvlBadge,
@@ -975,6 +964,7 @@ export class ArenaScene extends Phaser.Scene {
 
       view.stamp = stamp;
       if (!p.alive) {
+        view.wasAlive = false;
         if (view.container.visible) view.container.setVisible(false);
         view.nitroBlend = 0;
         view.wasNitro = false;
@@ -1142,10 +1132,12 @@ export class ArenaScene extends Phaser.Scene {
         view.nameTxt.setText(nextName);
       }
 
-      const nextCharKey =
-        id === localId && this.textures.exists('char_custom_local')
-          ? 'char_custom_local'
-          : `char_${p.characterId || 'crimson_knight'}`;
+      if (!view.wasAlive && p.alive && p.isBot && !isLocal) {
+        view.botFaceIdx = Math.floor(Math.random() * 28);
+      }
+      view.wasAlive = Boolean(p.alive);
+
+      const nextCharKey = this._resolvePlayerTextureKey(p, id, localId, view.botFaceIdx);
       if (view.charTexKey !== nextCharKey && this.textures.exists(nextCharKey)) {
         view.charTexKey = nextCharKey;
         view.body.setTexture(nextCharKey);
@@ -1440,7 +1432,8 @@ export class ArenaScene extends Phaser.Scene {
       if (!view) {
         const container = this.add.container(e.x, e.y);
         container.setDepth(e.isBoss ? 36 : 30);
-        const tex = this.textures.exists(`char_${e.kind}`) ? `char_${e.kind}` : 'char_crimson_knight';
+        const botFaceIdx = Math.floor(Math.random() * 28);
+        const tex = this._resolveEnemyTextureKey(e, botFaceIdx);
         const body = this.add.image(0, 0, tex);
         body.setScale(e.scale || 1);
 
@@ -1475,6 +1468,8 @@ export class ArenaScene extends Phaser.Scene {
         view = {
           container,
           body,
+          charTexKey: tex,
+          botFaceIdx,
           nameTxt,
           lvlBadge,
           lvlBaseY: baseLvlY,
@@ -1572,6 +1567,12 @@ export class ArenaScene extends Phaser.Scene {
         view.lastIsKing = isKing;
         view.crown?.setVisible(isKing);
         view.nameTxt.setColor(isKing || e.isBoss ? '#FBBF24' : '#FCA5A5');
+      }
+
+      const nextEnemyTex = this._resolveEnemyTextureKey(e, view.botFaceIdx);
+      if (view.charTexKey !== nextEnemyTex && this.textures.exists(nextEnemyTex)) {
+        view.charTexKey = nextEnemyTex;
+        view.body.setTexture(nextEnemyTex);
       }
 
       const nextEnemyName = e.name || 'Guard';
@@ -2210,87 +2211,134 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  _renderDemoTutorialOverlay(demoSim, localId, timeMs) {
-    if (!this.tutorialGraphics) return;
-    this.tutorialGraphics.clear();
-
-    if (!demoSim) {
-      this.tutorialTargetLabel?.setVisible(false);
-      this.tutorialHeroCallout?.setVisible(false);
-      return;
-    }
-
-    const lp = demoSim.players?.get(localId);
-    const localView = this.playerViews.get(localId);
-    if (!lp || !lp.alive || !localView) {
-      this.tutorialTargetLabel?.setVisible(false);
-      this.tutorialHeroCallout?.setVisible(false);
-      return;
-    }
-
-    const hx = localView.container.x;
-    const hy = localView.container.y;
-    const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.008);
-
-    // Floating hero action label cleanly below the level badge
-    if (demoSim.demoCallout) {
-      this.tutorialHeroCallout.setVisible(true);
-      this.tutorialHeroCallout.setText(demoSim.demoCallout);
-      this.tutorialHeroCallout.setPosition(hx, hy + 56 * (lp.scale || 1));
-    } else {
-      this.tutorialHeroCallout.setVisible(false);
-    }
-
-    const tgt = demoSim.demoTarget;
-    if (!tgt) {
-      this.tutorialTargetLabel.setVisible(false);
-      return;
-    }
-
-    const colorMap = {
-      collect: 0xfbbf24,
-      powerup: 0x34d399,
-      clash: 0x4ade80,
-      dodge: 0xf43f5e,
-    };
-    const hexCssMap = {
-      collect: '#FDE047',
-      powerup: '#6EE7B7',
-      clash: '#86EFAC',
-      dodge: '#FDA4AF',
-    };
-    const col = colorMap[tgt.kind] || 0xfbbf24;
-    const ringR = (tgt.kind === 'clash' || tgt.kind === 'dodge' ? 38 : 24) + pulse * 6;
-
-    // Subtle pulsing target reticle around the active tutorial objective
-    this.tutorialGraphics.lineStyle(2.5, col, 0.72 + pulse * 0.25);
-    this.tutorialGraphics.strokeCircle(tgt.x, tgt.y, ringR);
-    this.tutorialGraphics.lineStyle(1.5, 0xffffff, 0.35 + pulse * 0.25);
-    this.tutorialGraphics.strokeCircle(tgt.x, tgt.y, ringR + 6);
-
-    // Dotted directional line from hero to objective (helps visually tie movement to goal)
-    const dx = tgt.x - hx;
-    const dy = tgt.y - hy;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 60 && dist < 520) {
-      const ux = dx / dist;
-      const uy = dy / dist;
-      const steps = Math.min(10, Math.floor((dist - 50) / 30));
-      this.tutorialGraphics.fillStyle(col, 0.45);
-      for (let i = 1; i <= steps; i++) {
-        const t = 40 + i * 28;
-        if (t >= dist - ringR) break;
-        this.tutorialGraphics.fillCircle(hx + ux * t, hy + uy * t, 2.2);
+  _resolvePlayerTextureKey(p, id, localId, botFaceIdx) {
+    if (id === localId) {
+      if (this._customFaceEnabled && this.textures.exists('char_custom_local')) {
+        return 'char_custom_local';
       }
+      const key = `char_${p.characterId || 'crimson_knight'}`;
+      return this.textures.exists(key) ? key : 'char_crimson_knight';
+    }
+    if (p.isBot && this.botFacePoolCount > 0 && botFaceIdx >= 0) {
+      const botKey = `bot_face_${botFaceIdx % this.botFacePoolCount}`;
+      if (this.textures.exists(botKey)) return botKey;
+    }
+    const key = `char_${p.characterId || 'crimson_knight'}`;
+    return this.textures.exists(key) ? key : 'char_crimson_knight';
+  }
+
+  _resolveEnemyTextureKey(e, botFaceIdx) {
+    if (this.botFacePoolCount > 0 && botFaceIdx >= 0) {
+      const botKey = `bot_face_${botFaceIdx % this.botFacePoolCount}`;
+      if (this.textures.exists(botKey)) return botKey;
+    }
+    const key = `char_${e.kind}`;
+    return this.textures.exists(key) ? key : 'char_crimson_knight';
+  }
+
+  async _initBotRandomFacePool() {
+    try {
+      const canvases = await getBotRandomFaceCanvases(28);
+      if (!this.sys || this.sys.isDestroyed || !Array.isArray(canvases) || canvases.length === 0) return;
+
+      for (let i = 0; i < canvases.length; i++) {
+        const key = `bot_face_${i}`;
+        if (this.textures.exists(key)) {
+          this.textures.remove(key);
+        }
+        const tex = this.textures.createCanvas(key, 64, 64);
+        const ctx = tex.getContext();
+        ctx.clearRect(0, 0, 64, 64);
+        ctx.drawImage(canvases[i], 0, 0, 64, 64);
+        tex.refresh();
+        if (Phaser.Textures?.FilterMode?.LINEAR !== undefined) {
+          tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+        }
+      }
+      this.botFacePoolCount = canvases.length;
+    } catch {
+      // Fall back gracefully to character textures if sprite sheets fail to load
+    }
+  }
+
+  setMap(mapId) {
+    if (!this.sys || this.sys.isDestroyed) return;
+    const mapCfg = ARENA_MAPS.find((m) => m.id === mapId) || ARENA_MAPS[0];
+    if (!mapCfg || this.mapCfg?.id === mapCfg.id) return;
+    this.mapCfg = mapCfg;
+
+    this.cameras?.main?.setBackgroundColor(mapCfg.bgPrimary);
+    const tileKey = `tile_${mapCfg.id}`;
+    if (this.ground && this.textures.exists(tileKey)) {
+      this.ground.setTexture(tileKey);
+    }
+    if (this.runeGraphics) {
+      this.runeGraphics.clear();
+      this.runeGraphics.lineStyle(2, mapCfg.accentHex, 0.25);
+      this.runeGraphics.strokeCircle(0, 0, 140);
+      this.runeGraphics.strokeCircle(0, 0, 260);
+    }
+    for (let i = 0; i < this.ambientMotes.length; i++) {
+      const m = this.ambientMotes[i];
+      m.sprite?.setTint(mapCfg.glowHex);
+    }
+  }
+
+  setCustomFaceTexture(dataUrl, enabled = true) {
+    if (!this.sys || this.sys.isDestroyed) return;
+    const token = ++this._customFaceToken;
+    const active = Boolean(enabled && dataUrl);
+    this._customFaceEnabled = active;
+
+    const applyLocalTextureNow = () => {
+      const localSim = this.bridge?.getLocalSim?.();
+      const localId = localSim ? localSim.localId : multiplayerClient.room?.sessionId;
+      const state = localSim || multiplayerClient.room?.state;
+      const lp = state?.players?.get(localId);
+      const localView = this.playerViews.get(localId);
+      if (lp && localView) {
+        const nextKey = this._resolvePlayerTextureKey(lp, localId, localId, localView.botFaceIdx);
+        if (this.textures.exists(nextKey)) {
+          localView.charTexKey = nextKey;
+          localView.body.setTexture(nextKey);
+        }
+      }
+    };
+
+    if (!active) {
+      if (this.textures.exists('char_custom_local')) {
+        this.textures.remove('char_custom_local');
+      }
+      if (this.textures.exists('raw_char_custom_local')) {
+        this.textures.remove('raw_char_custom_local');
+      }
+      applyLocalTextureNow();
+      return;
     }
 
-    if (tgt.label) {
-      this.tutorialTargetLabel.setVisible(true);
-      this.tutorialTargetLabel.setText(tgt.label);
-      this.tutorialTargetLabel.setColor(hexCssMap[tgt.kind] || '#FEF08A');
-      this.tutorialTargetLabel.setPosition(tgt.x, tgt.y - ringR - 14);
-    } else {
-      this.tutorialTargetLabel.setVisible(false);
-    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!this.sys || this.sys.isDestroyed || token !== this._customFaceToken) return;
+      let tex = this.textures.exists('char_custom_local') ? this.textures.get('char_custom_local') : null;
+      if (!tex || typeof tex.getContext !== 'function') {
+        if (tex) this.textures.remove('char_custom_local');
+        tex = this.textures.createCanvas('char_custom_local', 64, 64);
+      }
+      const ctx = tex.getContext();
+      ctx.clearRect(0, 0, 64, 64);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(32, 52, 20, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(img, 5, 3, 54, 54);
+      tex.refresh();
+      if (Phaser.Textures?.FilterMode?.LINEAR !== undefined) {
+        tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      }
+      this._customFaceEnabled = true;
+      applyLocalTextureNow();
+    };
+    img.src = dataUrl;
   }
 }

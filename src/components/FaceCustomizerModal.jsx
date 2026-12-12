@@ -27,7 +27,7 @@ import {
   setCachedCustomFaceTheme,
 } from '../systems/FaceCustomizer.js';
 
-export default function FaceCustomizerModal({ profile, onSaveCustomFace, onClose }) {
+export default function FaceCustomizerModal({ profile, onLivePreviewChange, onSaveCustomFace, onClose }) {
   const [draft, setDraft] = useState(() => ({
     ...DEFAULT_CUSTOM_FACE_CONFIG,
     ...(profile?.customFace || {}),
@@ -65,6 +65,12 @@ export default function FaceCustomizerModal({ profile, onSaveCustomFace, onClose
     };
   }, [sheets, draft]);
   const previewDataUrl = previewResult.dataUrl;
+
+  useEffect(() => {
+    if (previewDataUrl) {
+      onLivePreviewChange?.(previewDataUrl, previewResult.detectedTheme);
+    }
+  }, [previewDataUrl, previewResult.detectedTheme, onLivePreviewChange]);
 
   const activeSpec =
     activeTab === 'eyes' ? EYE_SHEET_SPEC : activeTab === 'mouths' ? MOUTH_SHEET_SPEC : FACE_SHEET_SPEC;

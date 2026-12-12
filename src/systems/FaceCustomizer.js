@@ -324,12 +324,14 @@ export async function importCustomSpriteSheet(file, spec) {
   const pngDataUrl = transparentCanvas.toDataURL('image/png');
   await saveCustomSheetToDb(spec.key, pngDataUrl);
   sheetCache.delete(spec.key);
+  clearBotFacePoolCache();
   return loadSheetCanvas(spec, true);
 }
 
 export async function resetCustomSpriteSheet(spec) {
   await clearCustomSheetFromDb(spec.key);
   sheetCache.delete(spec.key);
+  clearBotFacePoolCache();
   return loadSheetCanvas(spec, true);
 }
 
@@ -615,3 +617,94 @@ export function getCachedCustomFaceDataUrl() {
     return null;
   }
 }
+
+let cachedBotFaceCanvases = null;
+let botFacePoolPromise = null;
+
+export function clearBotFacePoolCache() {
+  cachedBotFaceCanvases = null;
+  botFacePoolPromise = null;
+}
+
+/**
+ * Builds a pool of randomized 64x64 enemy bot face canvases from the available
+ * Face Base Shapes, Eye Expressions, and Mouth Expressions sheets.
+ */
+export async function getBotRandomFaceCanvases(poolSize = 28) {
+  if (cachedBotFaceCanvases && cachedBotFaceCanvases.length >= poolSize) {
+    return cachedBotFaceCanvases;
+  }
+  if (botFacePoolPromise) {
+    return botFacePoolPromise;
+  }
+
+  botFacePoolPromise = (async () => {
+    try {
+      const sheets = await loadAllCustomizerSheets();
+      const faceCount = sheets?.faces?.cells?.length || 0;
+      const eyeCount = sheets?.eyes?.cells?.length || 0;
+      const mouthCount = sheets?.mouths?.cells?.length || 0;
+      if (!faceCount || !eyeCount || !mouthCount) return [];
+
+      const tintChoices = ['none', 'none', 'none', 'crimson', 'amber', 'emerald', 'sky', 'violet', 'rose'];
+      const usedCombos = new Set();
+      const result = [];
+
+      for (let i = 0; i < poolSize; i++) {
+        let faceIndex = Math.floor(Math.random() * faceCount);
+        let eyeIndex = Math.floor(Math.random() * eyeCount);
+        let mouthIndex = Math.floor(Math.random() * mouthCount);
+        const faceTint = tintChoices[Math.floor(Math.random() * tintChoices.length)];
+
+        // Retry briefly so the pool itself has high variety
+        for (let tries = 0; tries < 6; tries++) {
+          const key = `${faceIndex}_${eyeIndex}_${mouthIndex}_${faceTint}`;
+          if (!usedCombos.has(key)) {
+            usedCombos.add(key);
+            break;
+          }
+          faceIndex = Math.floor(Math.random() * faceCount);
+          eyeIndex = Math.floor(Math.random() * eyeCount);
+          mouthIndex = Math.floor(Math.random() * mouthCount);
+        }
+
+        const composed = composeCustomFaceCanvas(
+          sheets,
+          {
+            enabled: true,
+            faceIndex,
+            eyeIndex,
+            mouthIndex,
+            eyeScale: 0.96 + Math.random() * 0.1,
+            eyeY: 0,
+            mouthScale: 0.96 + Math.random() * 0.1,
+            mouthY: 0,
+            faceTint,
+          },
+          64
+        );
+
+        const framed = document.createElement('canvas');
+        framed.width = 64;
+        framed.height = 64;
+        const fctx = framed.getContext('2d');
+        fctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        fctx.beginPath();
+        fctx.ellipse(32, 52, 20, 8, 0, 0, Math.PI * 2);
+        fctx.fill();
+        fctx.drawImage(composed, 5, 3, 54, 54);
+        result.push(framed);
+      }
+
+      cachedBotFaceCanvases = result;
+      return result;
+    } catch {
+      return [];
+    } finally {
+      botFacePoolPromise = null;
+    }
+  })();
+
+  return botFacePoolPromise;
+}
+
