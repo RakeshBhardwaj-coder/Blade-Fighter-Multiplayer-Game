@@ -869,256 +869,260 @@ export default function App() {
 
 
 
-          {inviteToast && (
-            <div className="relative z-20 mx-auto mt-3 px-4 py-2 rounded-xl bg-orange-500/20 border border-orange-500/50 text-xs font-semibold text-orange-200 text-center">
-              {inviteToast}
-            </div>
-          )}
-
-          {/* Centered Main Hero Content */}
-          <main className="relative z-10 flex-1 w-full max-w-sm mx-auto px-3 py-2 flex flex-col items-center justify-center text-center gap-2">
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight">
-              Sward <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">fighting.io</span>
-            </h1>
-
-            {/* Live In-Game Preview Box */}
-            {(() => {
-              const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
-              const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
-              const currentMap = ARENA_MAPS.find((m) => m.id === (profile.selectedMap || selectedMap)) || ARENA_MAPS[0];
-              const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
-              const cell = currentSkin.spriteCell || { row: 1, col: 0 };
-              const colPct = SWORD_SHEET_COLS > 1 ? (cell.col / (SWORD_SHEET_COLS - 1)) * 100 : 0;
-              const rowPct = SWORD_SHEET_ROWS > 1 ? (cell.row / (SWORD_SHEET_ROWS - 1)) * 100 : 0;
-
-              return (
-                <div
-                  onClick={() => {
-                    soundEngine.unlock();
-                    soundEngine.play('click');
-                    setActiveModal('armory');
-                  }}
-                  className="relative w-full h-20 sm:h-24 rounded-xl overflow-hidden border border-white/20 shadow-lg cursor-pointer group flex items-center justify-center p-2"
-                  style={{
-                    backgroundImage: currentMap.texturePath ? `url(${currentMap.texturePath})` : 'none',
-                    backgroundColor: currentMap.bgPrimary || '#112218',
-                    backgroundRepeat: 'repeat',
-                    backgroundSize: '48px 48px',
-                  }}
-                >
-                  <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
-                  <div className="relative z-10 flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-orange-400 bg-black/55 flex items-center justify-center shadow-md">
-                      {faceEnabled ? (
-                        <img src={customFacePreview} alt="Face" className="w-8 h-8 object-contain" />
-                      ) : activeChar.portrait ? (
-                        <img src={activeChar.portrait} alt="Face" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                      ) : (
-                        <Smile className="w-5 h-5 text-orange-400" />
-                      )}
-                    </div>
-                    <div className="w-8 h-12 rounded-lg overflow-hidden border border-white/30 bg-black/55 flex items-center justify-center p-0.5 shadow-md">
-                      <div
-                        className="h-full aspect-[177/288] bg-no-repeat"
-                        style={{
-                          backgroundImage: `url('${SWORD_SPRITE_SHEET_PATH}')`,
-                          backgroundSize: `${SWORD_SHEET_COLS * 100}% ${SWORD_SHEET_ROWS * 100}%`,
-                          backgroundPosition: `${colPct}% ${rowPct}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div className="absolute bottom-1 right-2 text-[9px] font-bold text-slate-300 bg-black/60 px-1.5 py-0.5 rounded">
-                    Preview (Click)
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Selectors Row: Face, Arena, Sword */}
-            {(() => {
-              const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
-              const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
-              const currentMap = ARENA_MAPS.find((m) => m.id === (profile.selectedMap || selectedMap)) || ARENA_MAPS[0];
-              const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
-
-              return (
-                <div className="w-full grid grid-cols-3 gap-1.5">
-                  <div
-                    onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('face'); }}
-                    className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
-                  >
-                    <div className="text-[9px] font-bold text-orange-400 uppercase">Face</div>
-                    <div className="font-bold text-xs text-white truncate">{faceEnabled ? 'Custom' : activeChar.name}</div>
-                  </div>
-                  <div
-                    onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('arenas'); }}
-                    className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
-                  >
-                    <div className="text-[9px] font-bold text-orange-400 uppercase">Arena</div>
-                    <div className="font-bold text-xs text-white truncate">{currentMap.name}</div>
-                  </div>
-                  <div
-                    onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('armory'); }}
-                    className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
-                  >
-                    <div className="text-[9px] font-bold text-orange-400 uppercase">Sword</div>
-                    <div className="font-bold text-xs text-white truncate">{currentSkin.name}</div>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Name Input + Play Button Side-by-Side */}
-            <div className="w-full flex items-center gap-2">
-              <input
-                type="text"
-                maxLength={16}
-                value={nameInput}
-                onChange={(e) => {
-                  const val = e.target.value.slice(0, 16);
-                  setNameInput(val);
-                  if (val.trim().length > 0) {
-                    const clean = sanitizeUsername(val);
-                    const nextProfile = { ...profileRef.current, username: clean, customName: true };
-                    profileRef.current = nextProfile;
-                    setProfile(nextProfile);
-                    savePlayerProfile(nextProfile);
-                  }
-                }}
-                onBlur={() => commitPlayerName(nameInput)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.currentTarget.blur();
-                    handlePlayOnline();
-                  }
-                }}
-                placeholder="Your Name"
-                className="flex-1 px-3 py-2 rounded-xl bg-black/30 backdrop-blur-sm border border-white/25 focus:border-orange-500 outline-none text-sm font-bold text-white text-center placeholder:text-slate-400 transition"
-              />
-              <button
-                onClick={handlePlayOnline}
-                disabled={joiningOnline}
-                className="px-5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] disabled:opacity-70 transition flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>{joiningOnline ? '...' : 'Play'}</span>
-              </button>
+          {/* Main Container */}
+          <main className="relative z-10 w-full h-full max-w-sm sm:max-w-md md:max-w-lg lg:max-w-xl mx-auto px-3 py-2 sm:py-3 flex flex-col justify-between items-center text-center">
+            {/* Top: Pinned title with responsive text */}
+            <div className="w-full pt-1 sm:pt-2 pb-1 shrink-0">
+              <h1 className="font-display font-extrabold text-white tracking-tight leading-tight text-xl sm:text-3xl md:text-5xl lg:text-6xl text-balance">
+                Sward <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">fighting.io</span>
+              </h1>
             </div>
 
-            {/* Play with Friends Only */}
-            <button
-              onClick={() => {
-                soundEngine.unlock();
-                soundEngine.play('click');
-                setActiveModal('room');
-              }}
-              className="w-full py-2 px-3 rounded-xl bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
-            >
-              <Users className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Play with Friends Only</span>
-            </button>
+            {/* Center: Live In-Game Preview Box & Selectors */}
+            <div className="w-full my-auto flex flex-col items-center gap-2 py-1">
+              {/* Live In-Game Preview Box */}
+              {(() => {
+                const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
+                const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
+                const currentMap = ARENA_MAPS.find((m) => m.id === (profile.selectedMap || selectedMap)) || ARENA_MAPS[0];
+                const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
+                const cell = currentSkin.spriteCell || { row: 1, col: 0 };
+                const colPct = SWORD_SHEET_COLS > 1 ? (cell.col / (SWORD_SHEET_COLS - 1)) * 100 : 0;
+                const rowPct = SWORD_SHEET_ROWS > 1 ? (cell.row / (SWORD_SHEET_ROWS - 1)) * 100 : 0;
 
-            {/* Compact Volume Controls */}
-            <div className="w-full bg-black/25 backdrop-blur-sm border border-white/15 rounded-xl p-2 space-y-1.5 text-left">
-              <div className="flex items-center justify-between text-[11px] font-bold text-orange-400">
-                <div className="flex items-center gap-1">
-                  <Volume2 className="w-3 h-3" />
-                  <span>Audio Controls</span>
-                </div>
+                return (
+                  <div
+                    onClick={() => {
+                      soundEngine.unlock();
+                      soundEngine.play('click');
+                      setActiveModal('armory');
+                    }}
+                    className="relative w-full h-20 sm:h-24 rounded-xl overflow-hidden border border-white/20 shadow-lg cursor-pointer group flex items-center justify-center p-2"
+                    style={{
+                      backgroundImage: currentMap.texturePath ? `url(${currentMap.texturePath})` : 'none',
+                      backgroundColor: currentMap.bgPrimary || '#112218',
+                      backgroundRepeat: 'repeat',
+                      backgroundSize: '48px 48px',
+                    }}
+                  >
+                    <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+                    <div className="relative z-10 flex items-center gap-4">
+                      <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-orange-400 bg-black/55 flex items-center justify-center shadow-md">
+                        {faceEnabled ? (
+                          <img src={customFacePreview} alt="Face" className="w-8 h-8 object-contain" />
+                        ) : activeChar.portrait ? (
+                          <img src={activeChar.portrait} alt="Face" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                        ) : (
+                          <Smile className="w-5 h-5 text-orange-400" />
+                        )}
+                      </div>
+                      <div className="w-8 h-12 rounded-lg overflow-hidden border border-white/30 bg-black/55 flex items-center justify-center p-0.5 shadow-md">
+                        <div
+                          className="h-full aspect-[177/288] bg-no-repeat"
+                          style={{
+                            backgroundImage: `url('${SWORD_SPRITE_SHEET_PATH}')`,
+                            backgroundSize: `${SWORD_SHEET_COLS * 100}% ${SWORD_SHEET_ROWS * 100}%`,
+                            backgroundPosition: `${colPct}% ${rowPct}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="absolute bottom-1 right-2 text-[9px] font-bold text-slate-300 bg-black/60 px-1.5 py-0.5 rounded">
+                      Preview (Click)
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Selectors Row: Face, Arena, Sword */}
+              {(() => {
+                const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
+                const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
+                const currentMap = ARENA_MAPS.find((m) => m.id === (profile.selectedMap || selectedMap)) || ARENA_MAPS[0];
+                const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
+
+                return (
+                  <div className="w-full grid grid-cols-3 gap-1.5">
+                    <div
+                      onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('face'); }}
+                      className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
+                    >
+                      <div className="text-[9px] font-bold text-orange-400 uppercase">Face</div>
+                      <div className="font-bold text-xs text-white truncate">{faceEnabled ? 'Custom' : activeChar.name}</div>
+                    </div>
+                    <div
+                      onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('arenas'); }}
+                      className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
+                    >
+                      <div className="text-[9px] font-bold text-orange-400 uppercase">Arena</div>
+                      <div className="font-bold text-xs text-white truncate">{currentMap.name}</div>
+                    </div>
+                    <div
+                      onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('armory'); }}
+                      className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
+                    >
+                      <div className="text-[9px] font-bold text-orange-400 uppercase">Sword</div>
+                      <div className="font-bold text-xs text-white truncate">{currentSkin.name}</div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Bottom: Name Input + Play, Play with Friends, Audio Controls pinned at bottom */}
+            <div className="w-full space-y-1.5 sm:space-y-2 shrink-0 pt-1">
+              {/* Name Input + Play Button Side-by-Side */}
+              <div className="w-full flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={16}
+                  value={nameInput}
+                  onChange={(e) => {
+                    const val = e.target.value.slice(0, 16);
+                    setNameInput(val);
+                    if (val.trim().length > 0) {
+                      const clean = sanitizeUsername(val);
+                      const nextProfile = { ...profileRef.current, username: clean, customName: true };
+                      profileRef.current = nextProfile;
+                      setProfile(nextProfile);
+                      savePlayerProfile(nextProfile);
+                    }
+                  }}
+                  onBlur={() => commitPlayerName(nameInput)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                      handlePlayOnline();
+                    }
+                  }}
+                  placeholder="Your Name"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/35 backdrop-blur-sm border border-white/20 focus:border-orange-500 outline-none text-sm font-bold text-white text-center placeholder:text-slate-400 transition"
+                />
                 <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.unlock();
-                    const nextMute = profile.settings.musicEnabled || profile.settings.sfxEnabled;
-                    updateProfile({
-                      ...profile,
-                      settings: { ...profile.settings, musicEnabled: !nextMute, sfxEnabled: !nextMute },
-                    });
-                  }}
-                  className="px-2 py-0.5 rounded bg-black/40 hover:bg-black/60 text-[10px] text-slate-200 border border-white/20 cursor-pointer"
+                  onClick={handlePlayOnline}
+                  disabled={joiningOnline}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] disabled:opacity-70 transition flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  {isMuted ? 'Unmute' : 'Mute'}
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>{joiningOnline ? '...' : 'Play'}</span>
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-[10px]">
-                <div>
-                  <div className="text-slate-300 flex justify-between mb-0.5">
-                    <span>Master</span>
-                    <span>{Math.round((profile.settings.masterVolume ?? 1.0) * 100)}%</span>
+              {/* Play with Friends */}
+              <button
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.play('click');
+                  setActiveModal('room');
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-black/30 hover:bg-black/45 backdrop-blur-sm border border-white/15 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Play with Friends</span>
+              </button>
+
+              {/* Compact Volume Controls */}
+              <div className="w-full bg-black/30 backdrop-blur-sm border border-white/15 rounded-xl p-2 space-y-1.5 text-left">
+                <div className="flex items-center justify-between text-[11px] font-bold text-orange-400">
+                  <div className="flex items-center gap-1">
+                    <Volume2 className="w-3 h-3" />
+                    <span>Audio Controls</span>
                   </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={profile.settings.masterVolume ?? 1.0}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      const nextProfile = {
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.unlock();
+                      const nextMute = profile.settings.musicEnabled || profile.settings.sfxEnabled;
+                      updateProfile({
                         ...profile,
-                        settings: { ...profile.settings, masterVolume: val },
-                      };
-                      updateProfile(nextProfile);
-                      soundEngine.applySettings(nextProfile.settings);
+                        settings: { ...profile.settings, musicEnabled: !nextMute, sfxEnabled: !nextMute },
+                      });
                     }}
-                    className="w-full accent-orange-500 cursor-pointer h-1"
-                  />
+                    className="px-2 py-0.5 rounded bg-black/40 hover:bg-black/60 text-[10px] text-slate-200 border border-white/20 cursor-pointer"
+                  >
+                    {isMuted ? 'Unmute' : 'Mute'}
+                  </button>
                 </div>
-                <div>
-                  <div className="text-slate-300 flex justify-between mb-0.5">
-                    <span>Music</span>
-                    <span>{Math.round((profile.settings.musicVolume ?? 0.55) * 100)}%</span>
+
+                <div className="grid grid-cols-3 gap-2 text-[10px]">
+                  <div>
+                    <div className="text-slate-300 flex justify-between mb-0.5">
+                      <span>Master</span>
+                      <span>{Math.round((profile.settings.masterVolume ?? 1.0) * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={profile.settings.masterVolume ?? 1.0}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        const nextProfile = {
+                          ...profile,
+                          settings: { ...profile.settings, masterVolume: val },
+                        };
+                        updateProfile(nextProfile);
+                        soundEngine.applySettings(nextProfile.settings);
+                      }}
+                      className="w-full accent-orange-500 cursor-pointer h-1"
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={profile.settings.musicVolume ?? 0.55}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      const nextProfile = {
-                        ...profile,
-                        settings: { ...profile.settings, musicVolume: val },
-                      };
-                      updateProfile(nextProfile);
-                      soundEngine.applySettings(nextProfile.settings);
-                    }}
-                    className="w-full accent-orange-500 cursor-pointer h-1"
-                  />
-                </div>
-                <div>
-                  <div className="text-slate-300 flex justify-between mb-0.5">
-                    <span>SFX</span>
-                    <span>{Math.round((profile.settings.sfxVolume ?? 0.75) * 100)}%</span>
+                  <div>
+                    <div className="text-slate-300 flex justify-between mb-0.5">
+                      <span>Music</span>
+                      <span>{Math.round((profile.settings.musicVolume ?? 0.55) * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={profile.settings.musicVolume ?? 0.55}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        const nextProfile = {
+                          ...profile,
+                          settings: { ...profile.settings, musicVolume: val },
+                        };
+                        updateProfile(nextProfile);
+                        soundEngine.applySettings(nextProfile.settings);
+                      }}
+                      className="w-full accent-orange-500 cursor-pointer h-1"
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={profile.settings.sfxVolume ?? 0.75}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      const nextProfile = {
-                        ...profile,
-                        settings: { ...profile.settings, sfxVolume: val },
-                      };
-                      updateProfile(nextProfile);
-                      soundEngine.applySettings(nextProfile.settings);
-                    }}
-                    className="w-full accent-orange-500 cursor-pointer h-1"
-                  />
+                  <div>
+                    <div className="text-slate-300 flex justify-between mb-0.5">
+                      <span>SFX</span>
+                      <span>{Math.round((profile.settings.sfxVolume ?? 0.75) * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={profile.settings.sfxVolume ?? 0.75}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        const nextProfile = {
+                          ...profile,
+                          settings: { ...profile.settings, sfxVolume: val },
+                        };
+                        updateProfile(nextProfile);
+                        soundEngine.applySettings(nextProfile.settings);
+                      }}
+                      className="w-full accent-orange-500 cursor-pointer h-1"
+                    />
+                  </div>
                 </div>
               </div>
+
+              {inviteToast && (
+                <div className="text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-3 py-1 rounded-lg text-center mt-1">
+                  {inviteToast}
+                </div>
+              )}
             </div>
-            {inviteToast && (
-              <div className="text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-3 py-1 rounded-lg mt-2">
-                {inviteToast}
-              </div>
-            )}
           </main>
 
         </div>
