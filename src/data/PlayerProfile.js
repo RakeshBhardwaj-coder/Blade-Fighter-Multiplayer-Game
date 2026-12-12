@@ -43,6 +43,7 @@ export function createDefaultProfile() {
       musicMode: 'game', // 'game' | 'custom' | 'off'
       customMusicName: '',
       onlyMySounds: true,
+      masterVolume: 1.0,
       musicVolume: 0.55,
       sfxVolume: 0.75,
       reducedParticles: false,

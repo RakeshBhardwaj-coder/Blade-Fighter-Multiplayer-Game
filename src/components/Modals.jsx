@@ -36,7 +36,10 @@ import {
   CHARACTERS,
   GAME_MODES,
   SHOP_UPGRADES,
+  SWORD_SHEET_COLS,
+  SWORD_SHEET_ROWS,
   SWORD_SKINS,
+  SWORD_SPRITE_SHEET_PATH,
   WEAPON_EVOLUTIONS,
   WEAPON_TYPES,
   getRankMeta,
@@ -112,7 +115,7 @@ function ModalFrame({ title, subtitle, headerRight, icon: Icon, onClose, childre
   );
 }
 
-function BalanceBadges({ coins, bestScore }) {
+function BalanceBadges({ coins, bestScore, onClickCoins }) {
   return (
     <div className="flex items-center gap-1.5">
       {typeof bestScore === 'number' && (
@@ -121,10 +124,45 @@ function BalanceBadges({ coins, bestScore }) {
           <span>{formatCoins(bestScore)}</span>
         </div>
       )}
-      <div className="px-2.5 py-1 rounded-lg bg-[#161F30] border border-slate-800 flex items-center gap-1 text-xs font-mono-num font-bold text-amber-400">
-        <Coins className="w-3.5 h-3.5" />
-        <span>{formatCoins(coins)}</span>
-      </div>
+      {onClickCoins ? (
+        <button
+          type="button"
+          onClick={onClickCoins}
+          title="Open Shop"
+          className="px-2.5 py-1 rounded-lg bg-[#161F30] hover:bg-[#1E293D] border border-slate-800 hover:border-amber-500/50 flex items-center gap-1 text-xs font-mono-num font-bold text-amber-400 cursor-pointer transition"
+        >
+          <Coins className="w-3.5 h-3.5" />
+          <span>{formatCoins(coins)}</span>
+        </button>
+      ) : (
+        <div className="px-2.5 py-1 rounded-lg bg-[#161F30] border border-slate-800 flex items-center gap-1 text-xs font-mono-num font-bold text-amber-400">
+          <Coins className="w-3.5 h-3.5" />
+          <span>{formatCoins(coins)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SwordSpritePreview({ skin, className = 'w-14 h-20' }) {
+  const cell = skin?.spriteCell || { row: 1, col: 0 };
+  const colPct = SWORD_SHEET_COLS > 1 ? (cell.col / (SWORD_SHEET_COLS - 1)) * 100 : 0;
+  const rowPct = SWORD_SHEET_ROWS > 1 ? (cell.row / (SWORD_SHEET_ROWS - 1)) * 100 : 0;
+  const edgeHex = `#${(skin?.edgeColor || 0xf59e0b).toString(16).padStart(6, '0')}`;
+
+  return (
+    <div
+      className={`relative rounded-xl border border-slate-700/80 bg-[#0B0F17] flex items-center justify-center p-1 overflow-hidden shrink-0 ${className}`}
+      style={{ boxShadow: `inset 0 0 14px ${edgeHex}28` }}
+    >
+      <div
+        className="h-full aspect-[177/288] bg-no-repeat drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
+        style={{
+          backgroundImage: `url('${SWORD_SPRITE_SHEET_PATH}')`,
+          backgroundSize: `${SWORD_SHEET_COLS * 100}% ${SWORD_SHEET_ROWS * 100}%`,
+          backgroundPosition: `${colPct}% ${rowPct}%`,
+        }}
+      />
     </div>
   );
 }
@@ -404,6 +442,7 @@ export function ArmoryAndTauntModal({
   onUnlockSkinWithCoins,
   onUnlockSkinWithAd,
   onSaveDeathMessage,
+  onOpenShop,
   onClose,
 }) {
   const [tab, setTab] = useState('skins'); // 'skins' | 'weapons' | 'taunt'
@@ -423,9 +462,10 @@ export function ArmoryAndTauntModal({
 
   return (
     <ModalFrame
-      title="Blades"
+      title="Power Swords & Blades"
+      subtitle="Upgrade swords for more Power, larger Blade Size, Spin & Crit"
       icon={Swords}
-      headerRight={<BalanceBadges coins={profile.coins} />}
+      headerRight={<BalanceBadges coins={profile.coins} onClickCoins={onOpenShop} />}
       onClose={onClose}
     >
       <div className="flex gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
@@ -463,54 +503,73 @@ export function ArmoryAndTauntModal({
               const unlocked = profile.unlockedSkins.includes(skin.id);
               const selected = profile.selectedSkin === skin.id;
               const edgeHex = `#${skin.edgeColor.toString(16).padStart(6, '0')}`;
-              const bladeHex = `#${skin.bladeColor.toString(16).padStart(6, '0')}`;
               const adsNeeded = Math.max(1, skin.unlockAds || 1);
               const adsWatched = Number(adProgress[`skin_${skin.id}`] || 0);
               const dmgBonusPct = Math.round(((skin.bonuses?.damageMult || 1) - 1) * 100);
+              const sizeBonusPct = Math.round(((skin.bonuses?.sizeMult || 1) - 1) * 100);
               const critBonusPct = Math.round((skin.bonuses?.critBonus || 0) * 100);
               const spinBonus = skin.bonuses?.spinBonus || 0;
 
               return (
                 <div
                   key={skin.id}
-                  className={`rounded-xl p-3.5 border flex flex-col justify-between gap-3 ${
-                    selected ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25' : 'bg-[#151D2D] border-slate-800'
+                  className={`rounded-xl p-3 border flex flex-col justify-between gap-2.5 transition ${
+                    selected
+                      ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25 ring-1 ring-orange-500/40'
+                      : 'bg-[#151D2D] border-slate-800 hover:border-slate-700'
                   }`}
                 >
                   <div>
-                    <div className="flex items-center gap-3 mb-2.5">
-                      <div
-                        className="w-11 h-11 rounded-lg border border-slate-700 flex items-center justify-center shrink-0"
-                        style={{ background: `linear-gradient(135deg, ${bladeHex}, ${edgeHex})` }}
-                      >
-                        <Swords className="w-5 h-5 text-slate-950" />
-                      </div>
+                    <div className="flex items-start gap-2.5 mb-2.5">
+                      <SwordSpritePreview skin={skin} className="w-12 h-[72px]" />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <GameIcon name={skin.icon} className="w-3.5 h-3.5 shrink-0" style={{ color: edgeHex }} />
-                          <span className="font-display font-bold text-sm text-white truncate">{skin.name}</span>
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-[#0E1420] border border-slate-800 text-[10px] font-mono-num font-bold"
+                            style={{ color: edgeHex }}
+                          >
+                            T{skin.tier || 1}
+                          </span>
+                          {!unlocked && skin.unlockScore > 0 && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono-num text-orange-400 font-bold">
+                              <Trophy className="w-2.5 h-2.5" />
+                              {formatCoins(skin.unlockScore)}
+                            </span>
+                          )}
                         </div>
-                        {!unlocked && skin.unlockScore > 0 && (
-                          <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono-num text-orange-400 font-bold">
-                            <Trophy className="w-3 h-3" />
-                            <span>{formatCoins(skin.unlockScore)}</span>
+                        <div className="font-display font-bold text-sm text-white leading-snug truncate">
+                          {skin.name}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1 mt-1.5 text-[10px]">
+                          <div className="rounded-md bg-[#0E1420] border border-slate-800/80 py-1 px-1.5 flex items-center justify-between">
+                            <span className="flex items-center gap-1 text-rose-400 font-bold">
+                              <Flame className="w-3 h-3" />
+                              PWR
+                            </span>
+                            <span className="font-mono-num font-bold text-white">+{dmgBonusPct}%</span>
                           </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
-                      <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1 px-1 flex items-center justify-center gap-1">
-                        <Flame className="w-3 h-3 text-rose-400" />
-                        <span className="font-mono-num text-[11px] font-bold text-white">+{dmgBonusPct}%</span>
-                      </div>
-                      <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1 px-1 flex items-center justify-center gap-1">
-                        <Zap className="w-3 h-3 text-amber-400" />
-                        <span className="font-mono-num text-[11px] font-bold text-white">+{spinBonus.toFixed(1)}</span>
-                      </div>
-                      <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1 px-1 flex items-center justify-center gap-1">
-                        <Sparkles className="w-3 h-3 text-purple-400" />
-                        <span className="font-mono-num text-[11px] font-bold text-white">+{critBonusPct}%</span>
+                          <div className="rounded-md bg-[#0E1420] border border-slate-800/80 py-1 px-1.5 flex items-center justify-between">
+                            <span className="flex items-center gap-1 text-emerald-400 font-bold">
+                              <Swords className="w-3 h-3" />
+                              SIZE
+                            </span>
+                            <span className="font-mono-num font-bold text-white">+{sizeBonusPct}%</span>
+                          </div>
+                          <div className="rounded-md bg-[#0E1420] border border-slate-800/80 py-1 px-1.5 flex items-center justify-between">
+                            <span className="flex items-center gap-1 text-amber-400 font-bold">
+                              <Zap className="w-3 h-3" />
+                              SPD
+                            </span>
+                            <span className="font-mono-num font-bold text-white">+{spinBonus.toFixed(1)}</span>
+                          </div>
+                          <div className="rounded-md bg-[#0E1420] border border-slate-800/80 py-1 px-1.5 flex items-center justify-between">
+                            <span className="flex items-center gap-1 text-purple-400 font-bold">
+                              <Sparkles className="w-3 h-3" />
+                              CRT
+                            </span>
+                            <span className="font-mono-num font-bold text-white">+{critBonusPct}%</span>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -518,12 +577,12 @@ export function ArmoryAndTauntModal({
                   {unlocked ? (
                     <button
                       onClick={() => onSelectSkin(skin.id)}
-                      className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                      className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 transition ${
                         selected ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                       }`}
                     >
                       {selected ? <Check className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{selected ? 'Equipped' : 'Equip'}</span>
+                      <span>{selected ? 'Equipped' : 'Equip Sword'}</span>
                     </button>
                   ) : (
                     <div className="flex gap-1.5">
@@ -531,7 +590,7 @@ export function ArmoryAndTauntModal({
                         <button
                           onClick={() => onUnlockSkinWithCoins(skin)}
                           disabled={profile.coins < skin.unlockCoins}
-                          className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition"
                         >
                           <Coins className="w-3.5 h-3.5 shrink-0" />
                           <span>{formatCoins(skin.unlockCoins)}</span>
@@ -541,7 +600,7 @@ export function ArmoryAndTauntModal({
                         <button
                           onClick={() => onUnlockSkinWithAd(skin)}
                           disabled={hasAdblock}
-                          className="flex-1 py-1.5 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1"
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
                         >
                           <Tv className="w-3.5 h-3.5 shrink-0" />
                           <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
@@ -1099,15 +1158,39 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
             </div>
           </div>
 
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={s.musicVolume}
-            onChange={(e) => updateSetting({ musicVolume: Number(e.target.value) })}
-            className="w-full accent-orange-500"
-          />
+          {/* Master Volume */}
+          <div className="pt-1">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-sm font-semibold text-white">Master Volume</span>
+              <span className="text-xs font-mono-num text-orange-400">{Math.round((s.masterVolume ?? 1.0) * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={s.masterVolume ?? 1.0}
+              onChange={(e) => updateSetting({ masterVolume: Number(e.target.value) })}
+              className="w-full accent-orange-500 cursor-pointer"
+            />
+          </div>
+
+          {/* Game Music Volume */}
+          <div className="pt-2 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-sm font-semibold text-white">Music Volume</span>
+              <span className="text-xs font-mono-num text-orange-400">{Math.round((s.musicVolume ?? 0.55) * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={s.musicVolume ?? 0.55}
+              onChange={(e) => updateSetting({ musicVolume: Number(e.target.value) })}
+              className="w-full accent-orange-500 cursor-pointer"
+            />
+          </div>
 
           <div className="flex items-center justify-between pt-2 border-t border-slate-800">
             <div>
@@ -1124,25 +1207,18 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
             </button>
           </div>
 
-          <div className="flex items-center justify-between pt-1">
-            <span className="text-sm font-semibold text-white">Sound Effects</span>
-            <button
-              onClick={() => updateSetting({ sfxEnabled: !s.sfxEnabled })}
-              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                s.sfxEnabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400'
-              }`}
-            >
-              {s.sfxEnabled ? 'ON' : 'OFF'}
-            </button>
+          <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+            <span className="text-sm font-semibold text-white">Sound Effects Volume</span>
+            <span className="text-xs font-mono-num text-orange-400">{Math.round((s.sfxVolume ?? 0.75) * 100)}%</span>
           </div>
           <input
             type="range"
             min="0"
             max="1"
             step="0.05"
-            value={s.sfxVolume}
+            value={s.sfxVolume ?? 0.75}
             onChange={(e) => updateSetting({ sfxVolume: Number(e.target.value) })}
-            className="w-full accent-orange-500"
+            className="w-full accent-orange-500 cursor-pointer"
           />
         </div>
 

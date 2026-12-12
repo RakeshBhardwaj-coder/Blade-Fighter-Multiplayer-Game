@@ -79,6 +79,7 @@ class SoundEngine {
     this.sfxEnabled = true;
     this.musicMode = 'game'; // 'game' | 'custom' | 'off'
     this.onlyMySounds = true;
+    this.masterVolume = 1.0;
     this.musicVolume = 0.55;
     this.sfxVolume = 0.75;
     this.sdkMuted = false;
@@ -170,7 +171,7 @@ class SoundEngine {
       !this.sdkMuted &&
       (this.unlocked || forcePlay);
 
-    this.customAudio.volume = Math.max(0, Math.min(1, this.musicVolume));
+    this.customAudio.volume = Math.max(0, Math.min(1, this.musicVolume * this.masterVolume));
     if (shouldPlay) {
       if (this.customAudio.paused) {
         this.customAudio.play().catch(() => {});
@@ -217,6 +218,7 @@ class SoundEngine {
       this.musicMode = settings.musicMode;
     }
     if (typeof settings.onlyMySounds === 'boolean') this.onlyMySounds = settings.onlyMySounds;
+    if (typeof settings.masterVolume === 'number') this.masterVolume = settings.masterVolume;
     if (typeof settings.musicVolume === 'number') this.musicVolume = settings.musicVolume;
     if (typeof settings.sfxVolume === 'number') this.sfxVolume = settings.sfxVolume;
     this.sdkMuted = Boolean(crazyGames.muteAudio);
@@ -245,8 +247,9 @@ class SoundEngine {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const muted = this.sdkMuted;
+    const master = this.masterVolume;
     const playBuiltInMusic = this.musicEnabled && this.musicMode === 'game';
-    this.masterGain.gain.setTargetAtTime(muted ? 0 : 1, now, 0.04);
+    this.masterGain.gain.setTargetAtTime(muted ? 0 : master, now, 0.04);
     this.musicGain.gain.setTargetAtTime(playBuiltInMusic ? this.musicVolume * 0.28 : 0, now, 0.08);
     this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? this.sfxVolume * 0.5 : 0, now, 0.04);
   }

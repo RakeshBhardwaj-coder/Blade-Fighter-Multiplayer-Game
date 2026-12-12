@@ -108,7 +108,7 @@ export function updateBotInput(bot, state, _dt, isPvpMode) {
 
   const lowSwords = mySwords <= 2;
 
-  if (nearestThreat && nearestThreatDistSq > 90 * 90) {
+  if (nearestThreat) {
     const d = Math.sqrt(nearestThreatDistSq) || 1;
     const awayX = (bx - nearestThreat.x) / d;
     const awayY = (by - nearestThreat.y) / d;
@@ -151,26 +151,7 @@ export function updateBotInput(bot, state, _dt, isPvpMode) {
   const magSq = steerX * steerX + steerY * steerY;
   if (magSq < 0.0025) return { dirX: 0, dirY: 0 };
   const mag = Math.sqrt(magSq);
-  const ndx = steerX / mag;
-  const ndy = steerY / mag;
-
-  // Snap to 8-way keyboard directions (smooth human-like WASD quantization)
-  const absX = Math.abs(ndx);
-  const absY = Math.abs(ndy);
-  let qx = 0;
-  let qy = 0;
-  if (absX > 0.38 && absY > 0.38) {
-    qx = ndx > 0 ? 0.707 : -0.707;
-    qy = ndy > 0 ? 0.707 : -0.707;
-  } else if (absX >= absY) {
-    qx = ndx > 0 ? 1 : -1;
-    qy = 0;
-  } else {
-    qx = 0;
-    qy = ndy > 0 ? 1 : -1;
-  }
-
-  return { dirX: qx, dirY: qy };
+  return { dirX: steerX / mag, dirY: steerY / mag };
 }
 
 export function pickBotUpgrade(choices) {

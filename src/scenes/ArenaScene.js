@@ -1,6 +1,14 @@
 import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine.js';
-import { ARENA_MAPS, ARENA_RADIUS, CHARACTERS, MATCH_DURATION_SECONDS } from '../data/gameConfig.js';
+import {
+  ARENA_MAPS,
+  ARENA_RADIUS,
+  CHARACTERS,
+  MATCH_DURATION_SECONDS,
+  SWORD_SKINS,
+  SWORD_SPRITE_SHEET_PATH,
+  resolvePlayerColorTheme,
+} from '../data/gameConfig.js';
 import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { DamageTextPool, NitroEffectPool, ParticlePool } from '../systems/ObjectPool.js';
 import { getCachedCustomFaceDataUrl } from '../systems/FaceCustomizer.js';
@@ -59,6 +67,9 @@ export class ArenaScene extends Phaser.Scene {
     this.load.on('loaderror', (fileObj) => {
       console.warn(`[Asset Loader] Optional asset "${fileObj?.key}" could not be loaded; falling back to procedural generation.`);
     });
+    if (!this.textures.exists('raw_swords_sheet')) {
+      this.load.image('raw_swords_sheet', SWORD_SPRITE_SHEET_PATH);
+    }
     for (const ch of CHARACTERS) {
       if (ch.sprite && !this.textures.exists(`raw_char_${ch.id}`)) {
         this.load.image(`raw_char_${ch.id}`, ch.sprite);
@@ -334,18 +345,29 @@ export class ArenaScene extends Phaser.Scene {
           }
         }
       } else if (fx.t === 'sword_clash') {
-        this.transientRings.push({ x: fx.x, y: fx.y, r: 26, color: 0xfef08a, life: 0.15, maxLife: 0.15 });
+        const lpSkin = SWORD_SKINS.find((s) => s.id === lp?.skinId);
+        const clashCol = fx.col || lpSkin?.edgeColor || 0xfef08a;
+        this.transientRings.push({ x: fx.x, y: fx.y, r: 34, color: clashCol, life: 0.16, maxLife: 0.16 });
         this.slashArcs.push({
           x: fx.x,
           y: fx.y,
           ang: Math.random() * Math.PI * 2,
-          len: 26 + Math.random() * 14,
-          color: 0xfef08a,
-          life: 0.13,
-          maxLife: 0.13,
+          len: 32 + Math.random() * 18,
+          color: 0xffffff,
+          life: 0.14,
+          maxLife: 0.14,
         });
-        this.particlePool.burst(fx.x, fx.y, 0xfef08a, 6, 175, reduced);
-        this.particlePool.burst(fx.x, fx.y, 0xf97316, 4, 140, reduced);
+        this.slashArcs.push({
+          x: fx.x,
+          y: fx.y,
+          ang: Math.random() * Math.PI * 2,
+          len: 28 + Math.random() * 14,
+          color: clashCol,
+          life: 0.17,
+          maxLife: 0.17,
+        });
+        this.particlePool.burst(fx.x, fx.y, 0xfef08a, 7, 190, reduced);
+        this.particlePool.burst(fx.x, fx.y, clashCol, 5, 155, reduced);
         if (audible) {
           this.shakeTrauma = Math.min(0.35, this.shakeTrauma + 0.085);
           soundEngine.play('clash');
@@ -629,7 +651,10 @@ export class ArenaScene extends Phaser.Scene {
         });
 
         const outElapsed = lp.alive ? Math.max(0, lp.outsideZoneTimer || 0) : 0;
+        const resolvedLocalThemeId = lp.colorTheme || this.bridge?.getColorTheme?.() || '';
         this.bridge?.onHudUpdate?.({
+          characterId: lp.characterId || 'crimson_knight',
+          colorTheme: resolvedLocalThemeId,
           level: lp.level,
           xp: lp.xp,
           xpToNext: lp.xpToNext,
@@ -892,6 +917,7 @@ export class ArenaScene extends Phaser.Scene {
           lastScale: 1,
           lastIsKing: isKing,
           lastName: p.name || 'Warrior',
+          lastVfxThemeId: '',
           lastServerX: p.x,
           lastServerY: p.y,
           predVx: p.vx || 0,
@@ -968,66 +994,67 @@ export class ArenaScene extends Phaser.Scene {
         } else {
           view.patchAge = Math.min(0.055, (view.patchAge || 0) + dt);
         }
+        const serverSpd = Math.hypot(p.vx || 0, p.vy || 0);
         const extX = p.x + (p.vx || 0) * view.patchAge;
         const extY = p.y + (p.vy || 0) * view.patchAge;
 
         if (isLocal) {
+          const hasMoveInput = normDx !== 0 || normDy !== 0;
           if (serverJump > 180) {
             view.container.x = p.x;
             view.container.y = p.y;
-            view.predVx = p.vx || 0;
-            view.predVy = p.vy || 0;
+            view.predVx = hasMoveInput ? (p.vx || 0) : 0;
+            view.predVy = hasMoveInput ? (p.vy || 0) : 0;
           } else {
             const charCfg = CHARACTERS.find((c) => c.id === p.characterId) || CHARACTERS[0];
             const extraBlades = Math.max(0, (p.swordCount || 2) - 2);
             const sizeSlowMult = Math.max(0.65, 1 / (1 + extraBlades * 0.02 + Math.max(0, (p.scale || 1) - 1) * 0.16));
             const baseSpd = Math.min(p.moveSpeed || charCfg.bonuses.speed, 520);
             const potionMult = (p.speedBoostTimer || 0) > 0 ? 1.6 : 1;
-            const hasMoveInput = normDx !== 0 || normDy !== 0;
-            const localNitroActive = Boolean(p.boosting || (boostPressed && hasMoveInput && (p.nitro ?? 100) > 4));
+            const localNitroActive = Boolean(hasMoveInput && (p.boosting || (boostPressed && (p.nitro ?? 100) > 4)));
             const nitroMult = localNitroActive ? 1.55 : 1.0;
             const predSpeed = baseSpd * sizeSlowMult * potionMult * nitroMult;
 
             if (hasMoveInput) {
               const targetVx = normDx * predSpeed;
               const targetVy = normDy * predSpeed;
-              const accel = 1 - Math.exp(-22 * dt);
+              const curSpd = Math.hypot(view.predVx || 0, view.predVy || 0);
+              const accelRate = !localNitroActive && curSpd > predSpeed * 1.05 ? 34 : 26;
+              const accel = 1 - Math.exp(-accelRate * dt);
               view.predVx = (view.predVx || 0) + (targetVx - (view.predVx || 0)) * accel;
               view.predVy = (view.predVy || 0) + (targetVy - (view.predVy || 0)) * accel;
-            } else {
-              const decel = 1 - Math.exp(-20 * dt);
-              view.predVx = (view.predVx || 0) * (1 - decel);
-              view.predVy = (view.predVy || 0) * (1 - decel);
-              if (Math.abs(view.predVx) < 2) view.predVx = 0;
-              if (Math.abs(view.predVy) < 2) view.predVy = 0;
-            }
 
-            let nx = view.container.x + view.predVx * dt;
-            let ny = view.container.y + view.predVy * dt;
-            const dSq = nx * nx + ny * ny;
-            const maxR = ARENA_RADIUS - 28;
-            if (dSq > maxR * maxR) {
-              const r = maxR / Math.sqrt(dSq);
-              nx *= r;
-              ny *= r;
-            }
-            view.container.x = nx;
-            view.container.y = ny;
+              let nx = view.container.x + view.predVx * dt;
+              let ny = view.container.y + view.predVy * dt;
+              const dSq = nx * nx + ny * ny;
+              const maxR = ARENA_RADIUS - 28;
+              if (dSq > maxR * maxR) {
+                const r = maxR / Math.sqrt(dSq);
+                nx *= r;
+                ny *= r;
+              }
+              view.container.x = nx;
+              view.container.y = ny;
 
-            // Smooth continuous drift reconciliation (never snaps or stalls mid-motion)
-            const err = Math.hypot(extX - view.container.x, extY - view.container.y);
-            if (err > 280) {
-              view.container.x = extX;
-              view.container.y = extY;
-            } else if (hasMoveInput) {
-              if (err > 12) {
-                const moveDriftLerp = 1 - Math.exp(-5.5 * dt);
+              const err = Math.hypot(extX - view.container.x, extY - view.container.y);
+              const driftThreshold = Math.max(26, predSpeed * 0.085);
+              if (err > 280) {
+                view.container.x = extX;
+                view.container.y = extY;
+              } else if (err > driftThreshold) {
+                const moveDriftLerp = 1 - Math.exp(-4.0 * dt);
                 view.container.x = Phaser.Math.Linear(view.container.x, extX, moveDriftLerp);
                 view.container.y = Phaser.Math.Linear(view.container.y, extY, moveDriftLerp);
               }
             } else {
-              const serverSpd = Math.hypot(p.vx || 0, p.vy || 0);
-              if (serverSpd <= 12 && err > 4) {
+              // Crisp stop on release: zero velocity immediately so Nitro never coasts forward
+              view.predVx = 0;
+              view.predVy = 0;
+              const err = Math.hypot(p.x - view.container.x, p.y - view.container.y);
+              if (err > 180) {
+                view.container.x = p.x;
+                view.container.y = p.y;
+              } else if (serverSpd <= 20 && err > 5) {
                 view.container.x = Phaser.Math.Linear(view.container.x, p.x, idleSettleLerp);
                 view.container.y = Phaser.Math.Linear(view.container.y, p.y, idleSettleLerp);
               }
@@ -1122,6 +1149,18 @@ export class ArenaScene extends Phaser.Scene {
 
       const isNitro = Boolean(p.boosting || (isLocal && boostPressed && isMoving && (p.nitro ?? 100) > 2));
       const isPotion = (p.speedBoostTimer || 0) > 0;
+      const resolvedThemeId = p.colorTheme || (isLocal ? (this.bridge?.getColorTheme?.() || '') : '');
+      const vfxTheme = resolvePlayerColorTheme(p.characterId, resolvedThemeId);
+      if (view.lastVfxThemeId !== vfxTheme.id) {
+        view.lastVfxThemeId = vfxTheme.id;
+        const auraKey = this.textures.exists(`fx_nitro_aura_${vfxTheme.id}`) ? `fx_nitro_aura_${vfxTheme.id}` : 'fx_nitro_aura';
+        const flameKey = this.textures.exists(`fx_nitro_flame_${vfxTheme.id}`) ? `fx_nitro_flame_${vfxTheme.id}` : 'fx_nitro_flame';
+        const shieldKey = this.textures.exists(`fx_shield_ring_${vfxTheme.id}`) ? `fx_shield_ring_${vfxTheme.id}` : 'fx_shield_ring';
+        view.nitroAura?.setTexture(auraKey);
+        view.nitroFlame?.setTexture(flameKey);
+        view.shieldRing?.setTexture(shieldKey);
+      }
+
       if (view.shieldRing) {
         const shields = p.shieldCount || 0;
         const shTimer = p.shieldTimer || 0;
@@ -1171,7 +1210,7 @@ export class ArenaScene extends Phaser.Scene {
           x: view.container.x,
           y: view.container.y,
           r: 68 * pScale,
-          color: 0x38bdf8,
+          color: vfxTheme.primaryHex,
           life: 0.22,
           maxLife: 0.22,
         });
@@ -1185,7 +1224,7 @@ export class ArenaScene extends Phaser.Scene {
             view.container.x - view.lastMoveDirX * 14 * pScale + perpX,
             view.container.y - view.lastMoveDirY * 14 * pScale + perpY,
             backAng + spread,
-            b % 2 === 0 ? 0xe0f2fe : 0x38bdf8,
+            b % 2 === 0 ? vfxTheme.brightHex : vfxTheme.primaryHex,
             270 + Math.random() * 140,
             (0.95 + Math.random() * 0.45) * pScale,
             (0.75 + Math.random() * 0.35) * pScale,
@@ -1206,13 +1245,13 @@ export class ArenaScene extends Phaser.Scene {
 
         view.nitroAura.setVisible(true);
         view.nitroAura.setScale(pScale * (0.9 + 0.16 * b) * pulse);
-        view.nitroAura.setAlpha(0.62 * b);
+        view.nitroAura.setAlpha(0.66 * b);
 
         view.nitroFlame.setVisible(true);
         view.nitroFlame.setPosition(-view.lastMoveDirX * 12 * pScale, -view.lastMoveDirY * 12 * pScale);
         view.nitroFlame.setRotation(moveAng + HALF_PI);
         view.nitroFlame.setScale(pScale * (0.72 + 0.2 * b) * flickerX, pScale * (0.62 + 0.62 * b) * flickerY);
-        view.nitroFlame.setAlpha(0.94 * b);
+        view.nitroFlame.setAlpha(0.95 * b);
       } else {
         if (view.nitroAura.visible) view.nitroAura.setVisible(false);
         if (view.nitroFlame.visible) view.nitroFlame.setVisible(false);
@@ -1232,6 +1271,8 @@ export class ArenaScene extends Phaser.Scene {
             maxLife: 0.22,
             scale: pScale,
             isPotion: isPotion && !isNitro,
+            primaryHex: vfxTheme.primaryHex,
+            brightHex: vfxTheme.brightHex,
           });
           if (view.trailPoints.length > 15) view.trailPoints.shift();
         }
@@ -1244,7 +1285,7 @@ export class ArenaScene extends Phaser.Scene {
           const perpY = view.lastMoveDirX * lateral;
           const tint = isPotion && !isNitro
             ? (Math.random() < 0.7 ? 0x34d399 : 0xfef08a)
-            : (Math.random() < 0.72 ? (Math.random() < 0.45 ? 0xe0f2fe : 0x38bdf8) : 0xfbbf24);
+            : (Math.random() < 0.52 ? vfxTheme.brightHex : vfxTheme.primaryHex);
           this.nitroPool.spawnStreak(
             view.container.x - view.lastMoveDirX * 16 * pScale + perpX,
             view.container.y - view.lastMoveDirY * 16 * pScale + perpY,
@@ -1265,7 +1306,7 @@ export class ArenaScene extends Phaser.Scene {
             view.container.y,
             view.charTexKey,
             pScale,
-            isPotion && !isNitro ? 0x34d399 : 0x38bdf8,
+            isPotion && !isNitro ? 0x34d399 : vfxTheme.primaryHex,
             0.28
           );
         }
@@ -1288,7 +1329,7 @@ export class ArenaScene extends Phaser.Scene {
 
       while (view.swords.length < sCount) {
         const s = this.add.image(0, 0, skinKey);
-        s.setOrigin(0.5, 0.7);
+        s.setOrigin(0.5, 0.74);
         s.setDepth(45);
         const initIdx = view.swords.length;
         s.curAngOffset = stepAng > 0 ? initIdx * stepAng : 0;
@@ -1310,7 +1351,9 @@ export class ArenaScene extends Phaser.Scene {
         const range = p.swordRange || 46;
         const pLvl = Math.max(1, p.level || 1);
         const growthTier = Math.floor(pLvl / 5);
-        const sScale = (0.52 + Math.min(0.12, sCount * 0.005)) * 0.36 * (1 + Math.min(7, growthTier) * 0.16);
+        const skinMeta = SWORD_SKINS.find((sk) => sk.id === (p.skinId || 'molten_edge'));
+        const swordSizeMult = Math.max(1, p.swordSizeMult || skinMeta?.bonuses?.sizeMult || 1);
+        const sScale = (0.245 + Math.min(0.055, sCount * 0.0022)) * swordSizeMult * (1 + Math.min(7, growthTier) * 0.16);
         for (let i = 0; i < sCount; i++) {
           const sw = view.swords[i];
           if (skinChanged) sw.setTexture(skinKey);
@@ -1324,7 +1367,7 @@ export class ArenaScene extends Phaser.Scene {
           const ang = view.orbitAngle + sw.curAngOffset;
           sw.setPosition(Math.cos(ang) * range, Math.sin(ang) * range);
           sw.setRotation(ang + HALF_PI);
-          if (Math.abs(sw.scaleX - sScale) > 0.005) sw.setScale(sScale);
+          if (Math.abs(sw.scaleX - sScale) > 0.004) sw.setScale(sScale);
         }
       }
     });
@@ -1531,7 +1574,7 @@ export class ArenaScene extends Phaser.Scene {
 
       while (view.swords.length < eSwords) {
         const sw = this.add.image(0, 0, skinKey);
-        sw.setOrigin(0.5, 0.7);
+        sw.setOrigin(0.5, 0.74);
         sw.setDepth(32);
         const initIdx = view.swords.length;
         sw.curAngOffset = stepAng > 0 ? initIdx * stepAng : 0;
@@ -1551,7 +1594,7 @@ export class ArenaScene extends Phaser.Scene {
 
       if (eSwords > 0) {
         const range = e.swordRange || 48;
-        const sScale = ((e.isBoss ? 0.85 : 0.62) + Math.min(0.25, eSwords * 0.012)) * 0.38;
+        const sScale = (e.isBoss ? 0.34 : 0.24) + Math.min(0.08, eSwords * 0.0045);
         for (let i = 0; i < eSwords; i++) {
           const sw = view.swords[i];
           if (skinChanged) sw.setTexture(skinKey);
@@ -1565,7 +1608,7 @@ export class ArenaScene extends Phaser.Scene {
           const ang = view.orbitAngle + sw.curAngOffset;
           sw.setPosition(Math.cos(ang) * range, Math.sin(ang) * range);
           sw.setRotation(ang + HALF_PI);
-          if (Math.abs(sw.scaleX - sScale) > 0.005) sw.setScale(sScale);
+          if (Math.abs(sw.scaleX - sScale) > 0.004) sw.setScale(sScale);
         }
       }
     });
@@ -1707,8 +1750,8 @@ export class ArenaScene extends Phaser.Scene {
         const p1 = pts[i];
         const t = Math.max(0, Math.min(1, (i / (pts.length - 1)) * (p1.life / p1.maxLife)));
         const width = (6 + 18 * t) * (p1.scale || 1);
-        const outerCol = p1.isPotion ? 0x10b981 : 0x0ea5e9;
-        const innerCol = p1.isPotion ? 0xa7f3d0 : 0xe0f2fe;
+        const outerCol = p1.isPotion ? 0x10b981 : (p1.primaryHex ?? 0x0ea5e9);
+        const innerCol = p1.isPotion ? 0xa7f3d0 : (p1.brightHex ?? 0xe0f2fe);
         this.nitroTrailGraphics.lineStyle(width, outerCol, 0.28 * t);
         this.nitroTrailGraphics.beginPath();
         this.nitroTrailGraphics.moveTo(p0.x, p0.y);
@@ -1726,11 +1769,16 @@ export class ArenaScene extends Phaser.Scene {
 
   _renderTransientFx(state, dt) {
     let hasBuffTimers = false;
+    let hasSwordTrails = false;
     state.players?.forEach((p) => {
-      if (p.alive && ((p.shieldCount > 0 && p.shieldTimer > 0) || p.speedBoostTimer > 0)) hasBuffTimers = true;
+      if (!p.alive) return;
+      if ((p.shieldCount > 0 && p.shieldTimer > 0) || p.speedBoostTimer > 0) hasBuffTimers = true;
+      if ((p.swordCount || 0) > 0 && (Math.abs(p.vx || 0) > 8 || Math.abs(p.vy || 0) > 8 || (p.swordSizeMult || 1) > 1.02)) {
+        hasSwordTrails = true;
+      }
     });
 
-    const hasActiveFx = hasBuffTimers || this.transientRings.length > 0 || this.slashArcs.length > 0;
+    const hasActiveFx = hasBuffTimers || hasSwordTrails || this.transientRings.length > 0 || this.slashArcs.length > 0;
     if (!hasActiveFx) {
       if (!this.fxCleared) {
         this.fxGraphics.clear();
@@ -1741,6 +1789,38 @@ export class ArenaScene extends Phaser.Scene {
 
     this.fxCleared = false;
     this.fxGraphics.clear();
+
+    // Sleek sword battle aura + blade sweep trails for active warriors
+    if (hasSwordTrails) {
+      state.players?.forEach((p, pid) => {
+        if (!p.alive || (p.swordCount || 0) <= 0) return;
+        const view = this.playerViews.get(pid);
+        if (!view || !view.container.visible) return;
+        const cx = view.container.x;
+        const cy = view.container.y;
+        const skinMeta = SWORD_SKINS.find((sk) => sk.id === (p.skinId || 'molten_edge'));
+        const trailCol = skinMeta?.edgeColor || 0xf97316;
+        const sizeMult = Math.max(1, p.swordSizeMult || skinMeta?.bonuses?.sizeMult || 1);
+        const movingFast = Math.abs(p.vx || 0) > 15 || Math.abs(p.vy || 0) > 15;
+        const range = p.swordRange || 46;
+        const pLvl = Math.max(1, p.level || 1);
+        const growthTier = Math.floor(pLvl / 5);
+        const sScale = (0.245 + Math.min(0.055, (p.swordCount || 0) * 0.0022)) * sizeMult * (1 + Math.min(7, growthTier) * 0.16);
+        const tipR = range + 115 * sScale;
+        const trailAlpha = movingFast ? 0.34 : 0.16;
+
+        this.fxGraphics.lineStyle(2.2 * sizeMult, trailCol, trailAlpha);
+        const maxArcs = Math.min(view.swords.length, 10);
+        const step = Math.max(1, Math.floor(view.swords.length / maxArcs));
+        for (let i = 0; i < view.swords.length; i += step) {
+          const sw = view.swords[i];
+          const ang = view.orbitAngle + (sw.curAngOffset || 0);
+          this.fxGraphics.beginPath();
+          this.fxGraphics.arc(cx, cy, tipR, ang - (movingFast ? 0.42 : 0.24), ang, false);
+          this.fxGraphics.strokePath();
+        }
+      });
+    }
 
     // Sleek circular countdown arcs around active Shield / Speed Boost players
     if (hasBuffTimers) {
@@ -1755,15 +1835,17 @@ export class ArenaScene extends Phaser.Scene {
         const spPct = p.speedBoostTimer > 0 ? Math.max(0, Math.min(1, p.speedBoostTimer / 4.0)) : 0;
 
         if (shPct > 0) {
+          const resolvedPidTheme = p.colorTheme || (pid === this.localPlayerId ? (this.bridge?.getColorTheme?.() || '') : '');
+          const shTheme = resolvePlayerColorTheme(p.characterId, resolvedPidTheme);
           const r = 36 * sc;
           const endAng = -HALF_PI + TWO_PI * shPct;
-          this.fxGraphics.lineStyle(3.4, 0x082f49, 0.6);
+          this.fxGraphics.lineStyle(3.4, shTheme.deepHex, 0.65);
           this.fxGraphics.strokeCircle(cx, cy, r);
-          this.fxGraphics.lineStyle(2.8, 0x22d3ee, 0.95);
+          this.fxGraphics.lineStyle(2.8, shTheme.primaryHex, 0.96);
           this.fxGraphics.beginPath();
           this.fxGraphics.arc(cx, cy, r, -HALF_PI, endAng, false);
           this.fxGraphics.strokePath();
-          this.fxGraphics.fillStyle(0xfef08a, 0.95);
+          this.fxGraphics.fillStyle(shTheme.brightHex, 0.98);
           this.fxGraphics.fillCircle(cx + Math.cos(endAng) * r, cy + Math.sin(endAng) * r, 2.6 * sc);
         }
         if (spPct > 0) {

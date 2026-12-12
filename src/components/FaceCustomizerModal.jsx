@@ -20,9 +20,11 @@ import {
   FACE_TINT_OPTIONS,
   MOUTH_SHEET_SPEC,
   composeCustomFaceCanvas,
+  detectCanvasColorTheme,
   importCustomSpriteSheet,
   loadAllCustomizerSheets,
   resetCustomSpriteSheet,
+  setCachedCustomFaceTheme,
 } from '../systems/FaceCustomizer.js';
 
 export default function FaceCustomizerModal({ profile, onSaveCustomFace, onClose }) {
@@ -52,11 +54,17 @@ export default function FaceCustomizerModal({ profile, onSaveCustomFace, onClose
     };
   }, []);
 
-  const previewDataUrl = useMemo(() => {
-    if (!sheets) return null;
+  const previewResult = useMemo(() => {
+    if (!sheets) return { dataUrl: null, detectedTheme: '' };
     const canvas = composeCustomFaceCanvas(sheets, draft, 160);
-    return canvas.toDataURL('image/png');
+    const explicitTint = draft.faceTint && draft.faceTint !== 'none' ? draft.faceTint : '';
+    const detectedTheme = explicitTint === 'gold' ? 'yellow' : explicitTint || detectCanvasColorTheme(canvas);
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      detectedTheme,
+    };
   }, [sheets, draft]);
+  const previewDataUrl = previewResult.dataUrl;
 
   const activeSpec =
     activeTab === 'eyes' ? EYE_SHEET_SPEC : activeTab === 'mouths' ? MOUTH_SHEET_SPEC : FACE_SHEET_SPEC;
@@ -113,7 +121,13 @@ export default function FaceCustomizerModal({ profile, onSaveCustomFace, onClose
   };
 
   const handleSaveAndEquip = (enableFace = true) => {
-    const nextCfg = { ...draft, enabled: enableFace };
+    const detectedTheme = enableFace ? previewResult.detectedTheme || '' : '';
+    if (enableFace) {
+      setCachedCustomFaceTheme(detectedTheme);
+    } else {
+      setCachedCustomFaceTheme('');
+    }
+    const nextCfg = { ...draft, enabled: enableFace, detectedTheme };
     onSaveCustomFace(nextCfg, previewDataUrl);
     onClose();
   };

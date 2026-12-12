@@ -1,5 +1,12 @@
 import Phaser from 'phaser';
-import { ARENA_MAPS, CHARACTERS, SWORD_SKINS } from '../data/gameConfig.js';
+import {
+  ARENA_MAPS,
+  CHARACTERS,
+  CHARACTER_VFX_THEMES,
+  SWORD_SHEET_COLS,
+  SWORD_SHEET_ROWS,
+  SWORD_SKINS,
+} from '../data/gameConfig.js';
 
 function hexCss(num, alpha = 1) {
   const hex = (num >>> 0).toString(16).padStart(6, '0');
@@ -63,9 +70,153 @@ function refreshCustomFaceTexture(scene) {
   }
 }
 
+function drawSwordSkinTexture(scene, skin, sheetImg) {
+  const key = `sword_${skin.id}`;
+  if (scene.textures.exists(key)) {
+    scene.textures.remove(key);
+  }
+
+  if (sheetImg && skin.spriteCell && sheetImg.width > 0 && sheetImg.height > 0) {
+    const cellW = sheetImg.width / SWORD_SHEET_COLS;
+    const cellH = sheetImg.height / SWORD_SHEET_ROWS;
+    const sx = skin.spriteCell.col * cellW;
+    const sy = skin.spriteCell.row * cellH;
+    const tierBoost = Math.min(1, ((skin.tier || 1) - 1) / 19);
+
+    makeSmoothCanvas(scene, key, 96, 192, (ctx, w, h) => {
+      // Subtle combat aura glow behind higher-tier swords so battles look vibrant
+      ctx.save();
+      ctx.shadowColor = hexCss(skin.edgeColor, 0.55 + tierBoost * 0.35);
+      ctx.shadowBlur = 6 + tierBoost * 10;
+      const drawH = h - 14;
+      const drawW = Math.min(w - 6, drawH * (cellW / cellH));
+      const dx = (w - drawW) * 0.5;
+      const dy = 7;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(sheetImg, sx, sy, cellW, cellH, dx, dy, drawW, drawH);
+      ctx.restore();
+    });
+    return;
+  }
+
+  // Fallback procedural blade (96x192 scaled consistently)
+  makeSmoothCanvas(scene, key, 96, 192, (ctx) => {
+    ctx.save();
+    ctx.scale(1.5, 192 / 144);
+    const edgeCss = hexCss(skin.edgeColor);
+    const coreCss = hexCss(skin.coreColor);
+    const bladeLight = shadeHex(skin.bladeColor, 1.15);
+    const bladeBase = hexCss(skin.bladeColor);
+    const bladeDark = shadeHex(skin.bladeColor, 0.68);
+
+    ctx.save();
+    ctx.shadowColor = hexCss(skin.edgeColor, 0.85);
+    ctx.shadowBlur = 12;
+
+    ctx.beginPath();
+    ctx.moveTo(32, 7);
+    ctx.lineTo(20, 30);
+    ctx.lineTo(18.5, 97);
+    ctx.lineTo(32, 97);
+    ctx.closePath();
+    const lg = ctx.createLinearGradient(18, 7, 32, 97);
+    lg.addColorStop(0, bladeLight);
+    lg.addColorStop(1, bladeBase);
+    ctx.fillStyle = lg;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.moveTo(32, 7);
+    ctx.lineTo(44, 30);
+    ctx.lineTo(45.5, 97);
+    ctx.lineTo(32, 97);
+    ctx.closePath();
+    const rg = ctx.createLinearGradient(32, 7, 46, 97);
+    rg.addColorStop(0, bladeBase);
+    rg.addColorStop(1, bladeDark);
+    ctx.fillStyle = rg;
+    ctx.fill();
+
+    const cg = ctx.createLinearGradient(32, 16, 32, 95);
+    cg.addColorStop(0, '#ffffff');
+    cg.addColorStop(0.25, edgeCss);
+    cg.addColorStop(1, coreCss);
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.moveTo(32, 16);
+    ctx.lineTo(35.5, 34);
+    ctx.lineTo(35, 94);
+    ctx.lineTo(29, 94);
+    ctx.lineTo(28.5, 34);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(32, 7);
+    ctx.lineTo(44, 30);
+    ctx.lineTo(45.5, 97);
+    ctx.lineTo(18.5, 97);
+    ctx.lineTo(20, 30);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.fillStyle = '#5c2810';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.4;
+    roundRectPath(ctx, 27.5, 104, 9, 24, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    const guardGrad = ctx.createLinearGradient(10, 96, 54, 108);
+    guardGrad.addColorStop(0, '#475569');
+    guardGrad.addColorStop(0.5, '#cbd5e1');
+    guardGrad.addColorStop(1, '#334155');
+    ctx.fillStyle = guardGrad;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(10, 94);
+    ctx.quadraticCurveTo(32, 100, 54, 94);
+    ctx.lineTo(49, 105);
+    ctx.quadraticCurveTo(32, 108, 15, 105);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = edgeCss;
+    ctx.beginPath();
+    ctx.arc(32, 100.5, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = edgeCss;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(32, 132, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
+function refreshSwordTextures(scene) {
+  const hasSheet = scene.textures.exists('raw_swords_sheet');
+  const sheetImg = hasSheet ? scene.textures.get('raw_swords_sheet').getSourceImage() : null;
+  if (scene.textures.exists('particle_spark') && !sheetImg && scene.textures.exists(`sword_${SWORD_SKINS[SWORD_SKINS.length - 1]?.id}`)) {
+    return;
+  }
+  for (const skin of SWORD_SKINS) {
+    drawSwordSkinTexture(scene, skin, sheetImg);
+  }
+}
+
 // Generates crisp cartoon-style textures into Phaser's texture cache once on boot.
 export function generateGameTextures(scene) {
   refreshCustomFaceTexture(scene);
+  refreshSwordTextures(scene);
   if (scene.textures.exists('particle_spark')) return;
 
   // 1. Particle sparks & smoke
@@ -535,89 +686,163 @@ export function generateGameTextures(scene) {
     ctx.restore();
   });
 
-  // Active Protective Defence Barrier Aura (184x184 Cyber-Hex Aegis Forcefield with 4 Armor Ward Plates)
-  makeSmoothCanvas(scene, 'fx_shield_ring', 184, 184, (ctx) => {
-    const c = 92;
-    const domeR = 66;
+  // Active Protective Defence Barrier Auras (184x184 per character color theme & unique shield geometry)
+  const drawThemedShieldRing = (texKey, theme) => {
+    makeSmoothCanvas(scene, texKey, 184, 184, (ctx) => {
+      const c = 92;
+      const domeR = 66;
+      const style = theme.shieldStyle || 'spiked_demon';
 
-    // Translucent plasma forcefield dome
-    const domeGrad = ctx.createRadialGradient(c, c, 24, c, c, domeR);
-    domeGrad.addColorStop(0, 'rgba(16, 185, 129, 0.03)');
-    domeGrad.addColorStop(0.68, 'rgba(52, 211, 153, 0.14)');
-    domeGrad.addColorStop(0.92, 'rgba(110, 231, 183, 0.36)');
-    domeGrad.addColorStop(1, 'rgba(209, 250, 229, 0.0)');
-    ctx.fillStyle = domeGrad;
-    ctx.beginPath();
-    ctx.arc(c, c, domeR, 0, Math.PI * 2);
-    ctx.fill();
+      // Translucent themed forcefield dome
+      const domeGrad = ctx.createRadialGradient(c, c, 24, c, c, domeR);
+      domeGrad.addColorStop(0, hexCss(theme.deepHex, 0.04));
+      domeGrad.addColorStop(0.68, hexCss(theme.primaryHex, 0.16));
+      domeGrad.addColorStop(0.92, hexCss(theme.brightHex, 0.38));
+      domeGrad.addColorStop(1, hexCss(theme.brightHex, 0));
+      ctx.fillStyle = domeGrad;
+      ctx.beginPath();
+      ctx.arc(c, c, domeR, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Outer octagonal faceted energy ring
-    ctx.save();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.72)';
-    ctx.lineWidth = 2.4;
-    ctx.shadowColor = 'rgba(52, 211, 153, 0.9)';
-    ctx.shadowBlur = 8;
-    ctx.beginPath();
-    const sides = 12;
-    for (let i = 0; i <= sides; i++) {
-      const a = (i / sides) * Math.PI * 2;
-      const rx = c + Math.cos(a) * 63;
-      const ry = c + Math.sin(a) * 63;
-      if (i === 0) ctx.moveTo(rx, ry);
-      else ctx.lineTo(rx, ry);
-    }
-    ctx.closePath();
-    ctx.stroke();
-    ctx.restore();
-
-    // Inner runic dashed shield circuit ring
-    ctx.save();
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([7, 7]);
-    ctx.beginPath();
-    ctx.arc(c, c, 53, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // 4 Chamfered Aegis Ward Plates spaced evenly around hero
-    for (let k = 0; k < 4; k++) {
-      const baseAng = k * (Math.PI / 2);
+      // Outer geometric ring tailored to shield design
       ctx.save();
-      ctx.translate(c, c);
-      ctx.rotate(baseAng);
-
-      ctx.shadowColor = 'rgba(52, 211, 153, 0.95)';
+      ctx.strokeStyle = hexCss(theme.brightHex, 0.8);
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = hexCss(theme.primaryHex, 0.92);
       ctx.shadowBlur = 9;
-
-      // Armored curved deflector plate
       ctx.beginPath();
-      ctx.arc(0, 0, 72, -0.34, 0.34);
-      ctx.arc(0, 0, 62, 0.28, -0.28, true);
+      if (style === 'sunburst_hex') {
+        // 12-point alternating sunburst barrier
+        for (let i = 0; i <= 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          const r = i % 2 === 0 ? 67 : 58;
+          const rx = c + Math.cos(a) * r;
+          const ry = c + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+      } else if (style === 'crystal_prism') {
+        for (let i = 0; i <= 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const rx = c + Math.cos(a) * 65;
+          const ry = c + Math.sin(a) * 65;
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+      } else if (style === 'spiked_demon' || style === 'warlord_star') {
+        const pts = style === 'warlord_star' ? 10 : 8;
+        for (let i = 0; i <= pts; i++) {
+          const a = (i / pts) * Math.PI * 2;
+          const r = i % 2 === 0 ? 66 : 56;
+          const rx = c + Math.cos(a) * r;
+          const ry = c + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+      } else {
+        const sides = style === 'templar_bastion' ? 8 : 12;
+        for (let i = 0; i <= sides; i++) {
+          const a = (i / sides) * Math.PI * 2;
+          const rx = c + Math.cos(a) * 63;
+          const ry = c + Math.sin(a) * 63;
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+      }
       ctx.closePath();
-
-      const plateGrad = ctx.createLinearGradient(60, -24, 74, 24);
-      plateGrad.addColorStop(0, '#fde047');
-      plateGrad.addColorStop(0.3, '#ecfdf5');
-      plateGrad.addColorStop(0.65, '#34d399');
-      plateGrad.addColorStop(1, '#059669');
-      ctx.fillStyle = plateGrad;
-      ctx.fill();
-      ctx.shadowBlur = 0;
-
-      ctx.strokeStyle = '#064e3b';
-      ctx.lineWidth = 1.6;
       ctx.stroke();
-
-      // Center jewel on each ward plate
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(67, 0, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-
       ctx.restore();
-    }
-  });
+
+      // Inner runic dashed shield circuit ring
+      ctx.save();
+      ctx.strokeStyle = hexCss(theme.brightHex, 0.58);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash(style === 'sunburst_hex' ? [4, 4] : style === 'crystal_prism' ? [10, 5] : [7, 7]);
+      ctx.beginPath();
+      ctx.arc(c, c, 53, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Custom outer ward plates per shieldStyle
+      const count = style === 'sunburst_hex' || style === 'crystal_prism' ? 6 : style === 'warlord_star' || style === 'lunar_rune' ? 5 : 4;
+      for (let k = 0; k < count; k++) {
+        const baseAng = k * ((Math.PI * 2) / count);
+        ctx.save();
+        ctx.translate(c, c);
+        ctx.rotate(baseAng);
+        ctx.shadowColor = hexCss(theme.primaryHex, 0.95);
+        ctx.shadowBlur = 9;
+
+        const plateGrad = ctx.createLinearGradient(56, -20, 76, 20);
+        plateGrad.addColorStop(0, hexCss(theme.brightHex, 1));
+        plateGrad.addColorStop(0.5, hexCss(theme.primaryHex, 1));
+        plateGrad.addColorStop(1, hexCss(theme.deepHex, 1));
+
+        ctx.beginPath();
+        if (style === 'sunburst_hex') {
+          // Crowned golden sun-crest wedge
+          ctx.moveTo(60, -11);
+          ctx.lineTo(77, 0);
+          ctx.lineTo(60, 11);
+          ctx.lineTo(64, 0);
+          ctx.closePath();
+        } else if (style === 'crystal_prism') {
+          // Sharp frost crystal diamond
+          ctx.moveTo(58, -9);
+          ctx.lineTo(68, -12);
+          ctx.lineTo(75, 0);
+          ctx.lineTo(68, 12);
+          ctx.lineTo(58, 9);
+          ctx.closePath();
+        } else if (style === 'spiked_demon' || style === 'warlord_star') {
+          // Twin-horned jagged spike ward
+          ctx.moveTo(60, -15);
+          ctx.lineTo(76, -8);
+          ctx.lineTo(69, 0);
+          ctx.lineTo(76, 8);
+          ctx.lineTo(60, 15);
+          ctx.arc(0, 0, 62, 0.24, -0.24, true);
+          ctx.closePath();
+        } else if (style === 'lunar_rune') {
+          // Crescent scythe blade ward
+          ctx.arc(0, 0, 74, -0.36, 0.36);
+          ctx.quadraticCurveTo(60, 10, 63, 0);
+          ctx.quadraticCurveTo(60, -10, Math.cos(-0.36) * 74, Math.sin(-0.36) * 74);
+          ctx.closePath();
+        } else if (style === 'valkyrie_wings') {
+          // Swept wing deflector
+          ctx.moveTo(61, -18);
+          ctx.lineTo(76, -4);
+          ctx.lineTo(73, 12);
+          ctx.lineTo(61, 16);
+          ctx.closePath();
+        } else {
+          // Chamfered armored deflector plate
+          ctx.arc(0, 0, 72, -0.34, 0.34);
+          ctx.arc(0, 0, 62, 0.28, -0.28, true);
+          ctx.closePath();
+        }
+
+        ctx.fillStyle = plateGrad;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = hexCss(theme.deepHex, 0.95);
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(67, 0, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    });
+  };
+
+  for (const [themeId, theme] of Object.entries(CHARACTER_VFX_THEMES)) {
+    drawThemedShieldRing(`fx_shield_ring_${themeId}`, theme);
+  }
+  drawThemedShieldRing('fx_shield_ring', CHARACTER_VFX_THEMES.crimson);
 
   // Active Speed Potion Cyclone Aura (128x128 crisp emerald-gold wind blades)
   makeSmoothCanvas(scene, 'fx_speed_aura', 128, 128, (ctx) => {
@@ -755,124 +980,7 @@ export function generateGameTextures(scene) {
     g.destroy();
   }
 
-  // 5. Sword Skins (64x144 HD supersampled anti-aliased blades with bevels & glowing edge)
-  for (const skin of SWORD_SKINS) {
-    makeSmoothCanvas(scene, `sword_${skin.id}`, 64, 144, (ctx) => {
-      const edgeCss = hexCss(skin.edgeColor);
-      const coreCss = hexCss(skin.coreColor);
-      const bladeLight = shadeHex(skin.bladeColor, 1.15);
-      const bladeBase = hexCss(skin.bladeColor);
-      const bladeDark = shadeHex(skin.bladeColor, 0.68);
-
-      // Soft outer aura
-      ctx.save();
-      ctx.shadowColor = hexCss(skin.edgeColor, 0.85);
-      ctx.shadowBlur = 12;
-
-      // Left beveled facet
-      ctx.beginPath();
-      ctx.moveTo(32, 7);
-      ctx.lineTo(20, 30);
-      ctx.lineTo(18.5, 97);
-      ctx.lineTo(32, 97);
-      ctx.closePath();
-      const lg = ctx.createLinearGradient(18, 7, 32, 97);
-      lg.addColorStop(0, bladeLight);
-      lg.addColorStop(1, bladeBase);
-      ctx.fillStyle = lg;
-      ctx.fill();
-      ctx.restore();
-
-      // Right shaded facet
-      ctx.beginPath();
-      ctx.moveTo(32, 7);
-      ctx.lineTo(44, 30);
-      ctx.lineTo(45.5, 97);
-      ctx.lineTo(32, 97);
-      ctx.closePath();
-      const rg = ctx.createLinearGradient(32, 7, 46, 97);
-      rg.addColorStop(0, bladeBase);
-      rg.addColorStop(1, bladeDark);
-      ctx.fillStyle = rg;
-      ctx.fill();
-
-      // Glowing molten/rune central edge ridge
-      const cg = ctx.createLinearGradient(32, 16, 32, 95);
-      cg.addColorStop(0, '#ffffff');
-      cg.addColorStop(0.25, edgeCss);
-      cg.addColorStop(1, coreCss);
-      ctx.fillStyle = cg;
-      ctx.beginPath();
-      ctx.moveTo(32, 16);
-      ctx.lineTo(35.5, 34);
-      ctx.lineTo(35, 94);
-      ctx.lineTo(29, 94);
-      ctx.lineTo(28.5, 34);
-      ctx.closePath();
-      ctx.fill();
-
-      // Crisp blade outline
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(32, 7);
-      ctx.lineTo(44, 30);
-      ctx.lineTo(45.5, 97);
-      ctx.lineTo(18.5, 97);
-      ctx.lineTo(20, 30);
-      ctx.closePath();
-      ctx.stroke();
-
-      // Grip
-      ctx.fillStyle = '#5c2810';
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 2.4;
-      roundRectPath(ctx, 27.5, 104, 9, 24, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 1.6;
-      for (let gy = 110; gy <= 122; gy += 5) {
-        ctx.beginPath();
-        ctx.moveTo(28.5, gy);
-        ctx.lineTo(35.5, gy - 2);
-        ctx.stroke();
-      }
-
-      // Winged Crossguard
-      const guardGrad = ctx.createLinearGradient(10, 96, 54, 108);
-      guardGrad.addColorStop(0, '#475569');
-      guardGrad.addColorStop(0.5, '#cbd5e1');
-      guardGrad.addColorStop(1, '#334155');
-      ctx.fillStyle = guardGrad;
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(10, 94);
-      ctx.quadraticCurveTo(32, 100, 54, 94);
-      ctx.lineTo(49, 105);
-      ctx.quadraticCurveTo(32, 108, 15, 105);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Crossguard center jewel
-      ctx.fillStyle = edgeCss;
-      ctx.beginPath();
-      ctx.arc(32, 100.5, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Glowing Pommel
-      ctx.fillStyle = edgeCss;
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(32, 132, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    });
-  }
+  // 5. Sword Skins handled in refreshSwordTextures(scene) above
 
   // Giant Spinning Greatsword (88x208 HD)
   makeSmoothCanvas(scene, 'sword_giant', 88, 208, (ctx) => {
@@ -1002,57 +1110,171 @@ export function generateGameTextures(scene) {
     g.destroy();
   }
 
-  // 7. Nitro Boost VFX Textures (aura halo, tapered thruster flame cone, directional speed streak)
-  makeSmoothCanvas(scene, 'fx_nitro_aura', 96, 96, (ctx) => {
-    const c = 48;
-    const outer = ctx.createRadialGradient(c, c, 8, c, c, 46);
-    outer.addColorStop(0, 'rgba(224, 242, 254, 0.55)');
-    outer.addColorStop(0.38, 'rgba(56, 189, 248, 0.42)');
-    outer.addColorStop(0.72, 'rgba(14, 165, 233, 0.16)');
-    outer.addColorStop(1, 'rgba(14, 165, 233, 0)');
-    ctx.fillStyle = outer;
-    ctx.beginPath();
-    ctx.arc(c, c, 46, 0, Math.PI * 2);
-    ctx.fill();
+  // 7. Nitro Boost VFX Textures per character color theme & unique thruster design
+  const drawThemedNitroAura = (texKey, theme) => {
+    makeSmoothCanvas(scene, texKey, 96, 96, (ctx) => {
+      const c = 48;
+      const style = theme.nitroStyle || 'trident';
+      const outer = ctx.createRadialGradient(c, c, 8, c, c, 46);
+      outer.addColorStop(0, hexCss(theme.brightHex, 0.6));
+      outer.addColorStop(0.38, hexCss(theme.primaryHex, 0.44));
+      outer.addColorStop(0.75, hexCss(theme.deepHex, 0.18));
+      outer.addColorStop(1, hexCss(theme.deepHex, 0));
+      ctx.fillStyle = outer;
+      ctx.beginPath();
+      ctx.arc(c, c, 46, 0, Math.PI * 2);
+      ctx.fill();
 
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(c, c, 32, 0, Math.PI * 2);
-    ctx.stroke();
-  });
+      ctx.strokeStyle = hexCss(theme.brightHex, 0.65);
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      if (style === 'solar_bolt') {
+        for (let i = 0; i <= 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          const r = i % 2 === 0 ? 38 : 29;
+          const px = c + Math.cos(a) * r;
+          const py = c + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+      } else if (style === 'frost_shard') {
+        for (let i = 0; i <= 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const px = c + Math.cos(a) * 34;
+          const py = c + Math.sin(a) * 34;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+      } else if (style === 'trident' || style === 'nova_flare') {
+        for (let i = 0; i <= 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const r = i % 2 === 0 ? 37 : 27;
+          const px = c + Math.cos(a) * r;
+          const py = c + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+      } else {
+        ctx.arc(c, c, 32, 0, Math.PI * 2);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    });
+  };
 
-  makeSmoothCanvas(scene, 'fx_nitro_flame', 56, 84, (ctx) => {
-    const cx = 28;
-    // Outer electric-cyan jet plume
-    const outerGrad = ctx.createLinearGradient(cx, 4, cx, 82);
-    outerGrad.addColorStop(0, 'rgba(56, 189, 248, 0.92)');
-    outerGrad.addColorStop(0.42, 'rgba(14, 165, 233, 0.72)');
-    outerGrad.addColorStop(0.78, 'rgba(249, 115, 22, 0.34)');
-    outerGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
-    ctx.fillStyle = outerGrad;
-    ctx.beginPath();
-    ctx.moveTo(cx - 19, 8);
-    ctx.quadraticCurveTo(cx, -2, cx + 19, 8);
-    ctx.quadraticCurveTo(cx + 15, 42, cx, 82);
-    ctx.quadraticCurveTo(cx - 15, 42, cx - 19, 8);
-    ctx.closePath();
-    ctx.fill();
+  const drawThemedNitroFlame = (texKey, theme) => {
+    makeSmoothCanvas(scene, texKey, 56, 84, (ctx) => {
+      const cx = 28;
+      const style = theme.nitroStyle || 'trident';
+      const outerGrad = ctx.createLinearGradient(cx, 4, cx, 82);
+      outerGrad.addColorStop(0, hexCss(theme.brightHex, 0.96));
+      outerGrad.addColorStop(0.42, hexCss(theme.primaryHex, 0.85));
+      outerGrad.addColorStop(0.82, hexCss(theme.deepHex, 0.36));
+      outerGrad.addColorStop(1, hexCss(theme.deepHex, 0));
+      ctx.fillStyle = outerGrad;
 
-    // Hot white-cyan plasma core
-    const coreGrad = ctx.createLinearGradient(cx, 6, cx, 58);
-    coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-    coreGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.85)');
-    coreGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = coreGrad;
-    ctx.beginPath();
-    ctx.moveTo(cx - 9, 10);
-    ctx.quadraticCurveTo(cx, 3, cx + 9, 10);
-    ctx.quadraticCurveTo(cx + 6, 36, cx, 58);
-    ctx.quadraticCurveTo(cx - 6, 36, cx - 9, 10);
-    ctx.closePath();
-    ctx.fill();
-  });
+      if (style === 'solar_bolt') {
+        // Jagged solar lightning bolt thruster + twin golden side darts
+        ctx.beginPath();
+        ctx.moveTo(cx - 18, 8);
+        ctx.lineTo(cx, 2);
+        ctx.lineTo(cx + 18, 8);
+        ctx.lineTo(cx + 12, 34);
+        ctx.lineTo(cx + 19, 38);
+        ctx.lineTo(cx, 82);
+        ctx.lineTo(cx - 19, 38);
+        ctx.lineTo(cx - 12, 34);
+        ctx.closePath();
+        ctx.fill();
+      } else if (style === 'twin_forge') {
+        // Twin parallel afterburner cones
+        for (const ox of [-10, 10]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + ox - 9, 8);
+          ctx.quadraticCurveTo(cx + ox, 0, cx + ox + 9, 8);
+          ctx.quadraticCurveTo(cx + ox + 6, 44, cx + ox, 78);
+          ctx.quadraticCurveTo(cx + ox - 6, 44, cx + ox - 9, 8);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (style === 'trident' || style === 'nova_flare') {
+        // Triple-forked devil trident plume
+        ctx.beginPath();
+        ctx.moveTo(cx - 21, 8);
+        ctx.lineTo(cx, 1);
+        ctx.lineTo(cx + 21, 8);
+        ctx.lineTo(cx + 18, 56);
+        ctx.lineTo(cx + 8, 44);
+        ctx.lineTo(cx, 82);
+        ctx.lineTo(cx - 8, 44);
+        ctx.lineTo(cx - 18, 56);
+        ctx.closePath();
+        ctx.fill();
+      } else if (style === 'frost_shard') {
+        // Faceted ice crystal lance jet
+        ctx.beginPath();
+        ctx.moveTo(cx - 17, 8);
+        ctx.lineTo(cx, 2);
+        ctx.lineTo(cx + 17, 8);
+        ctx.lineTo(cx + 11, 46);
+        ctx.lineTo(cx, 82);
+        ctx.lineTo(cx - 11, 46);
+        ctx.closePath();
+        ctx.fill();
+      } else if (style === 'storm_chevron') {
+        // Swept chevron electric wing jet
+        ctx.beginPath();
+        ctx.moveTo(cx - 23, 12);
+        ctx.lineTo(cx, 2);
+        ctx.lineTo(cx + 23, 12);
+        ctx.lineTo(cx + 9, 44);
+        ctx.lineTo(cx, 81);
+        ctx.lineTo(cx - 9, 44);
+        ctx.closePath();
+        ctx.fill();
+      } else if (style === 'void_wings') {
+        // Hooked phantom shadow reaper wings
+        ctx.beginPath();
+        ctx.moveTo(cx - 24, 6);
+        ctx.quadraticCurveTo(cx, 2, cx + 24, 6);
+        ctx.quadraticCurveTo(cx + 20, 40, cx + 6, 62);
+        ctx.lineTo(cx, 82);
+        ctx.lineTo(cx - 6, 62);
+        ctx.quadraticCurveTo(cx - 20, 40, cx - 24, 6);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(cx - 19, 8);
+        ctx.quadraticCurveTo(cx, -2, cx + 19, 8);
+        ctx.quadraticCurveTo(cx + 15, 42, cx, 82);
+        ctx.quadraticCurveTo(cx - 15, 42, cx - 19, 8);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Hot white-tinted inner plasma core
+      const coreGrad = ctx.createLinearGradient(cx, 6, cx, 58);
+      coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+      coreGrad.addColorStop(0.45, hexCss(theme.brightHex, 0.88));
+      coreGrad.addColorStop(1, hexCss(theme.primaryHex, 0));
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, 10);
+      ctx.quadraticCurveTo(cx, 3, cx + 9, 10);
+      ctx.quadraticCurveTo(cx + 6, 36, cx, 58);
+      ctx.quadraticCurveTo(cx - 6, 36, cx - 9, 10);
+      ctx.closePath();
+      ctx.fill();
+    });
+  };
+
+  for (const [themeId, theme] of Object.entries(CHARACTER_VFX_THEMES)) {
+    drawThemedNitroAura(`fx_nitro_aura_${themeId}`, theme);
+    drawThemedNitroFlame(`fx_nitro_flame_${themeId}`, theme);
+  }
+  drawThemedNitroAura('fx_nitro_aura', CHARACTER_VFX_THEMES.crimson);
+  drawThemedNitroFlame('fx_nitro_flame', CHARACTER_VFX_THEMES.crimson);
 
   makeSmoothCanvas(scene, 'fx_speed_streak', 48, 12, (ctx) => {
     const g = ctx.createLinearGradient(0, 6, 48, 6);

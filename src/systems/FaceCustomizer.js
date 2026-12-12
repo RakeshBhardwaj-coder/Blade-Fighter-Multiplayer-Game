@@ -93,8 +93,9 @@ export const DEFAULT_CUSTOM_FACE_CONFIG = {
 
 export const FACE_TINT_OPTIONS = [
   { id: 'none', label: 'Original', hex: null },
-  { id: 'crimson', label: 'Crimson', hex: '#EF4444' },
+  { id: 'yellow', label: 'Yellow', hex: '#FDE047' },
   { id: 'amber', label: 'Amber', hex: '#F59E0B' },
+  { id: 'crimson', label: 'Crimson', hex: '#EF4444' },
   { id: 'emerald', label: 'Emerald', hex: '#10B981' },
   { id: 'sky', label: 'Sky', hex: '#38BDF8' },
   { id: 'violet', label: 'Violet', hex: '#A855F7' },
@@ -103,6 +104,7 @@ export const FACE_TINT_OPTIONS = [
 ];
 
 export const CUSTOM_FACE_IMAGE_STORAGE_KEY = 'blade_fight_custom_face_png_v1';
+export const CUSTOM_FACE_THEME_STORAGE_KEY = 'blade_fight_custom_face_theme_v1';
 const IDB_NAME = 'blade_fight_custom_sheets_v1';
 const IDB_STORE = 'sheets';
 
@@ -470,10 +472,113 @@ export function composeCustomFaceCanvas(sheets, cfg = DEFAULT_CUSTOM_FACE_CONFIG
   return canvas;
 }
 
+const VALID_FACE_COLOR_THEMES = new Set(['crimson', 'sky', 'amber', 'violet', 'cyan', 'rose', 'emerald', 'yellow', 'gold']);
+
+export function detectCanvasColorTheme(canvas) {
+  if (!canvas) return '';
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return '';
+    const { width, height } = canvas;
+    const data = ctx.getImageData(0, 0, width, height).data;
+    const buckets = {
+      crimson: 0,
+      rose: 0,
+      amber: 0,
+      yellow: 0,
+      emerald: 0,
+      cyan: 0,
+      sky: 0,
+      violet: 0,
+    };
+    const step = 2;
+    for (let y = 0; y < height; y += step) {
+      for (let x = 0; x < width; x += step) {
+        const off = (y * width + x) * 4;
+        const a = data[off + 3];
+        if (a < 140) continue;
+        const r = data[off] / 255;
+        const g = data[off + 1] / 255;
+        const b = data[off + 2] / 255;
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const delta = max - min;
+        if (max < 0.2 || delta < 0.18) continue; // skip dark outlines / whites / greys
+        const sat = delta / max;
+        if (sat < 0.25) continue;
+        let hue = 0;
+        if (max === r) hue = ((g - b) / delta) % 6;
+        else if (max === g) hue = (b - r) / delta + 2;
+        else hue = (r - g) / delta + 4;
+        hue *= 60;
+        if (hue < 0) hue += 360;
+
+        const weight = sat * (0.4 + max * 0.6);
+        if (hue < 16) buckets.crimson += weight;
+        else if (hue < 38) buckets.amber += weight;
+        else if (hue < 72) buckets.yellow += weight * 1.15;
+        else if (hue < 160) buckets.emerald += weight;
+        else if (hue < 194) buckets.cyan += weight;
+        else if (hue < 245) buckets.sky += weight;
+        else if (hue < 312) buckets.violet += weight;
+        else if (hue < 344) buckets.rose += weight;
+        else buckets.crimson += weight;
+      }
+    }
+    let bestTheme = '';
+    let bestScore = 1.5;
+    for (const [k, score] of Object.entries(buckets)) {
+      if (score > bestScore) {
+        bestScore = score;
+        bestTheme = k;
+      }
+    }
+    return bestTheme;
+  } catch {
+    return '';
+  }
+}
+
+export function resolveCustomFaceColorTheme(customFaceCfg) {
+  if (!customFaceCfg?.enabled) return '';
+  const tint = String(customFaceCfg.faceTint || '').trim().toLowerCase();
+  if (tint && tint !== 'none' && VALID_FACE_COLOR_THEMES.has(tint)) {
+    return tint === 'gold' ? 'yellow' : tint;
+  }
+  const stored = String(customFaceCfg.detectedTheme || getCachedCustomFaceTheme() || '').trim().toLowerCase();
+  if (stored && VALID_FACE_COLOR_THEMES.has(stored)) {
+    return stored === 'gold' ? 'yellow' : stored;
+  }
+  // Known yellow built-in face bases (Star #7, Tiger #22, Lion #23, Chick #26, Royal King #34)
+  if ([7, 22, 23, 26, 34].includes(Number(customFaceCfg.faceIndex))) {
+    return 'yellow';
+  }
+  return '';
+}
+
+export function setCachedCustomFaceTheme(themeId) {
+  try {
+    if (themeId) {
+      localStorage.setItem(CUSTOM_FACE_THEME_STORAGE_KEY, themeId);
+    } else {
+      localStorage.removeItem(CUSTOM_FACE_THEME_STORAGE_KEY);
+    }
+  } catch {}
+}
+
+export function getCachedCustomFaceTheme() {
+  try {
+    return localStorage.getItem(CUSTOM_FACE_THEME_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
 export async function renderAndCacheCustomFaceDataUrl(customFaceCfg) {
   if (!customFaceCfg?.enabled) {
     try {
       localStorage.removeItem(CUSTOM_FACE_IMAGE_STORAGE_KEY);
+      localStorage.removeItem(CUSTOM_FACE_THEME_STORAGE_KEY);
     } catch {}
     return null;
   }
@@ -481,6 +586,9 @@ export async function renderAndCacheCustomFaceDataUrl(customFaceCfg) {
     const sheets = await loadAllCustomizerSheets();
     const canvas = composeCustomFaceCanvas(sheets, customFaceCfg, 128);
     const dataUrl = canvas.toDataURL('image/png');
+    const explicitTint = customFaceCfg.faceTint && customFaceCfg.faceTint !== 'none' ? customFaceCfg.faceTint : '';
+    const detected = explicitTint || detectCanvasColorTheme(canvas);
+    if (detected) setCachedCustomFaceTheme(detected);
     try {
       localStorage.setItem(CUSTOM_FACE_IMAGE_STORAGE_KEY, dataUrl);
     } catch {}

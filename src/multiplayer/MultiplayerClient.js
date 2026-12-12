@@ -274,14 +274,17 @@ class MultiplayerClient {
     const qx = Math.round((Number(dx) || 0) * 1000) / 1000;
     const qy = Math.round((Number(dy) || 0) * 1000) / 1000;
     const b = Boolean(boost);
-    const isZero = qx === 0 && qy === 0 && !b;
-    const wasZero = this._lastSentDx === 0 && this._lastSentDy === 0 && !this._lastSentBoost;
-    if (isZero && wasZero) return;
+    const isZeroMove = qx === 0 && qy === 0;
+    const wasZeroMove = this._lastSentDx === 0 && this._lastSentDy === 0;
+    const isZeroAll = isZeroMove && !b;
+    const wasZeroAll = wasZeroMove && !this._lastSentBoost;
+    if (isZeroAll && wasZeroAll) return;
 
+    const stopJustReleased = isZeroMove && !wasZeroMove;
     const now = performance.now();
     const changed = qx !== this._lastSentDx || qy !== this._lastSentDy || b !== this._lastSentBoost;
-    if (!isZero && !changed && now - this.lastInputSentAt < 110) return;
-    if (!isZero && changed && !wasZero && now - this.lastInputSentAt < 18 && b === this._lastSentBoost) return;
+    if (!changed && now - this.lastInputSentAt < 110) return;
+    if (!isZeroAll && !stopJustReleased && changed && !wasZeroAll && now - this.lastInputSentAt < 18 && b === this._lastSentBoost) return;
 
     this.lastInputSentAt = now;
     this._lastSentDx = qx;

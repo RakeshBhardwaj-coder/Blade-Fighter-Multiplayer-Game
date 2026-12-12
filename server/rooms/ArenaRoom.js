@@ -193,6 +193,7 @@ export class ArenaRoom extends Room {
     player.name = cleanName;
     player.isBot = false;
     player.characterId = charCfg.id;
+    player.colorTheme = String(options.colorTheme || charCfg.colorTheme || '').slice(0, 24);
     player.skinId = String(options.skinId || 'molten_edge');
     player.isHost = isFirst;
     player.ready = true;
@@ -210,6 +211,7 @@ export class ArenaRoom extends Room {
       speed: loadout.speed,
       damageMult: loadout.damageMult,
       critChance: loadout.critChance,
+      swordRangeBonus: loadout.swordRangeBonus || 0,
       shopUpgrades: cleanUpgrades,
       weapons: { orbit: loadout.startingSwords },
       evolutions: new Set(),
@@ -217,6 +219,8 @@ export class ArenaRoom extends Room {
       publicKillAnnounce: Boolean(options.publicKillAnnounce),
       inputX: 0,
       inputY: 0,
+      targetInputX: 0,
+      targetInputY: 0,
       boost: false,
       nitroCooldown: 0,
       comboCount: 0,
@@ -305,7 +309,8 @@ export class ArenaRoom extends Room {
     player.xp = 0;
     player.xpToNext = 40;
     player.swordOrbitSpeed = 4.4 + loadout.spinBonus;
-    player.swordRange = 46;
+    player.swordRange = 46 + (loadout.swordRangeBonus || 0);
+    player.swordSizeMult = loadout.swordSizeMult || 1.0;
     player.swordDamage = Math.round(22 * loadout.damageMult);
     player.moveSpeed = loadout.speed;
     player.shieldCount = 0;
@@ -383,9 +388,11 @@ export class ArenaRoom extends Room {
       bot.name = botName;
       bot.isBot = true;
       bot.characterId = charCfg.id;
+      bot.colorTheme = charCfg.colorTheme || '';
       bot.skinId = ['molten_edge', 'glacial_fang', 'ember_serpent', 'storm_caller'][i % 4];
       bot.ready = true;
-      this._initPlayerStats(bot, charCfg);
+      const botLoadout = computeLoadoutBonuses(charCfg.id, bot.skinId, {});
+      this._initPlayerStats(bot, charCfg, botLoadout);
 
       const spawnPt = this._findSafeSpawnPoint(botId);
       bot.x = spawnPt.x;
@@ -393,15 +400,18 @@ export class ArenaRoom extends Room {
 
       this.state.players.set(botId, bot);
       this.playerMeta.set(botId, {
-        speed: charCfg.bonuses.speed,
-        damageMult: charCfg.bonuses.damageMult,
-        critChance: charCfg.bonuses.critChance,
-        weapons: { orbit: charCfg.bonuses.startingSwords },
+        speed: botLoadout.speed,
+        damageMult: botLoadout.damageMult,
+        critChance: botLoadout.critChance,
+        swordRangeBonus: botLoadout.swordRangeBonus || 0,
+        weapons: { orbit: botLoadout.startingSwords },
         evolutions: new Set(),
         deathMessage: ['Too slow!', 'Blade wins!', 'Better luck next time!', 'Skill issue!'][i % 4],
         publicKillAnnounce: false,
         inputX: 0,
         inputY: 0,
+        targetInputX: 0,
+        targetInputY: 0,
         orbitAngle: 0,
         botThinkTimer: (i % 3) * 0.05,
         hitCooldowns: new Map(),
@@ -573,8 +583,16 @@ export class ArenaRoom extends Room {
         if (meta.botThinkTimer <= 0) {
           meta.botThinkTimer = 0.15;
           const botDir = updateBotInput(player, this.state, dt, isPvpMode);
-          meta.inputX = botDir.dirX;
-          meta.inputY = botDir.dirY;
+          meta.targetInputX = botDir.dirX;
+          meta.targetInputY = botDir.dirY;
+        }
+        const botSteerLerp = 1 - Math.exp(-9 * dt);
+        meta.inputX = (meta.inputX || 0) + ((meta.targetInputX ?? meta.inputX ?? 0) - (meta.inputX || 0)) * botSteerLerp;
+        meta.inputY = (meta.inputY || 0) + ((meta.targetInputY ?? meta.inputY ?? 0) - (meta.inputY || 0)) * botSteerLerp;
+        const iMag = Math.hypot(meta.inputX, meta.inputY);
+        if (iMag > 1) {
+          meta.inputX /= iMag;
+          meta.inputY /= iMag;
         }
       }
 
@@ -614,15 +632,15 @@ export class ArenaRoom extends Room {
         const maxSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult * nitroMult;
         const targetVx = meta.inputX * maxSpeed;
         const targetVy = meta.inputY * maxSpeed;
-        const accel = 1 - Math.exp(-22 * dt);
+        const curSpd = Math.hypot(player.vx || 0, player.vy || 0);
+        const accelRate = !player.boosting && curSpd > maxSpeed * 1.05 ? 34 : 24;
+        const accel = 1 - Math.exp(-accelRate * dt);
         player.vx += (targetVx - player.vx) * accel;
         player.vy += (targetVy - player.vy) * accel;
-      } else if (player.vx !== 0 || player.vy !== 0) {
-        const decel = 1 - Math.exp(-20 * dt);
-        player.vx *= 1 - decel;
-        player.vy *= 1 - decel;
-        if (Math.abs(player.vx) < 2) player.vx = 0;
-        if (Math.abs(player.vy) < 2) player.vy = 0;
+      } else {
+        // Zero velocity immediately on input release so Nitro stops cleanly
+        player.vx = 0;
+        player.vy = 0;
       }
 
       if (player.vx !== 0 || player.vy !== 0) {
@@ -756,13 +774,14 @@ export class ArenaRoom extends Room {
     const lvl = Math.max(1, p.level || 1);
     const growthTier = Math.floor(lvl / 5);
     const range = p.swordRange || 46;
-    const sScale = (0.52 + Math.min(0.12, count * 0.005)) * 0.36 * (1 + Math.min(7, growthTier) * 0.16);
+    const sizeMult = Math.max(1, p.swordSizeMult || 1);
+    const sScale = (0.245 + Math.min(0.055, count * 0.0022)) * sizeMult * (1 + Math.min(7, growthTier) * 0.16);
     return {
       count,
       pScale,
       range,
-      midReach: range + 46 * sScale,
-      tipReach: range + 94 * sScale,
+      midReach: range + 62 * sScale,
+      tipReach: range + 128 * sScale,
     };
   }
 
@@ -770,13 +789,13 @@ export class ArenaRoom extends Room {
     const count = Math.max(0, e.swordCount || 0);
     const eScale = e.scale || 1;
     const range = e.swordRange || 48;
-    const esScale = ((e.isBoss ? 0.85 : 0.62) + Math.min(0.25, count * 0.012)) * 0.38;
+    const esScale = (e.isBoss ? 0.34 : 0.24) + Math.min(0.08, count * 0.0045);
     return {
       count,
       eScale,
       range,
-      midReach: range + 46 * esScale,
-      tipReach: range + 94 * esScale,
+      midReach: range + 62 * esScale,
+      tipReach: range + 128 * esScale,
     };
   }
 
@@ -982,12 +1001,16 @@ export class ArenaRoom extends Room {
               const nx = pdx / centerDist;
               const ny = pdy / centerDist;
               const overlap = Math.min(14, Math.max(4, bladeClashR - Math.sqrt(bestDSq) + 2));
+              const pGearPower = Math.floor(Math.max(0, (player.swordDamage || 22) - 22) / 16);
+              const rGearPower = Math.floor(Math.max(0, (rival.swordDamage || 22) - 22) / 16);
+              const pPower = player.swordCount + pGearPower;
+              const rPower = rival.swordCount + rGearPower;
               const pStronger =
                 (pHasShield && !rHasShield) ||
-                (!rHasShield && (player.swordCount > rival.swordCount || (player.swordCount === rival.swordCount && (player.level || 1) > (rival.level || 1))));
+                (!rHasShield && (pPower > rPower || (pPower === rPower && ((player.level || 1) > (rival.level || 1) || ((player.level || 1) === (rival.level || 1) && (player.swordDamage || 22) > (rival.swordDamage || 22))))));
               const rStronger =
                 (rHasShield && !pHasShield) ||
-                (!pHasShield && (rival.swordCount > player.swordCount || (rival.swordCount === player.swordCount && (rival.level || 1) > (player.level || 1))));
+                (!pHasShield && (rPower > pPower || (rPower === pPower && ((rival.level || 1) > (player.level || 1) || ((rival.level || 1) === (player.level || 1) && (rival.swordDamage || 22) > (player.swordDamage || 22))))));
               const pShare = pHasShield && !rHasShield ? 0.08 : rHasShield && !pHasShield ? 0.92 : pStronger ? 0.2 : rStronger ? 0.8 : 0.5;
               const rShare = 1 - pShare;
               player.x = clamp(player.x - nx * overlap * pShare, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
@@ -1976,12 +1999,14 @@ export class ArenaRoom extends Room {
   }
 
   _recalcPlayerScale(player) {
+    const meta = this.playerMeta.get(player.id);
+    const rangeBonus = meta?.swordRangeBonus || 0;
     const lvl = Math.max(1, player.level || 1);
     const growthTier = Math.floor(lvl / 5);
     player.scale = Math.min(2.2, Number((1 + growthTier * 0.16).toFixed(3)));
     const minOrbit = Math.round(30 * player.scale + 16);
-    const maxRange = Math.round(96 + Math.max(0, player.scale - 1) * 36);
-    player.swordRange = Math.min(maxRange, Math.max(minOrbit, Math.round(46 + (player.swordCount || 2) * 0.65 + growthTier * 5)));
+    const maxRange = Math.round(96 + rangeBonus + Math.max(0, player.scale - 1) * 36);
+    player.swordRange = Math.min(maxRange, Math.max(minOrbit, Math.round(46 + rangeBonus + (player.swordCount || 2) * 0.65 + growthTier * 5)));
   }
 
   _spawnOrb(kind, x, y, value, ttl = 0) {
@@ -2231,7 +2256,7 @@ export class ArenaRoom extends Room {
     e.y = y;
 
     const waveScale = 1 + (threatLevel - 1) * 0.24;
-    const speedMult = 1 + Math.min(1.15, (threatLevel - 1) * 0.08);
+    const speedMult = 1 + Math.min(0.42, (threatLevel - 1) * 0.035);
     const maxSwords = Math.min(12, 1 + Math.floor((threatLevel - 1) * 0.75));
     const initialSwords = isBoss
       ? Math.max(4, Math.min(18, threatLevel + 2))
@@ -2259,9 +2284,12 @@ export class ArenaRoom extends Room {
     }
 
     this.state.enemies.set(id, e);
-    const baseSpeed = isBoss ? 132 : 148;
+    const baseSpeed = isBoss ? 158 : 185;
+    const patrolMaxR = Math.max(180, Math.min(ARENA_RADIUS - 200, (this.state.safeRadius || ARENA_RADIUS) - 180));
     this.enemyMeta.set(id, {
       speed: Math.round(baseSpeed * speedMult),
+      vx: 0,
+      vy: 0,
       damage: isBoss ? Math.round(22 * waveScale) : Math.round(12 * waveScale),
       burnTimer: 0,
       burnTick: 0,
@@ -2274,6 +2302,8 @@ export class ArenaRoom extends Room {
       anchorY: y,
       stayTime: 0,
       drainTimer: 0,
+      patrolX: clamp(x + (Math.random() - 0.5) * 900, -patrolMaxR, patrolMaxR),
+      patrolY: clamp(y + (Math.random() - 0.5) * 900, -patrolMaxR, patrolMaxR),
       hitCooldowns: new Map(),
     });
   }
@@ -2369,7 +2399,8 @@ export class ArenaRoom extends Room {
         evaluateFighter(other, oStay, true);
       });
 
-      const shouldEscape = Boolean(nearestThreat && bestThreatDSq > 95 * 95);
+      const activeSafeLimit = Math.max(180, Math.min(ARENA_RADIUS - 160, (this.state.safeRadius || ARENA_RADIUS) - 140));
+      const shouldEscape = Boolean(nearestThreat);
       const closeDuel = Boolean(!shouldEscape && nearestPrey && bestPreyDSq < 250 * 250 && (eSwords >= 2 || eSwords >= (nearestPrey.swordCount || 1)));
       const shouldSeekSword =
         !shouldEscape &&
@@ -2393,10 +2424,15 @@ export class ArenaRoom extends Room {
             escY = awayY * 0.72 + (oy / od) * 0.28;
           }
         }
-        moveTarget = {
-          x: clamp(ex + escX * 320, -ARENA_RADIUS + 140, ARENA_RADIUS - 140),
-          y: clamp(ey + escY * 320, -ARENA_RADIUS + 140, ARENA_RADIUS - 140),
-        };
+        let escTx = ex + escX * 320;
+        let escTy = ey + escY * 320;
+        const escLen = Math.hypot(escTx, escTy);
+        if (escLen > activeSafeLimit) {
+          const s = activeSafeLimit / escLen;
+          escTx *= s;
+          escTy *= s;
+        }
+        moveTarget = { x: escTx, y: escTy };
       } else {
         moveTarget = shouldSeekSword ? nearSword : nearestPrey;
       }
@@ -2404,11 +2440,14 @@ export class ArenaRoom extends Room {
       if (!moveTarget) {
         const pdx = (eMeta.patrolX ?? ex) - ex;
         const pdy = (eMeta.patrolY ?? ey) - ey;
-        if (pdx * pdx + pdy * pdy < 160 * 160 || eMeta.patrolX == null) {
+        const patrolOut = Math.hypot(eMeta.patrolX ?? ex, eMeta.patrolY ?? ey) > activeSafeLimit;
+        if (pdx * pdx + pdy * pdy < 160 * 160 || eMeta.patrolX == null || patrolOut) {
           const ang = Math.random() * Math.PI * 2;
-          const dist = 350 + Math.random() * 1400;
-          eMeta.patrolX = clamp(Math.cos(ang) * dist, -ARENA_RADIUS + 200, ARENA_RADIUS - 200);
-          eMeta.patrolY = clamp(Math.sin(ang) * dist, -ARENA_RADIUS + 200, ARENA_RADIUS - 200);
+          const maxDist = Math.max(150, activeSafeLimit - 40);
+          const minDist = Math.min(350, maxDist * 0.35);
+          const dist = minDist + Math.random() * Math.max(40, maxDist - minDist);
+          eMeta.patrolX = Math.cos(ang) * dist;
+          eMeta.patrolY = Math.sin(ang) * dist;
         }
         moveTarget = { x: eMeta.patrolX, y: eMeta.patrolY };
       }
@@ -2418,21 +2457,26 @@ export class ArenaRoom extends Room {
         const dy = moveTarget.y - ey;
         const d = Math.sqrt(dx * dx + dy * dy) || 1;
         const eExtraBlades = Math.max(0, (enemy.swordCount || 1) - 1);
-        const eSizeSlow = Math.max(0.45, 1 / (1 + eExtraBlades * 0.045 + Math.max(0, (enemy.scale || 1) - 1) * 0.25));
+        const eSizeSlow = Math.max(0.68, 1 / (1 + eExtraBlades * 0.025 + Math.max(0, (enemy.scale || 1) - 1) * 0.16));
         let moveX = dx / d;
         let moveY = dy / d;
         if (!shouldEscape && !shouldSeekSword && nearestPrey && d < 185 && enemy.swordCount > 0) {
           const strafePhase = this.state.matchTime * 2.2 + (id.charCodeAt(id.length - 1) || 1);
-          const strafeSign = Math.sin(strafePhase) >= 0 ? 1 : -1;
-          const strafeAmt = 0.42 * strafeSign;
+          const strafeAmt = 0.36 * Math.sin(strafePhase);
           const perpX = -moveY * strafeAmt;
           const perpY = moveX * strafeAmt;
           const len = Math.hypot(moveX + perpX, moveY + perpY) || 1;
           moveX = (moveX + perpX) / len;
           moveY = (moveY + perpY) / len;
         }
-        enemy.x += moveX * eMeta.speed * eSizeSlow * dt;
-        enemy.y += moveY * eMeta.speed * eSizeSlow * dt;
+        const targetSpeed = eMeta.speed * eSizeSlow;
+        const targetVx = moveX * targetSpeed;
+        const targetVy = moveY * targetSpeed;
+        const eAccel = 1 - Math.exp(-8.5 * dt);
+        eMeta.vx = (eMeta.vx || 0) + (targetVx - (eMeta.vx || 0)) * eAccel;
+        eMeta.vy = (eMeta.vy || 0) + (targetVy - (eMeta.vy || 0)) * eAccel;
+        enemy.x += eMeta.vx * dt;
+        enemy.y += eMeta.vy * dt;
       }
 
       // Clamp inside arena

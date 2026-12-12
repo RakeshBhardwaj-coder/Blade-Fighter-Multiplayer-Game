@@ -4,6 +4,7 @@ import {
   FINAL_SHOWDOWN_REMAINING_SECONDS,
   MATCH_DURATION_SECONDS,
   ZONE_SHRINK_AT_REMAINING_SECONDS,
+  resolvePlayerColorTheme,
 } from '../data/gameConfig.js';
 
 function formatTime(sec) {
@@ -38,6 +39,7 @@ export default function InGameHUD({
   const aliveCount = hud?.aliveCount ?? (Array.isArray(hud?.players) ? hud.players.filter((p) => p.alive).length : 0);
   const nitroVal = Math.max(0, Math.min(100, hud?.nitro ?? 100));
   const isBoosting = Boolean(hud?.boosting);
+  const vfxTheme = resolvePlayerColorTheme(hud?.characterId, hud?.colorTheme);
 
   const outsideZoneRemaining = Math.max(0, hud?.outsideZoneRemaining ?? 0);
   const outsideZoneElapsed = Math.max(0, hud?.outsideZoneTimer ?? 0);
@@ -129,9 +131,9 @@ export default function InGameHUD({
           {(((hud?.shieldCount ?? 0) > 0 && (hud?.shieldTimer ?? 0) > 0) || (hud?.speedBoostTimer ?? 0) > 0) && (
             <div className="w-32 sm:w-44 [@media(max-height:520px)]:w-32 bg-[#0D121D]/92 border border-slate-800 rounded-xl p-1.5 sm:p-2 shadow-sm flex flex-col gap-1 text-[11px] sm:text-xs">
               {(hud?.shieldCount ?? 0) > 0 && (hud?.shieldTimer ?? 0) > 0 && (
-                <div className="flex items-center justify-between text-cyan-400">
+                <div className="flex items-center justify-between" style={{ color: vfxTheme.brightCss }}>
                   <span className="flex items-center gap-1 font-medium">
-                    <Shield className="w-3 h-3" />
+                    <Shield className="w-3 h-3" style={{ color: vfxTheme.cssHex }} />
                     <span>Shield ({hud.shieldCount})</span>
                   </span>
                   <span className="font-mono-num font-bold">{(hud.shieldTimer || 0).toFixed(0)}s</span>
@@ -347,12 +349,17 @@ export default function InGameHUD({
           }}
           onContextMenu={(e) => e.preventDefault()}
           aria-label="Nitro Speed Boost"
-          className={`relative group touch-none w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] [@media(max-height:520px)]:w-[64px] [@media(max-height:520px)]:h-[64px] rounded-full flex flex-col items-center justify-center transition-all transform active:scale-95 cursor-pointer ${
-            isBoosting
-              ? 'bg-orange-500/28 border-2 border-amber-300/80 scale-105 shadow-[0_0_22px_rgba(249,115,22,0.35)]'
+          style={{
+            backgroundColor: isBoosting
+              ? vfxTheme.glowRgba
               : nitroVal > 15
-              ? 'bg-white/[0.04] hover:bg-white/[0.09] border border-orange-400/40 hover:border-orange-300/65'
-              : 'bg-white/[0.02] border border-white/15 opacity-40'
+              ? 'rgba(255,255,255,0.04)'
+              : 'rgba(255,255,255,0.02)',
+            borderColor: isBoosting ? vfxTheme.brightCss : nitroVal > 15 ? vfxTheme.cssHex : 'rgba(255,255,255,0.15)',
+            boxShadow: isBoosting ? `0 0 22px ${vfxTheme.glowRgba}` : 'none',
+          }}
+          className={`relative group touch-none w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] [@media(max-height:520px)]:w-[64px] [@media(max-height:520px)]:h-[64px] rounded-full flex flex-col items-center justify-center border transition-all transform active:scale-95 cursor-pointer ${
+            isBoosting ? 'border-2 scale-105' : nitroVal > 15 ? '' : 'opacity-40'
           }`}
         >
           {/* Circular SVG Stamina Meter Ring */}
@@ -370,7 +377,7 @@ export default function InGameHUD({
               cy="36"
               r="32"
               fill="none"
-              stroke={isBoosting ? 'rgba(254,240,138,0.9)' : nitroVal > 25 ? 'rgba(249,115,22,0.8)' : 'rgba(239,68,68,0.8)'}
+              stroke={isBoosting ? vfxTheme.brightCss : nitroVal > 25 ? vfxTheme.cssHex : 'rgba(239,68,68,0.85)'}
               strokeWidth="3"
               strokeDasharray={201.06}
               strokeDashoffset={201.06 * (1 - nitroVal / 100)}
@@ -380,9 +387,10 @@ export default function InGameHUD({
           </svg>
 
           <Flame
-            className={`w-6 h-6 sm:w-7 sm:h-7 [@media(max-height:520px)]:w-5 [@media(max-height:520px)]:h-5 transition-colors ${
-              isBoosting ? 'text-yellow-200' : nitroVal > 15 ? 'text-orange-400/80' : 'text-slate-400/50'
-            }`}
+            style={{
+              color: isBoosting ? vfxTheme.brightCss : nitroVal > 15 ? vfxTheme.cssHex : 'rgba(148,163,184,0.5)',
+            }}
+            className="w-6 h-6 sm:w-7 sm:h-7 [@media(max-height:520px)]:w-5 [@media(max-height:520px)]:h-5 transition-colors"
           />
           <span
             className={`text-[10px] [@media(max-height:520px)]:text-[9px] font-black tracking-wider uppercase font-display leading-tight ${
@@ -399,14 +407,14 @@ export default function InGameHUD({
         {/* Transparent Linear Mini Stamina Meter */}
         <div className="w-16 sm:w-[72px] [@media(max-height:520px)]:w-14 bg-white/10 border border-white/15 rounded-full h-1.5 overflow-hidden flex">
           <div
-            className={`h-full transition-[width] duration-75 ${
-              isBoosting
-                ? 'bg-gradient-to-r from-yellow-300/90 to-orange-500/90'
-                : nitroVal > 30
-                ? 'bg-gradient-to-r from-orange-500/75 to-amber-400/75'
-                : 'bg-rose-500/75'
-            }`}
-            style={{ width: `${nitroVal}%` }}
+            className="h-full transition-[width] duration-75"
+            style={{
+              width: `${nitroVal}%`,
+              background:
+                nitroVal > 30 || isBoosting
+                  ? `linear-gradient(90deg, ${vfxTheme.cssHex}, ${vfxTheme.brightCss})`
+                  : '#ef4444',
+            }}
           />
         </div>
       </div>

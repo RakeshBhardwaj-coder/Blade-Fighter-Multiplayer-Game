@@ -21,7 +21,7 @@ function clamp(v, min, max) {
 }
 
 export class LocalSimulation {
-  constructor({ mode, mapId, username, characterId, skinId, shopUpgrades, deathMessage, publicKillAnnounce, onFx, onLevelUp, onKilled, onMatchEnded }) {
+  constructor({ mode, mapId, username, characterId, colorTheme, skinId, shopUpgrades, deathMessage, publicKillAnnounce, onFx, onLevelUp, onKilled, onMatchEnded }) {
     this.mode = mode || 'solo';
     this.mapId = mapId || 'deep_moss';
     this.shopUpgrades = shopUpgrades || {};
@@ -66,6 +66,7 @@ export class LocalSimulation {
       isBot: false,
       isKing: false,
       characterId: charCfg.id,
+      colorTheme: colorTheme || charCfg.colorTheme || '',
       skinId: skinId || 'molten_edge',
       shopUpgrades: this.shopUpgrades,
       deathMessage: deathMessage || DEFAULT_DEATH_MESSAGE,
@@ -135,6 +136,7 @@ export class LocalSimulation {
       isBot: cfg.isBot,
       isKing: Boolean(cfg.isKing),
       characterId: charCfg.id,
+      colorTheme: cfg.colorTheme || charCfg.colorTheme || '',
       skinId: cfg.skinId,
       x: cfg.x,
       y: cfg.y,
@@ -155,7 +157,8 @@ export class LocalSimulation {
       scale: 1,
       swordCount: startSwords,
       swordOrbitSpeed: 4.4 + loadout.spinBonus,
-      swordRange: 46,
+      swordRange: 46 + (loadout.swordRangeBonus || 0),
+      swordSizeMult: loadout.swordSizeMult || 1.0,
       swordDamage: Math.round(24 * loadout.damageMult),
       shieldCount: 0,
       shieldTimer: 0,
@@ -173,6 +176,7 @@ export class LocalSimulation {
     this.playerMeta.set(id, {
       speed: loadout.speed,
       critChance: loadout.critChance,
+      swordRangeBonus: loadout.swordRangeBonus || 0,
       shopUpgrades: cfg.isBot ? {} : cfg.shopUpgrades || {},
       weapons: { orbit: startSwords },
       evolutions: new Set(),
@@ -183,6 +187,8 @@ export class LocalSimulation {
       isMoving: false,
       dirX: 0,
       dirY: 0,
+      targetDirX: 0,
+      targetDirY: 0,
       kbVx: 0,
       kbVy: 0,
       idleTime: 0,
@@ -537,8 +543,16 @@ export class LocalSimulation {
         if (meta.botThinkTimer <= 0) {
           meta.botThinkTimer = 0.16;
           const bDir = this._computeBotDir(p, meta, isPvp);
-          meta.dirX = bDir.dirX;
-          meta.dirY = bDir.dirY;
+          meta.targetDirX = bDir.dirX;
+          meta.targetDirY = bDir.dirY;
+        }
+        const botSteerLerp = 1 - Math.exp(-9 * dt);
+        meta.dirX = (meta.dirX || 0) + ((meta.targetDirX ?? meta.dirX ?? 0) - (meta.dirX || 0)) * botSteerLerp;
+        meta.dirY = (meta.dirY || 0) + ((meta.targetDirY ?? meta.dirY ?? 0) - (meta.dirY || 0)) * botSteerLerp;
+        const dMag = Math.hypot(meta.dirX, meta.dirY);
+        if (dMag > 1) {
+          meta.dirX /= dMag;
+          meta.dirY /= dMag;
         }
         dirX = meta.dirX;
         dirY = meta.dirY;
@@ -584,15 +598,15 @@ export class LocalSimulation {
         const effectiveSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult * kingMult * nitroMult;
         const targetVx = dirX * effectiveSpeed;
         const targetVy = dirY * effectiveSpeed;
-        const accel = 1 - Math.exp(-22 * dt);
+        const curSpd = Math.hypot(p.vx || 0, p.vy || 0);
+        const accelRate = !p.boosting && curSpd > effectiveSpeed * 1.05 ? 34 : 24;
+        const accel = 1 - Math.exp(-accelRate * dt);
         p.vx += (targetVx - p.vx) * accel;
         p.vy += (targetVy - p.vy) * accel;
       } else {
-        const decel = 1 - Math.exp(-20 * dt);
-        p.vx *= 1 - decel;
-        p.vy *= 1 - decel;
-        if (Math.abs(p.vx) < 2) p.vx = 0;
-        if (Math.abs(p.vy) < 2) p.vy = 0;
+        // Stop cleanly on release so Nitro speed does not slide forward after stopping
+        p.vx = 0;
+        p.vy = 0;
       }
 
       if (p.vx !== 0 || p.vy !== 0) {
@@ -932,7 +946,7 @@ export class LocalSimulation {
       }
     });
 
-    if (nearThreat && nearThreatDSq > 90 * 90) {
+    if (nearThreat) {
       const td = Math.sqrt(nearThreatDSq) || 1;
       const awayX = (bx - nearThreat.x) / td;
       const awayY = (by - nearThreat.y) / td;
@@ -968,9 +982,13 @@ export class LocalSimulation {
     } else {
       const pdx = (meta.patrolX ?? bx) - bx;
       const pdy = (meta.patrolY ?? by) - by;
-      if (pdx * pdx + pdy * pdy < 160 * 160 || meta.patrolX == null) {
+      const patrolSafeLimit = Math.max(180, activeZone - 260);
+      const patrolOutOfSafe = Math.hypot(meta.patrolX ?? bx, meta.patrolY ?? by) > patrolSafeLimit;
+      if (pdx * pdx + pdy * pdy < 160 * 160 || meta.patrolX == null || patrolOutOfSafe) {
         const ang = Math.random() * Math.PI * 2;
-        const dist = 350 + Math.random() * (ARENA_RADIUS - 650);
+        const maxPatrolDist = Math.max(160, patrolSafeLimit - 60);
+        const minPatrolDist = Math.min(350, maxPatrolDist * 0.35);
+        const dist = minPatrolDist + Math.random() * Math.max(40, maxPatrolDist - minPatrolDist);
         meta.patrolX = Math.cos(ang) * dist;
         meta.patrolY = Math.sin(ang) * dist;
       }
@@ -991,13 +1009,14 @@ export class LocalSimulation {
     const lvl = Math.max(1, p.level || 1);
     const growthTier = Math.floor(lvl / 5);
     const range = p.swordRange || 46;
-    const sScale = (0.52 + Math.min(0.12, count * 0.005)) * 0.36 * (1 + Math.min(7, growthTier) * 0.16);
+    const sizeMult = Math.max(1, p.swordSizeMult || 1);
+    const sScale = (0.245 + Math.min(0.055, count * 0.0022)) * sizeMult * (1 + Math.min(7, growthTier) * 0.16);
     return {
       count,
       pScale,
       range,
-      midReach: range + 46 * sScale,
-      tipReach: range + 94 * sScale,
+      midReach: range + 62 * sScale,
+      tipReach: range + 128 * sScale,
     };
   }
 
@@ -1005,13 +1024,13 @@ export class LocalSimulation {
     const count = Math.max(0, e.swordCount || 0);
     const eScale = e.scale || 1;
     const range = e.swordRange || 48;
-    const esScale = ((e.isBoss ? 0.85 : 0.62) + Math.min(0.25, count * 0.012)) * 0.38;
+    const esScale = (e.isBoss ? 0.34 : 0.24) + Math.min(0.08, count * 0.0045);
     return {
       count,
       eScale,
       range,
-      midReach: range + 46 * esScale,
-      tipReach: range + 94 * esScale,
+      midReach: range + 62 * esScale,
+      tipReach: range + 128 * esScale,
     };
   }
 
@@ -1226,12 +1245,16 @@ export class LocalSimulation {
               const nx = curDx / curDist;
               const ny = curDy / curDist;
               const overlap = Math.min(14, Math.max(4, bladeClashR - Math.sqrt(bestDSq) + 2));
+              const pGearPower = Math.floor(Math.max(0, (p.swordDamage || 24) - 24) / 16);
+              const rGearPower = Math.floor(Math.max(0, (rival.swordDamage || 24) - 24) / 16);
+              const pPower = p.swordCount + pGearPower;
+              const rPower = rival.swordCount + rGearPower;
               const pStronger =
                 (pHasShield && !rHasShield) ||
-                (!rHasShield && (p.swordCount > rival.swordCount || (p.swordCount === rival.swordCount && (p.level || 1) > (rival.level || 1))));
+                (!rHasShield && (pPower > rPower || (pPower === rPower && ((p.level || 1) > (rival.level || 1) || ((p.level || 1) === (rival.level || 1) && (p.swordDamage || 24) > (rival.swordDamage || 24))))));
               const rStronger =
                 (rHasShield && !pHasShield) ||
-                (!pHasShield && (rival.swordCount > p.swordCount || (rival.swordCount === p.swordCount && (rival.level || 1) > (p.level || 1))));
+                (!pHasShield && (rPower > pPower || (rPower === pPower && ((rival.level || 1) > (p.level || 1) || ((rival.level || 1) === (p.level || 1) && (rival.swordDamage || 24) > (p.swordDamage || 24))))));
               const pShare = pHasShield && !rHasShield ? 0.08 : rHasShield && !pHasShield ? 0.92 : pStronger ? 0.2 : rStronger ? 0.8 : 0.5;
               const rShare = 1 - pShare;
               p.x = clamp(p.x - nx * overlap * pShare, -ARENA_RADIUS + 32, ARENA_RADIUS - 32);
@@ -1884,12 +1907,14 @@ export class LocalSimulation {
   }
 
   _recalcPlayerScale(p) {
+    const meta = this.playerMeta.get(p.id);
+    const rangeBonus = meta?.swordRangeBonus || 0;
     const lvl = Math.max(1, p.level || 1);
     const growthTier = Math.floor(lvl / 5);
     p.scale = Math.min(2.2, Number((1 + growthTier * 0.16).toFixed(3)));
     const minOrbit = Math.round(30 * p.scale + 16);
-    const maxRange = Math.round(96 + Math.max(0, p.scale - 1) * 36);
-    p.swordRange = Math.min(maxRange, Math.max(minOrbit, Math.round(46 + (p.swordCount || 2) * 0.65 + growthTier * 5)));
+    const maxRange = Math.round(96 + rangeBonus + Math.max(0, p.scale - 1) * 36);
+    p.swordRange = Math.min(maxRange, Math.max(minOrbit, Math.round(46 + rangeBonus + (p.swordCount || 2) * 0.65 + growthTier * 5)));
   }
 
   _spawnOrb(kind, x, y, value, ttl = 0) {
@@ -2123,7 +2148,7 @@ export class LocalSimulation {
   _spawnEnemy(kind, x, y, isBoss, threatLevel = 1) {
     const id = `le_${this.nextId++}`;
     const ws = 1 + (threatLevel - 1) * 0.24;
-    const speedMult = 1 + Math.min(1.15, (threatLevel - 1) * 0.08);
+    const speedMult = 1 + Math.min(0.42, (threatLevel - 1) * 0.035);
     const maxSwords = Math.min(12, 1 + Math.floor((threatLevel - 1) * 0.75));
     const initialSwords = isBoss
       ? Math.max(4, Math.min(18, threatLevel + 2))
@@ -2169,9 +2194,12 @@ export class LocalSimulation {
       telegraphY: 0,
       telegraphRadius: 0,
     });
-    const baseSpeed = isBoss ? 138 : 154;
+    const baseSpeed = isBoss ? 158 : 185;
+    const patrolMaxR = Math.max(180, Math.min(ARENA_RADIUS - 200, (this.safeRadius || ARENA_RADIUS) - 180));
     this.enemyMeta.set(id, {
       speed: Math.round(baseSpeed * speedMult),
+      vx: 0,
+      vy: 0,
       damage: isBoss ? Math.round(22 * ws) : Math.round(12 * ws),
       burnTimer: 0,
       burnTick: 0,
@@ -2185,8 +2213,8 @@ export class LocalSimulation {
       anchorY: y,
       stayTime: 0,
       drainTimer: 0,
-      patrolX: clamp(x + (Math.random() - 0.5) * 900, -ARENA_RADIUS + 200, ARENA_RADIUS - 200),
-      patrolY: clamp(y + (Math.random() - 0.5) * 900, -ARENA_RADIUS + 200, ARENA_RADIUS - 200),
+      patrolX: clamp(x + (Math.random() - 0.5) * 900, -patrolMaxR, patrolMaxR),
+      patrolY: clamp(y + (Math.random() - 0.5) * 900, -patrolMaxR, patrolMaxR),
       targetSwordCount: Math.max(initialSwords + 1, Math.min(14, threatLevel + 1)),
       hitCooldowns: new Map(),
     });
@@ -2308,7 +2336,8 @@ export class LocalSimulation {
 
       const nearLoot = nearSword || nearCoin;
       const bestLootDSq = nearSword ? bestSwordDSq : bestCoinDSq;
-      const shouldEscape = Boolean(nearestThreat && bestThreatDSq > 95 * 95);
+      const activeSafeLimit = Math.max(180, Math.min(ARENA_RADIUS - 160, (this.safeRadius || ARENA_RADIUS) - 140));
+      const shouldEscape = Boolean(nearestThreat);
       const closeDuel = Boolean(!shouldEscape && nearestPrey && bestPreyDSq < 250 * 250 && (eSwords >= 2 || eSwords >= (nearestPrey.swordCount || 1)));
       const shouldSeekLoot =
         !shouldEscape &&
@@ -2332,10 +2361,15 @@ export class LocalSimulation {
             escY = awayY * 0.72 + (oy / od) * 0.28;
           }
         }
-        moveTarget = {
-          x: clamp(ex + escX * 320, -ARENA_RADIUS + 140, ARENA_RADIUS - 140),
-          y: clamp(ey + escY * 320, -ARENA_RADIUS + 140, ARENA_RADIUS - 140),
-        };
+        let escTx = ex + escX * 320;
+        let escTy = ey + escY * 320;
+        const escLen = Math.hypot(escTx, escTy);
+        if (escLen > activeSafeLimit) {
+          const s = activeSafeLimit / escLen;
+          escTx *= s;
+          escTy *= s;
+        }
+        moveTarget = { x: escTx, y: escTy };
       } else {
         moveTarget = shouldSeekLoot ? nearLoot : nearestPrey;
       }
@@ -2343,11 +2377,14 @@ export class LocalSimulation {
       if (!moveTarget) {
         const pdx = (em.patrolX ?? ex) - ex;
         const pdy = (em.patrolY ?? ey) - ey;
-        if (pdx * pdx + pdy * pdy < 160 * 160 || em.patrolX == null) {
+        const patrolOut = Math.hypot(em.patrolX ?? ex, em.patrolY ?? ey) > activeSafeLimit;
+        if (pdx * pdx + pdy * pdy < 160 * 160 || em.patrolX == null || patrolOut) {
           const ang = Math.random() * Math.PI * 2;
-          const dist = 350 + Math.random() * 1400;
-          em.patrolX = clamp(Math.cos(ang) * dist, -ARENA_RADIUS + 200, ARENA_RADIUS - 200);
-          em.patrolY = clamp(Math.sin(ang) * dist, -ARENA_RADIUS + 200, ARENA_RADIUS - 200);
+          const maxDist = Math.max(150, activeSafeLimit - 40);
+          const minDist = Math.min(350, maxDist * 0.35);
+          const dist = minDist + Math.random() * Math.max(40, maxDist - minDist);
+          em.patrolX = Math.cos(ang) * dist;
+          em.patrolY = Math.sin(ang) * dist;
         }
         moveTarget = { x: em.patrolX, y: em.patrolY };
       }
@@ -2357,23 +2394,28 @@ export class LocalSimulation {
         const dy = moveTarget.y - ey;
         const d = Math.sqrt(dx * dx + dy * dy) || 1;
         const eExtraBlades = Math.max(0, (e.swordCount || 1) - 1);
-        const eSizeSlow = Math.max(0.45, 1 / (1 + eExtraBlades * 0.045 + Math.max(0, (e.scale || 1) - 1) * 0.25));
+        const eSizeSlow = Math.max(0.68, 1 / (1 + eExtraBlades * 0.025 + Math.max(0, (e.scale || 1) - 1) * 0.16));
         const ePotionMult = (e.speedBoostTimer || 0) > 0 ? 1.48 : 1;
         let moveX = dx / d;
         let moveY = dy / d;
-        // Close-range circle-strafe weaving during duels so enemies fight dynamically
+        // Smooth continuous close-range circle-strafe weaving during duels
         if (!shouldEscape && !shouldSeekLoot && nearestPrey && d < 185 && e.swordCount > 0) {
           const strafePhase = this.matchTime * 2.2 + (eid.charCodeAt(eid.length - 1) || 1);
-          const strafeSign = Math.sin(strafePhase) >= 0 ? 1 : -1;
-          const strafeAmt = 0.42 * strafeSign;
+          const strafeAmt = 0.36 * Math.sin(strafePhase);
           const perpX = -moveY * strafeAmt;
           const perpY = moveX * strafeAmt;
           const len = Math.hypot(moveX + perpX, moveY + perpY) || 1;
           moveX = (moveX + perpX) / len;
           moveY = (moveY + perpY) / len;
         }
-        e.x += moveX * em.speed * eSizeSlow * ePotionMult * dt;
-        e.y += moveY * em.speed * eSizeSlow * ePotionMult * dt;
+        const targetSpeed = em.speed * eSizeSlow * ePotionMult;
+        const targetVx = moveX * targetSpeed;
+        const targetVy = moveY * targetSpeed;
+        const eAccel = 1 - Math.exp(-8.5 * dt);
+        em.vx = (em.vx || 0) + (targetVx - (em.vx || 0)) * eAccel;
+        em.vy = (em.vy || 0) + (targetVy - (em.vy || 0)) * eAccel;
+        e.x += em.vx * dt;
+        e.y += em.vy * dt;
       }
 
       if (Math.abs(em.kbVx) > 1 || Math.abs(em.kbVy) > 1) {
