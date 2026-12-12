@@ -81,9 +81,9 @@ export const FACE_SHAPES_META = [
 
 export const DEFAULT_CUSTOM_FACE_CONFIG = {
   enabled: false,
-  faceIndex: 34, // Royal King / or 0 Circle
-  eyeIndex: 11, // Fierce red / or 0 Sparkly
-  mouthIndex: 0, // Happy Open Smile
+  faceIndex: 0,
+  eyeIndex: 11,
+  mouthIndex: 0,
   eyeScale: 1.0,
   eyeY: 0,
   mouthScale: 1.0,
@@ -102,6 +102,24 @@ export const FACE_TINT_OPTIONS = [
   { id: 'rose', label: 'Rose', hex: '#F43F5E' },
   { id: 'gold', label: 'Gold', hex: '#FACC15' },
 ];
+
+export const STARTER_UNLOCKED_FACES = [0, 1, 2];
+export const RANDOM_FACE_COIN_COST = 50;
+
+export function getFaceUnlockMeta(faceIndex) {
+  const idx = Math.max(0, Math.min(FACE_SHEET_SPEC.count - 1, Number(faceIndex) || 0));
+  if (STARTER_UNLOCKED_FACES.includes(idx)) {
+    return { index: idx, isFree: true, unlockCoins: 0, unlockAds: 0 };
+  }
+  const tier = Math.floor((idx - 3) / 7); // 0..4 across the 5 rows
+  const coinPrices = [100, 180, 260, 360, 500];
+  return {
+    index: idx,
+    isFree: false,
+    unlockCoins: coinPrices[Math.min(coinPrices.length - 1, tier)] || 200,
+    unlockAds: tier >= 4 ? 2 : 1,
+  };
+}
 
 export const CUSTOM_FACE_IMAGE_STORAGE_KEY = 'blade_fight_custom_face_png_v1';
 export const CUSTOM_FACE_THEME_STORAGE_KEY = 'blade_fight_custom_face_theme_v1';

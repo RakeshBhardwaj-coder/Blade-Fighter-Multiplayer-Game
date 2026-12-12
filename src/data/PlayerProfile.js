@@ -1,6 +1,6 @@
 import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
 import { ACHIEVEMENTS, ARENA_MAPS, CHARACTERS, SWORD_SKINS } from './gameConfig.js';
-import { DEFAULT_CUSTOM_FACE_CONFIG } from '../systems/FaceCustomizer.js';
+import { DEFAULT_CUSTOM_FACE_CONFIG, STARTER_UNLOCKED_FACES } from '../systems/FaceCustomizer.js';
 import { DEFAULT_DEATH_MESSAGE, sanitizeDeathMessage, sanitizeUsername } from '../utils/sanitize.js';
 
 const PROFILE_STORAGE_KEY = 'blade_fight_profile_v1';
@@ -31,6 +31,7 @@ export function createDefaultProfile() {
     unlockedCharacters: ['crimson_knight'],
     unlockedSkins: ['molten_edge'],
     unlockedMaps: [DEFAULT_MAP_ID],
+    unlockedFaces: [...STARTER_UNLOCKED_FACES],
     adProgress: {},
     shopUpgrades: { forge: 0, blades: 0, boots: 0, crit: 0 },
     customFace: { ...DEFAULT_CUSTOM_FACE_CONFIG },
@@ -61,6 +62,15 @@ export function createDefaultProfile() {
             ...parsed,
             selectedMap: resolveValidMapId(parsed.selectedMap),
             unlockedMaps: Array.from(new Set([DEFAULT_MAP_ID, ...(parsed.unlockedMaps || [])])),
+            unlockedFaces: Array.from(
+              new Set([
+                ...STARTER_UNLOCKED_FACES,
+                ...(Array.isArray(parsed.unlockedFaces) ? parsed.unlockedFaces : []),
+                ...(parsed.customFace?.enabled && typeof parsed.customFace.faceIndex === 'number'
+                  ? [parsed.customFace.faceIndex]
+                  : []),
+              ])
+            ),
             username: parsed.username ? sanitizeUsername(parsed.username) : base.username,
             customName: Boolean(parsed.customName),
             shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },
@@ -88,6 +98,16 @@ export async function loadPlayerProfile() {
         unlockedCharacters: Array.from(new Set([...base.unlockedCharacters, ...(parsed.unlockedCharacters || [])])),
         unlockedSkins: Array.from(new Set([...base.unlockedSkins, ...(parsed.unlockedSkins || [])])),
         unlockedMaps: Array.from(new Set([DEFAULT_MAP_ID, ...base.unlockedMaps, ...(parsed.unlockedMaps || [])])),
+        unlockedFaces: Array.from(
+          new Set([
+            ...STARTER_UNLOCKED_FACES,
+            ...base.unlockedFaces,
+            ...(Array.isArray(parsed.unlockedFaces) ? parsed.unlockedFaces : []),
+            ...(parsed.customFace?.enabled && typeof parsed.customFace.faceIndex === 'number'
+              ? [parsed.customFace.faceIndex]
+              : []),
+          ])
+        ),
         unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
         selectedMap: resolveValidMapId(parsed.selectedMap || base.selectedMap),
         shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },

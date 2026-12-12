@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowUp,
   Award,
   Bot,
   Check,
@@ -314,7 +315,6 @@ export function ArenasModal({
   return (
     <ModalFrame
       title="Arenas"
-      subtitle="Select infinite seamless battleground themes"
       icon={Layers}
       headerRight={<BalanceBadges coins={profile.coins} bestScore={profile.bestScore} />}
       onClose={onClose}
@@ -325,7 +325,7 @@ export function ArenasModal({
           <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {ARENA_MAPS.map((map) => {
           const unlocked = unlockedMaps.includes(map.id) || map.unlockType === 'free';
           const selected = selectedMap === map.id;
@@ -335,97 +335,85 @@ export function ArenasModal({
           return (
             <div
               key={map.id}
-              className={`rounded-xl p-3.5 border flex flex-col justify-between gap-3 transition ${
+              className={`rounded-xl p-3 border flex items-center gap-3 transition ${
                 selected
                   ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25 ring-1 ring-orange-500/50'
                   : 'bg-[#151D2D] border-slate-800 hover:border-slate-700'
               }`}
             >
-              <div>
-                {/* Seamless Texture Tile Preview */}
-                <div className="relative w-full h-28 rounded-xl overflow-hidden border border-slate-700/80 mb-2.5 bg-[#0B0F17]">
-                  {map.texturePath ? (
-                    <div
-                      className="w-full h-full"
-                      style={{
-                        backgroundImage: `url(${map.texturePath})`,
-                        backgroundRepeat: 'repeat',
-                        backgroundSize: '128px 128px',
-                      }}
-                    />
-                  ) : (
-                    <div
-                      className="w-full h-full flex items-center justify-center font-display text-xs text-emerald-300 font-bold"
-                      style={{ backgroundColor: map.bgPrimary }}
-                    >
-                      Default Green Arena
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent pointer-events-none" />
-                  <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[10px] font-bold">
-                    <span className="px-2 py-0.5 rounded-md bg-black/75 border border-white/10 text-emerald-300">
-                      {map.theme}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-black/60 text-slate-300 font-mono text-[9px]">
-                      Infinite Seamless
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="font-display font-bold text-sm text-white truncate">{map.name}</h3>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {map.unlockType === 'free' ? 'Default Battleground' : `${map.theme} Theme`}
-                    </p>
-                  </div>
-                  {map.unlockType === 'free' && (
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold shrink-0">
-                      Default
-                    </span>
-                  )}
-                </div>
+              {/* Clean Visual Arena Background Preview */}
+              <div
+                onClick={unlocked ? () => onSelectMap(map.id) : undefined}
+                className={`relative w-28 h-24 sm:w-32 sm:h-24 rounded-xl overflow-hidden border border-slate-700/80 bg-[#0B0F17] shrink-0 ${
+                  unlocked ? 'cursor-pointer' : ''
+                }`}
+              >
+                {map.texturePath ? (
+                  <div
+                    className="w-full h-full"
+                    style={{
+                      backgroundImage: `url(${map.texturePath})`,
+                      backgroundRepeat: 'repeat',
+                      backgroundSize: '128px 128px',
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="w-full h-full"
+                    style={{ backgroundColor: map.bgPrimary }}
+                  />
+                )}
               </div>
 
-              {unlocked ? (
-                <button
-                  type="button"
-                  onClick={() => onSelectMap(map.id)}
-                  className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
-                    selected
-                      ? 'bg-orange-500 text-white shadow-md'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                  }`}
-                >
-                  {selected ? <Check className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{selected ? 'Equipped Arena' : 'Equip Arena'}</span>
-                </button>
-              ) : (
-                <div className="flex gap-1.5">
-                  {map.unlockCoins > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onUnlockMapWithCoins(map)}
-                      disabled={profile.coins < map.unlockCoins}
-                      className="flex-1 py-2 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition"
-                    >
-                      <Coins className="w-3.5 h-3.5 shrink-0" />
-                      <span>{formatCoins(map.unlockCoins)}</span>
-                    </button>
-                  )}
-                  {map.unlockAds > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onUnlockMapWithAd(map)}
-                      disabled={hasAdblock}
-                      className="flex-1 py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
-                    >
-                      <Tv className="w-3.5 h-3.5 shrink-0" />
-                      <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
-                    </button>
-                  )}
-                </div>
-              )}
+              {/* Price / Score & Unlock / Equip Controls */}
+              <div className="flex-1 min-w-0 flex flex-col justify-center gap-2">
+                {!unlocked && map.unlockScore > 0 && (
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] font-mono-num text-orange-400 font-bold self-start">
+                    <Trophy className="w-3 h-3 shrink-0" />
+                    <span>{formatCoins(map.unlockScore)}</span>
+                  </div>
+                )}
+
+                {unlocked ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectMap(map.id)}
+                    className={`w-full py-2.5 px-3 rounded-lg text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                      selected
+                        ? 'bg-orange-500 text-white shadow-md'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                    }`}
+                  >
+                    {selected ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Play className="w-3.5 h-3.5 shrink-0" />}
+                    <span>{selected ? 'Equipped' : 'Equip'}</span>
+                  </button>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {map.unlockCoins > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onUnlockMapWithCoins(map)}
+                        disabled={profile.coins < map.unlockCoins}
+                        className="w-full py-2 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                      >
+                        <Coins className="w-3.5 h-3.5 shrink-0" />
+                        <span>{formatCoins(map.unlockCoins)}</span>
+                      </button>
+                    )}
+                    {map.unlockAds > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onUnlockMapWithAd(map)}
+                        disabled={hasAdblock}
+                        className="w-full py-2 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                      >
+                        <Tv className="w-3.5 h-3.5 shrink-0" />
+                        <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `Watch Ad (${adsWatched}/${adsNeeded})` : 'Watch Ad'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
@@ -462,10 +450,9 @@ export function ArmoryAndTauntModal({
 
   return (
     <ModalFrame
-      title="Power Swords & Blades"
-      subtitle="Upgrade swords for more Power, larger Blade Size, Spin & Crit"
+      title="Swords"
       icon={Swords}
-      headerRight={<BalanceBadges coins={profile.coins} onClickCoins={onOpenShop} />}
+      headerRight={<BalanceBadges coins={profile.coins} bestScore={profile.bestScore} onClickCoins={onOpenShop} />}
       onClose={onClose}
     >
       <div className="flex gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
@@ -502,13 +489,12 @@ export function ArmoryAndTauntModal({
             {SWORD_SKINS.map((skin) => {
               const unlocked = profile.unlockedSkins.includes(skin.id);
               const selected = profile.selectedSkin === skin.id;
-              const edgeHex = `#${skin.edgeColor.toString(16).padStart(6, '0')}`;
               const adsNeeded = Math.max(1, skin.unlockAds || 1);
               const adsWatched = Number(adProgress[`skin_${skin.id}`] || 0);
-              const dmgBonusPct = Math.round(((skin.bonuses?.damageMult || 1) - 1) * 100);
-              const sizeBonusPct = Math.round(((skin.bonuses?.sizeMult || 1) - 1) * 100);
-              const critBonusPct = Math.round((skin.bonuses?.critBonus || 0) * 100);
-              const spinBonus = skin.bonuses?.spinBonus || 0;
+              const level = skin.tier || 1;
+              const levelPct = Math.min(100, Math.round((level / 20) * 100));
+              const powerPct = Math.round((skin.bonuses?.damageMult || 1) * 100);
+              const powerBarPct = Math.min(100, Math.round((powerPct / 245) * 100));
 
               return (
                 <div
@@ -519,78 +505,65 @@ export function ArmoryAndTauntModal({
                       : 'bg-[#151D2D] border-slate-800 hover:border-slate-700'
                   }`}
                 >
-                  <div>
-                    <div className="flex items-start gap-2.5 mb-2.5">
-                      <SwordSpritePreview skin={skin} className="w-12 h-[72px]" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1 mb-1">
-                          <span
-                            className="px-1.5 py-0.5 rounded bg-[#0E1420] border border-slate-800 text-[10px] font-mono-num font-bold"
-                            style={{ color: edgeHex }}
-                          >
-                            T{skin.tier || 1}
-                          </span>
-                          {!unlocked && skin.unlockScore > 0 && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono-num text-orange-400 font-bold">
-                              <Trophy className="w-2.5 h-2.5" />
-                              {formatCoins(skin.unlockScore)}
-                            </span>
-                          )}
+                  <div className="flex items-center gap-3">
+                    <SwordSpritePreview skin={skin} className="w-14 h-20" />
+                    <div className="min-w-0 flex-1 flex flex-col gap-2">
+                      {/* Level Progression (Upward Arrow + Bar + Level Number) */}
+                      <div className="flex items-center gap-2" aria-label={`Level ${level}`}>
+                        <ArrowUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <div className="flex-1 h-2 rounded-full bg-[#0B0F17] border border-slate-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all"
+                            style={{ width: `${levelPct}%` }}
+                          />
                         </div>
-                        <div className="font-display font-bold text-sm text-white leading-snug truncate">
-                          {skin.name}
-                        </div>
-                        <div className="grid grid-cols-2 gap-1 mt-1.5 text-[10px]">
-                          <div className="rounded-md bg-[#0E1420] border border-slate-800/80 py-1 px-1.5 flex items-center justify-between">
-                            <span className="flex items-center gap-1 text-rose-400 font-bold">
-                              <Flame className="w-3 h-3" />
-                              PWR
-                            </span>
-                            <span className="font-mono-num font-bold text-white">+{dmgBonusPct}%</span>
-                          </div>
-                          <div className="rounded-md bg-[#0E1420] border border-slate-800/80 py-1 px-1.5 flex items-center justify-between">
-                            <span className="flex items-center gap-1 text-emerald-400 font-bold">
-                              <Swords className="w-3 h-3" />
-                              SIZE
-                            </span>
-                            <span className="font-mono-num font-bold text-white">+{sizeBonusPct}%</span>
-                          </div>
-                          <div className="rounded-md bg-[#0E1420] border border-slate-800/80 py-1 px-1.5 flex items-center justify-between">
-                            <span className="flex items-center gap-1 text-amber-400 font-bold">
-                              <Zap className="w-3 h-3" />
-                              SPD
-                            </span>
-                            <span className="font-mono-num font-bold text-white">+{spinBonus.toFixed(1)}</span>
-                          </div>
-                          <div className="rounded-md bg-[#0E1420] border border-slate-800/80 py-1 px-1.5 flex items-center justify-between">
-                            <span className="flex items-center gap-1 text-purple-400 font-bold">
-                              <Sparkles className="w-3 h-3" />
-                              CRT
-                            </span>
-                            <span className="font-mono-num font-bold text-white">+{critBonusPct}%</span>
-                          </div>
-                        </div>
+                        <span className="font-mono-num text-[11px] font-bold text-amber-300 w-6 text-right shrink-0">
+                          {level}
+                        </span>
                       </div>
+
+                      {/* Power Progression (Flame + Bar + Power Percentage) */}
+                      <div className="flex items-center gap-2" aria-label={`Power ${powerPct}%`}>
+                        <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        <div className="flex-1 h-2 rounded-full bg-[#0B0F17] border border-slate-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-orange-500 to-rose-500 transition-all"
+                            style={{ width: `${powerBarPct}%` }}
+                          />
+                        </div>
+                        <span className="font-mono-num text-[11px] font-bold text-rose-300 w-9 text-right shrink-0">
+                          {powerPct}%
+                        </span>
+                      </div>
+
+                      {!unlocked && skin.unlockScore > 0 && (
+                        <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono-num text-orange-400 font-bold self-start">
+                          <Trophy className="w-2.5 h-2.5 shrink-0" />
+                          <span>{formatCoins(skin.unlockScore)}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
                   {unlocked ? (
                     <button
+                      type="button"
                       onClick={() => onSelectSkin(skin.id)}
-                      className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 transition ${
+                      className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                         selected ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                       }`}
                     >
-                      {selected ? <Check className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{selected ? 'Equipped' : 'Equip Sword'}</span>
+                      {selected ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Play className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{selected ? 'Equipped' : 'Equip'}</span>
                     </button>
                   ) : (
                     <div className="flex gap-1.5">
                       {skin.unlockCoins > 0 && (
                         <button
+                          type="button"
                           onClick={() => onUnlockSkinWithCoins(skin)}
                           disabled={profile.coins < skin.unlockCoins}
-                          className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition"
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition whitespace-nowrap"
                         >
                           <Coins className="w-3.5 h-3.5 shrink-0" />
                           <span>{formatCoins(skin.unlockCoins)}</span>
@@ -598,9 +571,10 @@ export function ArmoryAndTauntModal({
                       )}
                       {skin.unlockAds > 0 && (
                         <button
+                          type="button"
                           onClick={() => onUnlockSkinWithAd(skin)}
                           disabled={hasAdblock}
-                          className="flex-1 py-1.5 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition whitespace-nowrap"
                         >
                           <Tv className="w-3.5 h-3.5 shrink-0" />
                           <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>

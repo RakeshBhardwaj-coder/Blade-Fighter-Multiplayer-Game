@@ -1021,7 +1021,7 @@ export default function App() {
                         soundEngine.play('click');
                         setActiveModal('arenas');
                       }}
-                      title={`Arena: ${currentMap.name}`}
+                      title="Arena"
                       aria-label="Choose Arena"
                       className="group bg-white/6 hover:bg-white/14 border border-white/12 hover:border-emerald-400/60 rounded-xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
@@ -1048,7 +1048,7 @@ export default function App() {
                         soundEngine.play('click');
                         setActiveModal('armory');
                       }}
-                      title={`Sword: ${currentSkin.name}`}
+                      title="Sword"
                       aria-label="Choose Sword"
                       className="group bg-white/6 hover:bg-white/14 border border-white/12 hover:border-amber-400/60 rounded-xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
@@ -1327,11 +1327,87 @@ export default function App() {
       {activeModal === 'face' && (
         <FaceCustomizerModal
           profile={profile}
+          hasAdblock={hasAdblock}
+          adNotice={adNotice}
           onLivePreviewChange={(previewUrl, detectedTheme) => {
             demoSceneRef.current?.setCustomFaceTexture?.(previewUrl, true);
             if (detectedTheme) {
               demoSimRef.current?.updateDemoLoadout({ colorTheme: detectedTheme });
             }
+          }}
+          onUnlockFaceWithCoins={(faceIndex, cost) => {
+            const prev = profileRef.current;
+            if ((prev.coins || 0) < cost) return;
+            soundEngine.play('coin');
+            const unlockedFaces = Array.from(new Set([...(prev.unlockedFaces || []), faceIndex]));
+            const nextProfile = {
+              ...prev,
+              coins: prev.coins - cost,
+              unlockedFaces,
+            };
+            profileRef.current = nextProfile;
+            updateProfile(nextProfile);
+          }}
+          onUnlockFaceWithAd={(faceIndex, meta) => {
+            const needed = Math.max(1, meta?.unlockAds || 1);
+            const cur = Number(profileRef.current.adProgress?.[`face_${faceIndex}`] || 0);
+            const nextCount = cur + 1;
+            const unlockedNow = nextCount >= needed;
+            triggerRewardedAd(
+              `Unlock Face (${nextCount}/${needed})`,
+              () => {
+                const prev = profileRef.current;
+                const nextProgress = { ...(prev.adProgress || {}) };
+                if (unlockedNow) {
+                  delete nextProgress[`face_${faceIndex}`];
+                } else {
+                  nextProgress[`face_${faceIndex}`] = nextCount;
+                }
+                const unlockedFaces = unlockedNow
+                  ? Array.from(new Set([...(prev.unlockedFaces || []), faceIndex]))
+                  : prev.unlockedFaces || [];
+                const nextProfile = {
+                  ...prev,
+                  adProgress: nextProgress,
+                  unlockedFaces,
+                };
+                profileRef.current = nextProfile;
+                updateProfile(nextProfile);
+                soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
+              },
+              unlockedNow ? 'Unlocked Face!' : `Face: ${nextCount}/${needed} Ads`
+            );
+          }}
+          onRandomFaceWithCoins={(rolledFaceIdx, cost) => {
+            const prev = profileRef.current;
+            if ((prev.coins || 0) < cost) return;
+            soundEngine.play('coin');
+            const unlockedFaces = Array.from(new Set([...(prev.unlockedFaces || []), rolledFaceIdx]));
+            const nextProfile = {
+              ...prev,
+              coins: prev.coins - cost,
+              unlockedFaces,
+            };
+            profileRef.current = nextProfile;
+            updateProfile(nextProfile);
+          }}
+          onRandomFaceWithAd={(rolledFaceIdx, onGranted) => {
+            triggerRewardedAd(
+              'Random Face',
+              () => {
+                const prev = profileRef.current;
+                const unlockedFaces = Array.from(new Set([...(prev.unlockedFaces || []), rolledFaceIdx]));
+                const nextProfile = {
+                  ...prev,
+                  unlockedFaces,
+                };
+                profileRef.current = nextProfile;
+                updateProfile(nextProfile);
+                soundEngine.play('levelUp');
+                onGranted?.();
+              },
+              'Unlocked Random Face!'
+            );
           }}
           onSaveCustomFace={(nextCustomFace, previewDataUrl) => {
             soundEngine.play('levelUp');
@@ -1359,6 +1435,7 @@ export default function App() {
             }
           }}
           onClose={() => {
+            setAdNotice('');
             setActiveModal(null);
             const savedEnabled = Boolean(profileRef.current?.customFace?.enabled);
             demoSceneRef.current?.setCustomFaceTexture?.(
@@ -1398,7 +1475,7 @@ export default function App() {
             const nextCount = cur + 1;
             const unlockedNow = nextCount >= needed;
             triggerRewardedAd(
-              `${map.name} (${nextCount}/${needed})`,
+              `Unlock Arena (${nextCount}/${needed})`,
               () => {
                 const prev = profileRef.current;
                 const nextProgress = { ...(prev.adProgress || {}) };
@@ -1421,7 +1498,7 @@ export default function App() {
                 });
                 soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
               },
-              unlockedNow ? `Unlocked ${map.name}!` : `${map.name}: ${nextCount}/${needed} Ads`
+              unlockedNow ? 'Unlocked Arena!' : `Arena: ${nextCount}/${needed} Ads`
             );
           }}
           onClose={() => {
@@ -1453,7 +1530,7 @@ export default function App() {
             const nextCount = cur + 1;
             const unlockedNow = nextCount >= needed;
             triggerRewardedAd(
-              `${skin.name} (${nextCount}/${needed})`,
+              `Unlock Sword (${nextCount}/${needed})`,
               () => {
                 const prev = profileRef.current;
                 const nextProgress = { ...(prev.adProgress || {}) };
@@ -1472,7 +1549,7 @@ export default function App() {
                 });
                 soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
               },
-              unlockedNow ? `Unlocked ${skin.name}!` : `${skin.name}: ${nextCount}/${needed} Ads`
+              unlockedNow ? 'Unlocked Sword!' : `Sword: ${nextCount}/${needed} Ads`
             );
           }}
           onSaveDeathMessage={(deathMessage, publicKillAnnounce) => {
