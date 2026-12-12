@@ -115,6 +115,24 @@ export class ArenaScene extends Phaser.Scene {
     this.nitroTrailGraphics.setBlendMode(Phaser.BlendModes?.ADD ?? 1);
     this.fxGraphics = this.add.graphics();
     this.fxGraphics.setDepth(70);
+    this.tutorialGraphics = this.add.graphics();
+    this.tutorialGraphics.setDepth(92);
+    this.tutorialTargetLabel = this.add.text(0, 0, '', {
+      fontFamily: 'Outfit, Plus Jakarta Sans, sans-serif',
+      fontSize: '12px',
+      fontStyle: 'bold',
+      color: '#FEF08A',
+      stroke: '#090D16',
+      strokeThickness: 4,
+    }).setOrigin(0.5).setDepth(98).setVisible(false);
+    this.tutorialHeroCallout = this.add.text(0, 0, '', {
+      fontFamily: 'Outfit, Plus Jakarta Sans, sans-serif',
+      fontSize: '13px',
+      fontStyle: 'bold',
+      color: '#FFFFFF',
+      stroke: '#090D16',
+      strokeThickness: 4.5,
+    }).setOrigin(0.5).setDepth(98).setVisible(false);
     this.threatGraphics = this.add.graphics();
     this.threatGraphics.setDepth(95);
     this.threatLabels = [];
@@ -152,108 +170,112 @@ export class ArenaScene extends Phaser.Scene {
       });
     }
 
-    // Keyboard & Pointer controls
-    this.cursors = this.input.keyboard.createCursorKeys();
-    this.wasd = this.input.keyboard.addKeys('W,A,S,D,ESC,SPACE');
-    this.shiftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
+    const isDemo = Boolean(this.bridge?.isDemo?.());
 
-    this._onWinKeyDown = (ev) => {
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (!this._pressedKeys.has(ev.code)) {
-        this._pressedKeys.add(ev.code);
-        this._flushQuickInput();
-      }
-    };
-    this._onWinKeyUp = (ev) => {
-      if (this._pressedKeys.delete(ev.code)) {
-        this._flushQuickInput();
-      }
-    };
-    this._onWinBlur = () => {
-      this._pressedKeys.clear();
-      this.input?.keyboard?.resetKeys?.();
-      this.joystick.active = false;
-      this.joystick.pointerId = null;
-      this.joystick.dx = 0;
-      this.joystick.dy = 0;
-      this._flushQuickInput();
-    };
-    window.addEventListener('keydown', this._onWinKeyDown);
-    window.addEventListener('keyup', this._onWinKeyUp);
-    window.addEventListener('blur', this._onWinBlur);
+    if (!isDemo) {
+      // Keyboard & Pointer controls (disabled during background main menu tutorial)
+      this.cursors = this.input.keyboard.createCursorKeys();
+      this.wasd = this.input.keyboard.addKeys('W,A,S,D,ESC,SPACE');
+      this.shiftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
 
-    this.input.keyboard.on('keydown-ESC', () => {
-      this.bridge?.onTogglePause?.();
-    });
-
-    this.input.addPointer(2);
-
-    this.input.on('pointerdown', (pointer) => {
-      soundEngine.unlock();
-      if (document.activeElement && document.activeElement !== document.body) {
-        document.activeElement.blur?.();
-      }
-      const isTouch = pointer.pointerType === 'touch' || Boolean(pointer.event?.type?.startsWith('touch'));
-      if (isTouch) {
-        this._seenTouch = true;
-        // On phone/touchscreens, keep the left side reserved for left-thumb Nitro and steer on the right side
-        if (pointer.x < this.cameras.main.width * 0.42) return;
-      } else if (pointer.rightButtonDown?.() || (pointer.button !== undefined && pointer.button !== 0)) {
-        // Do not open virtual joystick on right-click (reserved for Nitro Boost)
-        return;
-      }
-      if (this.joystick.active) return;
-
-      const { anchorX, anchorY } = this._getRightThumbAnchor(this.cameras.main);
-      const nearPad = isTouch && Math.hypot(pointer.x - anchorX, pointer.y - anchorY) <= 78;
-      this.joystick.active = true;
-      this.joystick.pointerId = pointer.id;
-      this.joystick.originX = nearPad ? anchorX : pointer.x;
-      this.joystick.originY = nearPad ? anchorY : pointer.y;
-      this.joystick.dx = 0;
-      this.joystick.dy = 0;
-      if (nearPad) {
-        const dx = pointer.x - anchorX;
-        const dy = pointer.y - anchorY;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 6) {
-          const mag = Math.min(1, (dist - 6) / 40);
-          this.joystick.dx = (dx / dist) * mag;
-          this.joystick.dy = (dy / dist) * mag;
+      this._onWinKeyDown = (ev) => {
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (!this._pressedKeys.has(ev.code)) {
+          this._pressedKeys.add(ev.code);
           this._flushQuickInput();
         }
-      }
-    });
-
-    this.input.on('pointermove', (pointer) => {
-      if (!this.joystick.active || pointer.id !== this.joystick.pointerId) return;
-      const dx = pointer.x - this.joystick.originX;
-      const dy = pointer.y - this.joystick.originY;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 6) {
-        // Smooth proportional analog magnitude (0..1) beyond 6px deadzone up to 46px full throw
-        const mag = Math.min(1, (dist - 6) / 40);
-        this.joystick.dx = (dx / dist) * mag;
-        this.joystick.dy = (dy / dist) * mag;
-      } else {
-        this.joystick.dx = 0;
-        this.joystick.dy = 0;
-      }
-      this._flushQuickInput();
-    });
-
-    const releaseJoy = (pointer) => {
-      if (this.joystick.active && pointer.id === this.joystick.pointerId) {
+      };
+      this._onWinKeyUp = (ev) => {
+        if (this._pressedKeys.delete(ev.code)) {
+          this._flushQuickInput();
+        }
+      };
+      this._onWinBlur = () => {
+        this._pressedKeys.clear();
+        this.input?.keyboard?.resetKeys?.();
         this.joystick.active = false;
         this.joystick.pointerId = null;
         this.joystick.dx = 0;
         this.joystick.dy = 0;
         this._flushQuickInput();
-      }
-    };
-    this.input.on('pointerup', releaseJoy);
-    this.input.on('pointerupoutside', releaseJoy);
+      };
+      window.addEventListener('keydown', this._onWinKeyDown);
+      window.addEventListener('keyup', this._onWinKeyUp);
+      window.addEventListener('blur', this._onWinBlur);
+
+      this.input.keyboard.on('keydown-ESC', () => {
+        this.bridge?.onTogglePause?.();
+      });
+
+      this.input.addPointer(2);
+
+      this.input.on('pointerdown', (pointer) => {
+        soundEngine.unlock();
+        if (document.activeElement && document.activeElement !== document.body) {
+          document.activeElement.blur?.();
+        }
+        const isTouch = pointer.pointerType === 'touch' || Boolean(pointer.event?.type?.startsWith('touch'));
+        if (isTouch) {
+          this._seenTouch = true;
+          // On phone/touchscreens, keep the left side reserved for left-thumb Nitro and steer on the right side
+          if (pointer.x < this.cameras.main.width * 0.42) return;
+        } else if (pointer.rightButtonDown?.() || (pointer.button !== undefined && pointer.button !== 0)) {
+          // Do not open virtual joystick on right-click (reserved for Nitro Boost)
+          return;
+        }
+        if (this.joystick.active) return;
+
+        const { anchorX, anchorY } = this._getRightThumbAnchor(this.cameras.main);
+        const nearPad = isTouch && Math.hypot(pointer.x - anchorX, pointer.y - anchorY) <= 78;
+        this.joystick.active = true;
+        this.joystick.pointerId = pointer.id;
+        this.joystick.originX = nearPad ? anchorX : pointer.x;
+        this.joystick.originY = nearPad ? anchorY : pointer.y;
+        this.joystick.dx = 0;
+        this.joystick.dy = 0;
+        if (nearPad) {
+          const dx = pointer.x - anchorX;
+          const dy = pointer.y - anchorY;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 6) {
+            const mag = Math.min(1, (dist - 6) / 40);
+            this.joystick.dx = (dx / dist) * mag;
+            this.joystick.dy = (dy / dist) * mag;
+            this._flushQuickInput();
+          }
+        }
+      });
+
+      this.input.on('pointermove', (pointer) => {
+        if (!this.joystick.active || pointer.id !== this.joystick.pointerId) return;
+        const dx = pointer.x - this.joystick.originX;
+        const dy = pointer.y - this.joystick.originY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 6) {
+          // Smooth proportional analog magnitude (0..1) beyond 6px deadzone up to 46px full throw
+          const mag = Math.min(1, (dist - 6) / 40);
+          this.joystick.dx = (dx / dist) * mag;
+          this.joystick.dy = (dy / dist) * mag;
+        } else {
+          this.joystick.dx = 0;
+          this.joystick.dy = 0;
+        }
+        this._flushQuickInput();
+      });
+
+      const releaseJoy = (pointer) => {
+        if (this.joystick.active && pointer.id === this.joystick.pointerId) {
+          this.joystick.active = false;
+          this.joystick.pointerId = null;
+          this.joystick.dx = 0;
+          this.joystick.dy = 0;
+          this._flushQuickInput();
+        }
+      };
+      this.input.on('pointerup', releaseJoy);
+      this.input.on('pointerupoutside', releaseJoy);
+    }
 
     // Subscribe to FX messages from server or local sim
     this._unsubFx = multiplayerClient.on('fx', (batch) => this.handleFxBatch(batch));
@@ -263,9 +285,9 @@ export class ArenaScene extends Phaser.Scene {
 
     this.events.once('shutdown', () => {
       this._unsubFx?.();
-      window.removeEventListener('keydown', this._onWinKeyDown);
-      window.removeEventListener('keyup', this._onWinKeyUp);
-      window.removeEventListener('blur', this._onWinBlur);
+      if (this._onWinKeyDown) window.removeEventListener('keydown', this._onWinKeyDown);
+      if (this._onWinKeyUp) window.removeEventListener('keyup', this._onWinKeyUp);
+      if (this._onWinBlur) window.removeEventListener('blur', this._onWinBlur);
     });
   }
 
@@ -314,6 +336,7 @@ export class ArenaScene extends Phaser.Scene {
 
   handleFxBatch(batch) {
     if (!Array.isArray(batch)) return;
+    const isDemo = Boolean(this.bridge?.isDemo?.());
     const reduced = Boolean(this.bridge?.isReducedParticles?.());
     const now = performance.now();
     const localSim = this.bridge?.getLocalSim?.();
@@ -322,6 +345,7 @@ export class ArenaScene extends Phaser.Scene {
     const lp = state?.players?.get(localId);
     const onlyMine = Boolean(soundEngine.onlyMySounds);
     const isNear = (fx) => {
+      if (isDemo) return false;
       if (!onlyMine || !lp) return true;
       const fxX = fx.x ?? fx.ox;
       const fxY = fx.y ?? fx.oy;
@@ -424,12 +448,12 @@ export class ArenaScene extends Phaser.Scene {
           this.shakeTrauma = Math.min(0.4, this.shakeTrauma + 0.14);
         }
       } else if (fx.t === 'evo') {
-        if (!fx.playerId || fx.playerId === localId) {
+        if (!isDemo && (!fx.playerId || fx.playerId === localId)) {
           soundEngine.play('evolution');
           this.bridge?.onBanner?.(`EVOLVED: ${fx.name}`);
         }
       } else if (fx.t === 'gratitude') {
-        if (!fx.playerId || fx.playerId === localId) {
+        if (!isDemo && (!fx.playerId || fx.playerId === localId)) {
           this.bridge?.onBanner?.(fx.text);
         }
       } else if (fx.t === 'kill_confirm') {
@@ -441,9 +465,6 @@ export class ArenaScene extends Phaser.Scene {
         this.particlePool.burst(fx.x, fx.y, ringCol, 18, 265, reduced);
         this.particlePool.burst(fx.x, fx.y, 0xfef08a, 10, 195, reduced);
         if (fx.killerId === localId) {
-          this.hitstopTimer = Math.max(this.hitstopTimer, fx.isKing || fx.isBoss ? 0.062 : 0.045);
-          this.shakeTrauma = Math.min(0.54, this.shakeTrauma + (fx.isKing || fx.combo >= 3 ? 0.32 : 0.24));
-          this.killZoomPunch = fx.isKing || fx.isBoss || fx.combo >= 3 ? 1.095 : 1.062;
           const popLabel = fx.isKing
             ? 'KING SLAIN!'
             : fx.isFirstBlood
@@ -452,21 +473,28 @@ export class ArenaScene extends Phaser.Scene {
             ? `${fx.combo}x STREAK!`
             : `+${fx.rewardScore || 40}`;
           this.dmgPool.spawn(fx.x, fx.y - 18, popLabel, 1);
-          const sfx = fx.isKing
-            ? 'kill_king'
-            : fx.combo >= 4
-            ? 'kill_mega'
-            : fx.combo === 3
-            ? 'kill_triple'
-            : fx.combo === 2
-            ? 'kill_double'
-            : 'kill_confirm';
-          soundEngine.play(sfx);
-          this.bridge?.onKillConfirm?.(fx);
-          this.bridge?.onBanner?.(`${popLabel} — ELIMINATED!`);
+          if (!isDemo) {
+            this.hitstopTimer = Math.max(this.hitstopTimer, fx.isKing || fx.isBoss ? 0.062 : 0.045);
+            this.shakeTrauma = Math.min(0.54, this.shakeTrauma + (fx.isKing || fx.combo >= 3 ? 0.32 : 0.24));
+            this.killZoomPunch = fx.isKing || fx.isBoss || fx.combo >= 3 ? 1.095 : 1.062;
+            const sfx = fx.isKing
+              ? 'kill_king'
+              : fx.combo >= 4
+              ? 'kill_mega'
+              : fx.combo === 3
+              ? 'kill_triple'
+              : fx.combo === 2
+              ? 'kill_double'
+              : 'kill_confirm';
+            soundEngine.play(sfx);
+            this.bridge?.onKillConfirm?.(fx);
+            this.bridge?.onBanner?.(`${popLabel} — ELIMINATED!`);
+          }
         }
       } else if (fx.t === 'kill_feed') {
-        this.bridge?.onKillFeed?.({ ...fx, isMine: Boolean(localId && fx.killerId === localId) });
+        if (!isDemo) {
+          this.bridge?.onKillFeed?.({ ...fx, isMine: Boolean(localId && fx.killerId === localId) });
+        }
       } else if (fx.t === 'clash') {
         this.particlePool.burst(fx.x, fx.y, fx.win ? 0x4ade80 : 0xfbbf24, fx.win ? 10 : 7, 190, reduced);
         if (audible) {
@@ -478,7 +506,7 @@ export class ArenaScene extends Phaser.Scene {
         this.transientRings.push({ x: fx.x, y: fx.y, r: 185, color: 0xef4444, life: 0.52, maxLife: 0.52 });
         this.particlePool.burst(fx.x, fx.y, 0xef4444, 28, 320, reduced);
         this.particlePool.burst(fx.x, fx.y, 0xfbbf24, 20, 250, reduced);
-        if (isLocalVictim) {
+        if (isLocalVictim && !isDemo) {
           this.deathSlowMoTimer = 0.95;
           this.shakeTrauma = Math.min(0.85, this.shakeTrauma + 0.65);
           this.killZoomPunch = 1.32;
@@ -488,7 +516,7 @@ export class ArenaScene extends Phaser.Scene {
           soundEngine.play('playerHit');
         }
       } else if (fx.t === 'sfx') {
-        soundEngine.play(fx.name);
+        if (!isDemo) soundEngine.play(fx.name);
       }
     }
   }
@@ -504,15 +532,17 @@ export class ArenaScene extends Phaser.Scene {
     const dt = this.hitstopTimer > 0 ? rawDt * 0.14 : this.deathSlowMoTimer > 0 ? rawDt * 0.42 : rawDt;
     const localSim = this.bridge?.getLocalSim?.();
 
+    const isDemo = Boolean(this.bridge?.isDemo?.());
+
     // 1. Gather movement input (keyboard + instant DOM keys + analog virtual joystick)
-    const { dx, dy } = this._gatherMoveInput();
-    const boostPressed = this._isBoostPressed();
+    const { dx, dy } = isDemo ? { dx: 0, dy: 0 } : this._gatherMoveInput();
+    const boostPressed = isDemo ? false : this._isBoostPressed();
     const inLen = Math.hypot(dx, dy);
     const normDx = inLen > 0.02 ? dx / Math.max(1, inLen) : 0;
     const normDy = inLen > 0.02 ? dy / Math.max(1, inLen) : 0;
 
     if (localSim) {
-      localSim.setInput(dx, dy, boostPressed);
+      if (!isDemo) localSim.setInput(dx, dy, boostPressed);
       localSim.step(dt);
     } else if (multiplayerClient.room) {
       multiplayerClient.sendInput(dx, dy, boostPressed);
@@ -548,8 +578,9 @@ export class ArenaScene extends Phaser.Scene {
     this._renderTransientFx(state, dt);
     this._renderSafeZone(state, localId);
     this._renderBigThreatPointers(state, localId, _time);
+    this._renderDemoTutorialOverlay(isDemo ? localSim : null, localId, _time);
     const localAlive = Boolean(state.players?.get(localId)?.alive);
-    this._renderJoystick(localAlive);
+    this._renderJoystick(!isDemo && localAlive);
     this._updateAmbientMotes(dt, wv);
 
     this.dmgPool.update(dt);
@@ -568,7 +599,8 @@ export class ArenaScene extends Phaser.Scene {
 
       const pScale = lp?.alive ? Math.max(1, lp.scale || 1) : 1;
       const sizeZoomOut = Math.max(0.44, 1 / (1 + (pScale - 1) * 0.62));
-      const targetZoom = Math.max(0.40, baseScreenZoom * sizeZoomOut * this.nitroZoomKick * this.killZoomPunch);
+      const demoZoomBias = isDemo ? 0.95 : 1;
+      const targetZoom = Math.max(0.40, baseScreenZoom * sizeZoomOut * this.nitroZoomKick * this.killZoomPunch * demoZoomBias);
       if (Math.abs(cam.zoom - targetZoom) > 0.0015) {
         const zoomLerp = 1 - Math.exp(-5.5 * dt);
         cam.setZoom(Phaser.Math.Linear(cam.zoom, targetZoom, zoomLerp));
@@ -603,23 +635,28 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
 
-    // Music switching on boss presence
-    if (activeBoss && !this.wasBossActive) {
-      this.wasBossActive = true;
-      soundEngine.setMusicTrack('boss');
-    } else if (!activeBoss && this.wasBossActive) {
-      this.wasBossActive = false;
-      soundEngine.setMusicTrack(state.mapId === 'dark' || state.mapId === 'dungeon' ? 'dark' : 'battle');
+    // Music switching on boss presence (disabled during menu tutorial)
+    if (!isDemo) {
+      if (activeBoss && !this.wasBossActive) {
+        this.wasBossActive = true;
+        soundEngine.setMusicTrack('boss');
+      } else if (!activeBoss && this.wasBossActive) {
+        this.wasBossActive = false;
+        soundEngine.setMusicTrack(state.mapId === 'dark' || state.mapId === 'dungeon' ? 'dark' : 'battle');
+      }
     }
 
-    // Throttled HUD state emission (~7Hz, faster when outside zone countdown active)
+    // Throttled HUD / Tutorial state emission
     const lpHud = state.players?.get(localId);
     const outZoneActive = Boolean(lpHud?.alive && (lpHud?.outsideZoneTimer || 0) > 0.01);
-    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.alive}|${outZoneActive}` : '';
-    const emitInterval = outZoneActive ? 85 : 150;
+    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.alive}|${outZoneActive}|${isDemo ? localSim?.demoStepIndex : ''}` : '';
+    const emitInterval = isDemo ? 110 : outZoneActive ? 85 : 150;
     if (lpHud && (_time - this.lastHudEmit > emitInterval || hudKey !== this._lastHudKey)) {
       this.lastHudEmit = _time;
       this._lastHudKey = hudKey;
+      if (isDemo) {
+        this.bridge?.onTutorialUpdate?.(localSim?.getTutorialState?.() || null);
+      }
       const lp = lpHud;
       if (lp) {
         const roster = [];
@@ -748,7 +785,7 @@ export class ArenaScene extends Phaser.Scene {
     const reduced = Boolean(this.bridge?.isReducedParticles?.());
     this.particlePool.burst(wx, wy, 0xfde047, 4, 110, reduced);
 
-    if (isLocal) {
+    if (isLocal && !this.bridge?.isDemo?.()) {
       soundEngine.play('swordBreak');
     }
 
@@ -1105,10 +1142,19 @@ export class ArenaScene extends Phaser.Scene {
         view.nameTxt.setText(nextName);
       }
 
+      const nextCharKey =
+        id === localId && this.textures.exists('char_custom_local')
+          ? 'char_custom_local'
+          : `char_${p.characterId || 'crimson_knight'}`;
+      if (view.charTexKey !== nextCharKey && this.textures.exists(nextCharKey)) {
+        view.charTexKey = nextCharKey;
+        view.body.setTexture(nextCharKey);
+      }
+
       const sCount = Math.max(0, p.swordCount ?? 0);
       if (sCount < (view.lastSwordCount ?? sCount)) {
         view.hitFlashTimer = 0.14;
-        if (isLocal) {
+        if (isLocal && !this.bridge?.isDemo?.()) {
           this.shakeTrauma = Math.min(0.6, this.shakeTrauma + 0.22);
           soundEngine.play('swordBreak');
         }
@@ -1231,7 +1277,7 @@ export class ArenaScene extends Phaser.Scene {
             false
           );
         }
-        if (isLocal) soundEngine.play('nitro');
+        if (isLocal && !this.bridge?.isDemo?.()) soundEngine.play('nitro');
       }
       view.wasNitro = isNitro;
 
@@ -2161,6 +2207,90 @@ export class ArenaScene extends Phaser.Scene {
       else if (m.sprite.x > maxX) m.sprite.x -= spanX;
       if (m.sprite.y < minY) m.sprite.y += spanY;
       else if (m.sprite.y > maxY) m.sprite.y -= spanY;
+    }
+  }
+
+  _renderDemoTutorialOverlay(demoSim, localId, timeMs) {
+    if (!this.tutorialGraphics) return;
+    this.tutorialGraphics.clear();
+
+    if (!demoSim) {
+      this.tutorialTargetLabel?.setVisible(false);
+      this.tutorialHeroCallout?.setVisible(false);
+      return;
+    }
+
+    const lp = demoSim.players?.get(localId);
+    const localView = this.playerViews.get(localId);
+    if (!lp || !lp.alive || !localView) {
+      this.tutorialTargetLabel?.setVisible(false);
+      this.tutorialHeroCallout?.setVisible(false);
+      return;
+    }
+
+    const hx = localView.container.x;
+    const hy = localView.container.y;
+    const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.008);
+
+    // Floating hero action label cleanly below the level badge
+    if (demoSim.demoCallout) {
+      this.tutorialHeroCallout.setVisible(true);
+      this.tutorialHeroCallout.setText(demoSim.demoCallout);
+      this.tutorialHeroCallout.setPosition(hx, hy + 56 * (lp.scale || 1));
+    } else {
+      this.tutorialHeroCallout.setVisible(false);
+    }
+
+    const tgt = demoSim.demoTarget;
+    if (!tgt) {
+      this.tutorialTargetLabel.setVisible(false);
+      return;
+    }
+
+    const colorMap = {
+      collect: 0xfbbf24,
+      powerup: 0x34d399,
+      clash: 0x4ade80,
+      dodge: 0xf43f5e,
+    };
+    const hexCssMap = {
+      collect: '#FDE047',
+      powerup: '#6EE7B7',
+      clash: '#86EFAC',
+      dodge: '#FDA4AF',
+    };
+    const col = colorMap[tgt.kind] || 0xfbbf24;
+    const ringR = (tgt.kind === 'clash' || tgt.kind === 'dodge' ? 38 : 24) + pulse * 6;
+
+    // Subtle pulsing target reticle around the active tutorial objective
+    this.tutorialGraphics.lineStyle(2.5, col, 0.72 + pulse * 0.25);
+    this.tutorialGraphics.strokeCircle(tgt.x, tgt.y, ringR);
+    this.tutorialGraphics.lineStyle(1.5, 0xffffff, 0.35 + pulse * 0.25);
+    this.tutorialGraphics.strokeCircle(tgt.x, tgt.y, ringR + 6);
+
+    // Dotted directional line from hero to objective (helps visually tie movement to goal)
+    const dx = tgt.x - hx;
+    const dy = tgt.y - hy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 60 && dist < 520) {
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const steps = Math.min(10, Math.floor((dist - 50) / 30));
+      this.tutorialGraphics.fillStyle(col, 0.45);
+      for (let i = 1; i <= steps; i++) {
+        const t = 40 + i * 28;
+        if (t >= dist - ringR) break;
+        this.tutorialGraphics.fillCircle(hx + ux * t, hy + uy * t, 2.2);
+      }
+    }
+
+    if (tgt.label) {
+      this.tutorialTargetLabel.setVisible(true);
+      this.tutorialTargetLabel.setText(tgt.label);
+      this.tutorialTargetLabel.setColor(hexCssMap[tgt.kind] || '#FEF08A');
+      this.tutorialTargetLabel.setPosition(tgt.x, tgt.y - ringR - 14);
+    } else {
+      this.tutorialTargetLabel.setVisible(false);
     }
   }
 }

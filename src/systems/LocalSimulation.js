@@ -20,9 +20,41 @@ function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
+export const DEMO_TUTORIAL_STEPS = [
+  {
+    id: 'collect',
+    num: '01',
+    title: 'Collect Blades',
+    hint: 'Move (WASD / Drag) to gather glowing swords and coins',
+    duration: 5.5,
+  },
+  {
+    id: 'powerups',
+    num: '02',
+    title: 'Grab Power-Ups',
+    hint: 'Pick up Shields to block hits and Potions for speed',
+    duration: 5.0,
+  },
+  {
+    id: 'clash',
+    num: '03',
+    title: 'Nitro & Clash',
+    hint: 'Hold Nitro (Space) and strike smaller green-level foes',
+    duration: 6.0,
+  },
+  {
+    id: 'dodge',
+    num: '04',
+    title: 'Dodge Bigger Rivals',
+    hint: 'Watch red warning arrows and weave away until you grow',
+    duration: 5.5,
+  },
+];
+
 export class LocalSimulation {
   constructor({ mode, mapId, username, characterId, colorTheme, skinId, shopUpgrades, deathMessage, publicKillAnnounce, onFx, onLevelUp, onKilled, onMatchEnded }) {
     this.mode = mode || 'solo';
+    this.isDemo = this.mode === 'demo';
     this.mapId = mapId || 'deep_moss';
     this.shopUpgrades = shopUpgrades || {};
     this.phase = 'playing';
@@ -47,8 +79,8 @@ export class LocalSimulation {
 
     this.localId = 'local_player';
     this.nextId = 1;
-    this.spawnTimer = 1.6;
-    this.swordSpawnTimer = 1.8;
+    this.spawnTimer = this.isDemo ? 0.5 : 1.6;
+    this.swordSpawnTimer = this.isDemo ? 0.6 : 1.8;
     this.bossTimer = mode === 'boss_rush' ? 6 : 38;
     this.bossIndex = 0;
     this.nextKingTime = 8;
@@ -59,7 +91,12 @@ export class LocalSimulation {
     this.localDeathTimer = 0;
     this.pendingDeathPayload = null;
 
-    const localSpawn = this._findSafeSpawnPoint(this.localId);
+    this.demoStepIndex = 0;
+    this.demoStepElapsed = 0;
+    this.demoTarget = null;
+    this.demoCallout = '';
+
+    const localSpawn = this.isDemo ? { x: -80, y: 20 } : this._findSafeSpawnPoint(this.localId);
     const charCfg = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
     this._createPlayer(this.localId, {
       name: username || 'Warrior',
@@ -75,13 +112,31 @@ export class LocalSimulation {
       y: localSpawn.y,
     });
 
+    if (this.isDemo) {
+      const lp = this.players.get(this.localId);
+      const lMeta = this.playerMeta.get(this.localId);
+      if (lp && lMeta) {
+        lp.swordCount = 3;
+        lp.hp = 3;
+        lp.maxHp = 3;
+        lp.invulnTimer = 0.2;
+        lMeta.weapons.orbit = 3;
+        lp.weaponsCsv = 'orbit:3';
+        this._recalcPlayerScale(lp);
+      }
+    }
+
     // Spawn normal rival players; strongest ones can rise as Kings over time
-    const botCount = mode === 'endless' ? 0 : 9;
+    const botCount = this.isDemo ? 5 : mode === 'endless' ? 0 : 9;
     const shuffled = BOT_NAMES.filter((n) => n.toLowerCase() !== (username || '').toLowerCase()).sort(() => Math.random() - 0.5);
     for (let i = 0; i < botCount; i++) {
       const bChar = CHARACTERS[(i + 1) % CHARACTERS.length];
       const botId = `bot_${i}`;
-      const botSpawn = this._findSafeSpawnPoint(botId);
+      const botAng = (i / Math.max(1, botCount)) * Math.PI * 2 + 0.4;
+      const botDist = 280 + (i % 3) * 160;
+      const botSpawn = this.isDemo
+        ? { x: Math.cos(botAng) * botDist, y: Math.sin(botAng) * botDist }
+        : this._findSafeSpawnPoint(botId);
       this._createPlayer(botId, {
         name: shuffled[i] || `Blade${200 + i}`,
         isBot: true,
@@ -94,35 +149,71 @@ export class LocalSimulation {
         y: botSpawn.y,
         botSeed: i * 11.3 + 1,
       });
+      if (this.isDemo) {
+        const botP = this.players.get(botId);
+        const botMeta = this.playerMeta.get(botId);
+        if (botP && botMeta) {
+          // Keep 1 bigger titan rival and several smaller prey rivals for clear tutorial demonstrations
+          const targetSwords = i === 0 ? 8 : i === 1 ? 4 : 1 + (i % 2);
+          botP.swordCount = targetSwords;
+          botP.hp = targetSwords;
+          botP.maxHp = targetSwords;
+          botP.level = i === 0 ? 4 : 1;
+          botP.invulnTimer = 0.2;
+          botMeta.weapons.orbit = targetSwords;
+          botP.weaponsCsv = `orbit:${targetSwords}`;
+          this._recalcPlayerScale(botP);
+        }
+      }
     }
 
-    // Scatter mid and large coins across the arena (no blue XP pills)
-    for (let i = 0; i < 78; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 160 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 300);
-      this._spawnOrb('coin', Math.cos(ang) * dist, Math.sin(ang) * dist, 5);
-    }
-    for (let i = 0; i < 30; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 180 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 320);
-      this._spawnOrb('coin_large', Math.cos(ang) * dist, Math.sin(ang) * dist, 15);
-    }
-    // Scatter lots of collectible swords across the enlarged arena
-    for (let i = 0; i < 165; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 140 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 260);
-      this._spawnOrb('sword', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
-    }
-    // Scatter Defence Shield pickups and Speed Boost Potions around the arena
-    for (let i = 0; i < 10; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 200 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 360);
-      this._spawnOrb('shield', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
-    }
-    for (let i = 0; i < 10; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 200 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 360);
-      this._spawnOrb('speed_potion', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
+    if (this.isDemo) {
+      // Focused demonstration theater right around center so tutorial targets are always on-screen
+      for (let i = 0; i < 26; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 110 + Math.sqrt(Math.random()) * 780;
+        this._spawnOrb(i % 4 === 0 ? 'coin_large' : 'coin', Math.cos(ang) * dist, Math.sin(ang) * dist, i % 4 === 0 ? 15 : 5);
+      }
+      for (let i = 0; i < 48; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 90 + Math.sqrt(Math.random()) * 780;
+        this._spawnOrb('sword', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
+      }
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const dist = 180 + (i % 2) * 210;
+        this._spawnOrb(i % 2 === 0 ? 'shield' : 'speed_potion', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
+      }
+      this._seedDemoStepTargets(0);
+    } else {
+      // Scatter mid and large coins across the arena (no blue XP pills)
+      for (let i = 0; i < 78; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 160 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 300);
+        this._spawnOrb('coin', Math.cos(ang) * dist, Math.sin(ang) * dist, 5);
+      }
+      for (let i = 0; i < 30; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 180 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 320);
+        this._spawnOrb('coin_large', Math.cos(ang) * dist, Math.sin(ang) * dist, 15);
+      }
+      // Scatter lots of collectible swords across the enlarged arena
+      for (let i = 0; i < 165; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 140 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 260);
+        this._spawnOrb('sword', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
+      }
+      // Scatter Defence Shield pickups and Speed Boost Potions around the arena
+      for (let i = 0; i < 10; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 200 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 360);
+        this._spawnOrb('shield', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
+      }
+      for (let i = 0; i < 10; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 200 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 360);
+        this._spawnOrb('speed_potion', Math.cos(ang) * dist, Math.sin(ang) * dist, 1);
+      }
     }
   }
 
@@ -210,6 +301,7 @@ export class LocalSimulation {
   }
 
   setInput(dx, dy, boost = false) {
+    if (this.isDemo) return;
     this.input.boost = Boolean(boost);
     const len = Math.hypot(dx, dy);
     if (len > 0.01) {
@@ -219,6 +311,319 @@ export class LocalSimulation {
       this.input.dx = 0;
       this.input.dy = 0;
     }
+  }
+
+  updateDemoLoadout({ username, characterId, colorTheme, skinId } = {}) {
+    if (!this.isDemo) return;
+    const p = this.players.get(this.localId);
+    if (!p) return;
+    if (username) {
+      p.name = p.isKing ? `King ${username.replace(/^King\s+/i, '')}` : username;
+    }
+    if (characterId) p.characterId = characterId;
+    if (colorTheme !== undefined) p.colorTheme = colorTheme;
+    if (skinId) p.skinId = skinId;
+  }
+
+  getTutorialState() {
+    const step = DEMO_TUTORIAL_STEPS[this.demoStepIndex] || DEMO_TUTORIAL_STEPS[0];
+    const progress = Math.max(0, Math.min(1, this.demoStepElapsed / Math.max(1, step.duration)));
+    return {
+      stepIndex: this.demoStepIndex,
+      stepId: step.id,
+      progress,
+      target: this.demoTarget,
+      callout: this.demoCallout,
+    };
+  }
+
+  setTutorialStep(index) {
+    if (!this.isDemo) return;
+    const safeIdx = ((index % DEMO_TUTORIAL_STEPS.length) + DEMO_TUTORIAL_STEPS.length) % DEMO_TUTORIAL_STEPS.length;
+    this.demoStepIndex = safeIdx;
+    this.demoStepElapsed = 0;
+    this._seedDemoStepTargets(safeIdx);
+  }
+
+  _seedDemoStepTargets(stepIndex) {
+    const p = this.players.get(this.localId);
+    if (!p || !p.alive) return;
+
+    if (stepIndex === 0) {
+      // Ensure 3 collectible sword orbs sit right ahead for an obvious pickup sequence
+      const baseAng = Math.atan2(-p.y, -p.x) || 0.35;
+      for (let i = 0; i < 3; i++) {
+        const ang = baseAng + (i - 1) * 0.45;
+        const d = 140 + i * 55;
+        this._spawnOrb('sword', clamp(p.x + Math.cos(ang) * d, -780, 780), clamp(p.y + Math.sin(ang) * d, -780, 780), 1, 14);
+      }
+      if (p.swordCount > 7) {
+        p.swordCount = 3;
+        p.hp = 3;
+        p.maxHp = 3;
+        this._recalcPlayerScale(p);
+      }
+    } else if (stepIndex === 1) {
+      // Ensure a shield or speed potion is nearby in front of the demo hero
+      const ang = Math.atan2(-p.y, -p.x) + 0.3;
+      const d = 175;
+      this._spawnOrb('shield', clamp(p.x + Math.cos(ang) * d, -760, 760), clamp(p.y + Math.sin(ang) * d, -760, 760), 1, 12);
+      this._spawnOrb('speed_potion', clamp(p.x + Math.cos(ang + 0.7) * (d + 45), -760, 760), clamp(p.y + Math.sin(ang + 0.7) * (d + 45), -760, 760), 1, 12);
+    } else if (stepIndex === 2) {
+      // Make sure hero has at least 4 swords & nitro, and bring a weak target within view
+      if (p.swordCount < 4) {
+        p.swordCount = 4;
+        p.hp = 4;
+        p.maxHp = 4;
+        this._recalcPlayerScale(p);
+      }
+      p.nitro = 100;
+      let hasWeak = false;
+      this.players.forEach((r, rid) => {
+        if (rid !== this.localId && r.alive && r.swordCount < p.swordCount && Math.hypot(r.x - p.x, r.y - p.y) < 380) {
+          hasWeak = true;
+        }
+      });
+      if (!hasWeak) {
+        let candidate = null;
+        this.players.forEach((r, rid) => {
+          if (rid !== this.localId && rid !== 'bot_0') candidate = r;
+        });
+        if (candidate) {
+          const ang = Math.atan2(-p.y, -p.x);
+          candidate.alive = true;
+          candidate.invulnTimer = 0;
+          candidate.swordCount = 2;
+          candidate.hp = 2;
+          candidate.maxHp = 2;
+          candidate.x = clamp(p.x + Math.cos(ang) * 240, -760, 760);
+          candidate.y = clamp(p.y + Math.sin(ang) * 240, -760, 760);
+          this._recalcPlayerScale(candidate);
+        }
+      }
+    } else if (stepIndex === 3) {
+      // Position the strong giant rival nearby so the red warning arrow & dodge are crystal clear
+      const titan = this.players.get('bot_0');
+      if (titan) {
+        titan.alive = true;
+        titan.invulnTimer = 0;
+        const wanted = Math.max(8, (p.swordCount || 3) + 4);
+        titan.swordCount = wanted;
+        titan.hp = wanted;
+        titan.maxHp = wanted;
+        titan.level = Math.max(4, (p.level || 1) + 3);
+        const ang = Math.atan2(p.y, p.x) + 0.5;
+        titan.x = clamp(p.x + Math.cos(ang) * 290, -780, 780);
+        titan.y = clamp(p.y + Math.sin(ang) * 290, -780, 780);
+        this._recalcPlayerScale(titan);
+      }
+    }
+  }
+
+  _stepDemoDirector(dt) {
+    const step = DEMO_TUTORIAL_STEPS[this.demoStepIndex] || DEMO_TUTORIAL_STEPS[0];
+    this.demoStepElapsed += dt;
+    if (this.demoStepElapsed >= step.duration) {
+      this.demoStepElapsed = 0;
+      this.demoStepIndex = (this.demoStepIndex + 1) % DEMO_TUTORIAL_STEPS.length;
+      this._seedDemoStepTargets(this.demoStepIndex);
+    }
+
+    const p = this.players.get(this.localId);
+    const meta = this.playerMeta.get(this.localId);
+    if (!p || !meta) return;
+
+    // Ensure demo hero never stays dead or starved of blades
+    if (!p.alive || p.swordCount <= 0) {
+      p.alive = true;
+      p.swordCount = 3;
+      p.hp = 3;
+      p.maxHp = 3;
+      p.invulnTimer = 1.2;
+      p.nitro = 100;
+      meta.weapons.orbit = 3;
+      p.weaponsCsv = 'orbit:3';
+      this._recalcPlayerScale(p);
+    }
+
+    // Keep demo hero comfortably inside the central tutorial arena
+    const distFromCenter = Math.hypot(p.x, p.y);
+    let steerX = 0;
+    let steerY = 0;
+    let wantBoost = false;
+    this.demoTarget = null;
+    this.demoCallout = '';
+
+    const activeStep = DEMO_TUTORIAL_STEPS[this.demoStepIndex] || DEMO_TUTORIAL_STEPS[0];
+
+    // Gentle threat avoidance during steps 0-2 so demo hero looks smart
+    let immediateThreat = null;
+    let immediateThreatD = 260;
+    if (activeStep.id !== 'dodge') {
+      this.players.forEach((r, rid) => {
+        if (rid === this.localId || !r.alive) return;
+        if ((r.swordCount || 1) > (p.swordCount || 1) + 1) {
+          const d = Math.hypot(r.x - p.x, r.y - p.y);
+          if (d < immediateThreatD) {
+            immediateThreatD = d;
+            immediateThreat = r;
+          }
+        }
+      });
+    }
+
+    if (activeStep.id === 'collect') {
+      this.demoCallout = 'COLLECT SWORDS';
+      let bestSword = null;
+      let bestD = Infinity;
+      this.orbs.forEach((o) => {
+        if (o.kind !== 'sword' && o.kind !== 'coin_large') return;
+        const d = Math.hypot(o.x - p.x, o.y - p.y) * (o.kind === 'sword' ? 1 : 1.45);
+        if (d < bestD) {
+          bestD = d;
+          bestSword = o;
+        }
+      });
+      if (bestSword) {
+        const dx = bestSword.x - p.x;
+        const dy = bestSword.y - p.y;
+        const d = Math.hypot(dx, dy) || 1;
+        steerX = dx / d;
+        steerY = dy / d;
+        this.demoTarget = {
+          x: bestSword.x,
+          y: bestSword.y,
+          kind: 'collect',
+          label: bestSword.kind === 'sword' ? '+1 SWORD' : '+COINS',
+        };
+      }
+    } else if (activeStep.id === 'powerups') {
+      this.demoCallout = 'POWER-UP SHIELD & SPEED';
+      let bestBuff = null;
+      let bestD = Infinity;
+      this.orbs.forEach((o) => {
+        if (o.kind !== 'shield' && o.kind !== 'speed_potion') return;
+        const d = Math.hypot(o.x - p.x, o.y - p.y);
+        if (d < bestD) {
+          bestD = d;
+          bestBuff = o;
+        }
+      });
+      if (!bestBuff) {
+        this._seedDemoStepTargets(1);
+      } else {
+        const dx = bestBuff.x - p.x;
+        const dy = bestBuff.y - p.y;
+        const d = Math.hypot(dx, dy) || 1;
+        steerX = dx / d;
+        steerY = dy / d;
+        this.demoTarget = {
+          x: bestBuff.x,
+          y: bestBuff.y,
+          kind: 'powerup',
+          label: bestBuff.kind === 'shield' ? 'SHIELD' : 'SPEED',
+        };
+      }
+    } else if (activeStep.id === 'clash') {
+      this.demoCallout = 'NITRO ATTACK!';
+      let prey = null;
+      let bestD = Infinity;
+      const myS = p.swordCount || 1;
+      this.players.forEach((r, rid) => {
+        if (rid === this.localId || !r.alive) return;
+        if ((r.swordCount || 1) < myS) {
+          const d = Math.hypot(r.x - p.x, r.y - p.y);
+          if (d < bestD) {
+            bestD = d;
+            prey = r;
+          }
+        }
+      });
+      this.enemies.forEach((e) => {
+        if ((e.swordCount || 1) < myS) {
+          const d = Math.hypot(e.x - p.x, e.y - p.y);
+          if (d < bestD) {
+            bestD = d;
+            prey = e;
+          }
+        }
+      });
+      if (prey) {
+        const dx = prey.x - p.x;
+        const dy = prey.y - p.y;
+        const d = Math.hypot(dx, dy) || 1;
+        steerX = dx / d;
+        steerY = dy / d;
+        wantBoost = d > 95 && (p.nitro || 0) > 12;
+        this.demoTarget = {
+          x: prey.x,
+          y: prey.y,
+          kind: 'clash',
+          label: `STRIKE Lv.${prey.level || prey.swordCount || 1}`,
+        };
+      } else {
+        const ang = this.matchTime * 1.4;
+        steerX = Math.cos(ang);
+        steerY = Math.sin(ang);
+        wantBoost = (p.nitro || 0) > 25;
+      }
+    } else {
+      // Step 3: dodge bigger rival
+      this.demoCallout = 'DODGE STRONGER FOE!';
+      let threat = null;
+      let bestD = Infinity;
+      const myS = p.swordCount || 1;
+      this.players.forEach((r, rid) => {
+        if (rid === this.localId || !r.alive) return;
+        if ((r.swordCount || 1) > myS) {
+          const d = Math.hypot(r.x - p.x, r.y - p.y);
+          if (d < bestD) {
+            bestD = d;
+            threat = r;
+          }
+        }
+      });
+      if (threat) {
+        const awayX = p.x - threat.x;
+        const awayY = p.y - threat.y;
+        const d = Math.hypot(awayX, awayY) || 1;
+        const weave = Math.sin(this.matchTime * 3.1) * 0.45;
+        const ux = awayX / d;
+        const uy = awayY / d;
+        steerX = ux - uy * weave;
+        steerY = uy + ux * weave;
+        wantBoost = d < 280 && (p.nitro || 0) > 15;
+        this.demoTarget = {
+          x: threat.x,
+          y: threat.y,
+          kind: 'dodge',
+          label: `DANGER Lv.${threat.level || threat.swordCount || 4}`,
+        };
+      }
+    }
+
+    if (immediateThreat) {
+      const ax = (p.x - immediateThreat.x) / Math.max(1, immediateThreatD);
+      const ay = (p.y - immediateThreat.y) / Math.max(1, immediateThreatD);
+      steerX += ax * 1.35;
+      steerY += ay * 1.35;
+    }
+
+    if (distFromCenter > 760) {
+      const pull = (distFromCenter - 760) / 140;
+      steerX -= (p.x / distFromCenter) * pull * 1.8;
+      steerY -= (p.y / distFromCenter) * pull * 1.8;
+    }
+
+    const sLen = Math.hypot(steerX, steerY);
+    if (sLen > 0.01) {
+      this.input.dx = steerX / sLen;
+      this.input.dy = steerY / sLen;
+    } else {
+      this.input.dx = Math.cos(this.matchTime);
+      this.input.dy = Math.sin(this.matchTime);
+    }
+    this.input.boost = wantBoost;
   }
 
   respawnLocal() {
@@ -437,32 +842,38 @@ export class LocalSimulation {
     if (this.paused || this.phase !== 'playing') return;
     dt = Math.min(0.05, dt);
     this.matchTime += dt;
-    const remaining = Math.max(0, MATCH_DURATION_SECONDS - this.matchTime);
+    const remaining = this.isDemo ? MATCH_DURATION_SECONDS : Math.max(0, MATCH_DURATION_SECONDS - this.matchTime);
 
-    // Safe Zone Shrink: Full until 3:00 left, shrinks 3:00 -> 0:30, tightens further 0:30 -> 0:00
-    const shrinkStartElapsed = MATCH_DURATION_SECONDS - ZONE_SHRINK_AT_REMAINING_SECONDS;
-    const finalStartElapsed = MATCH_DURATION_SECONDS - FINAL_SHOWDOWN_REMAINING_SECONDS;
-    if (remaining > ZONE_SHRINK_AT_REMAINING_SECONDS) {
+    if (this.isDemo) {
       this.safeRadius = ARENA_RADIUS;
-    } else if (remaining > FINAL_SHOWDOWN_REMAINING_SECONDS) {
-      const progress = Math.min(1, Math.max(0, (this.matchTime - shrinkStartElapsed) / Math.max(1, finalStartElapsed - shrinkStartElapsed)));
-      this.safeRadius = Math.max(620, ARENA_RADIUS - progress * (ARENA_RADIUS - 620));
+      this._stepDemoDirector(dt);
     } else {
-      const finalProg = Math.min(1, Math.max(0, (this.matchTime - finalStartElapsed) / Math.max(1, FINAL_SHOWDOWN_REMAINING_SECONDS)));
-      this.safeRadius = Math.max(260, 620 - finalProg * (620 - 260));
+      // Safe Zone Shrink: Full until 3:00 left, shrinks 3:00 -> 0:30, tightens further 0:30 -> 0:00
+      const shrinkStartElapsed = MATCH_DURATION_SECONDS - ZONE_SHRINK_AT_REMAINING_SECONDS;
+      const finalStartElapsed = MATCH_DURATION_SECONDS - FINAL_SHOWDOWN_REMAINING_SECONDS;
+      if (remaining > ZONE_SHRINK_AT_REMAINING_SECONDS) {
+        this.safeRadius = ARENA_RADIUS;
+      } else if (remaining > FINAL_SHOWDOWN_REMAINING_SECONDS) {
+        const progress = Math.min(1, Math.max(0, (this.matchTime - shrinkStartElapsed) / Math.max(1, finalStartElapsed - shrinkStartElapsed)));
+        this.safeRadius = Math.max(620, ARENA_RADIUS - progress * (ARENA_RADIUS - 620));
+      } else {
+        const finalProg = Math.min(1, Math.max(0, (this.matchTime - finalStartElapsed) / Math.max(1, FINAL_SHOWDOWN_REMAINING_SECONDS)));
+        this.safeRadius = Math.max(260, 620 - finalProg * (620 - 260));
+      }
     }
 
     const localPlayer = this.players.get(this.localId);
     this.wave = Math.max(1, localPlayer?.level || 1);
 
-    const isPvp = this.mode === 'solo' || this.mode === 'battle_arena';
+    const isPvp = this.mode === 'solo' || this.mode === 'battle_arena' || this.isDemo;
     const alivePlayers = [];
     this.players.forEach((p) => {
       if (p.alive) alivePlayers.push(p);
     });
 
-    // Final 30s Single-Winner Check or 4:00 Time Limit
+    // Final 30s Single-Winner Check or 4:00 Time Limit (skip in endless tutorial demo)
     if (
+      !this.isDemo &&
       this.phase === 'playing' &&
       (remaining <= 0 || (remaining <= FINAL_SHOWDOWN_REMAINING_SECONDS && alivePlayers.length <= 1 && this.players.size > 1))
     ) {
@@ -484,8 +895,10 @@ export class LocalSimulation {
             p.alive = true;
             p.isKing = false;
             p.name = (p.name || 'Warrior').replace(/^King\s+/i, '');
-            p.invulnTimer = 1.6;
-            const timeFloor = Math.min(8, 2 + Math.floor(this.matchTime / 28));
+            p.invulnTimer = this.isDemo ? 0.8 : 1.6;
+            const timeFloor = this.isDemo
+              ? (id === 'bot_0' ? 8 : 2)
+              : Math.min(8, 2 + Math.floor(this.matchTime / 28));
             p.swordCount = Math.max(charCfg.bonuses.startingSwords, timeFloor);
             p.hp = p.swordCount;
             p.maxHp = Math.max(1, p.swordCount);
@@ -499,7 +912,11 @@ export class LocalSimulation {
             p.vy = 0;
             meta.kbVx = 0;
             meta.kbVy = 0;
-            const botSpawn = this._findSafeSpawnPoint(id);
+            const dAng = Math.random() * Math.PI * 2;
+            const dDist = 320 + Math.random() * 440;
+            const botSpawn = this.isDemo
+              ? { x: Math.cos(dAng) * dDist, y: Math.sin(dAng) * dDist }
+              : this._findSafeSpawnPoint(id);
             p.x = botSpawn.x;
             p.y = botSpawn.y;
             meta.anchorX = botSpawn.x;
@@ -867,7 +1284,7 @@ export class LocalSimulation {
     const bx = bot.x;
     const by = bot.y;
     const centerSq = bx * bx + by * by;
-    const activeZone = Math.min(ARENA_RADIUS, this.safeRadius || ARENA_RADIUS);
+    const activeZone = this.isDemo ? 920 : Math.min(ARENA_RADIUS, this.safeRadius || ARENA_RADIUS);
     const safeBorder = Math.max(120, activeZone - 240);
     if (centerSq > safeBorder * safeBorder) {
       const d = Math.sqrt(centerSq) || 1;
@@ -1771,7 +2188,7 @@ export class LocalSimulation {
         victimId: victim.id,
       });
 
-      if (victim.id === this.localId) {
+      if (victim.id === this.localId && !this.isDemo) {
         this.onKilled?.({
           killerId: attacker?.id || 'rival',
           killerName: attacker?.name || 'Blade Rival',
@@ -2068,6 +2485,52 @@ export class LocalSimulation {
   _stepSpawning(dt, swordOrbsCount, coinOrbsCount = 0, shieldOrbsCount = 0, potionOrbsCount = 0) {
     const local = this.players.get(this.localId);
     if (!local) return;
+    if (this.isDemo) {
+      this.swordSpawnTimer -= dt;
+      if (this.swordSpawnTimer <= 0) {
+        this.swordSpawnTimer = 0.9;
+        const maxR = 820;
+        const minR = 110;
+        if (swordOrbsCount < 45) {
+          const toSpawn = Math.min(8, 45 - swordOrbsCount);
+          for (let i = 0; i < toSpawn; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const r = minR + Math.sqrt(Math.random()) * (maxR - minR);
+            this._spawnOrb('sword', Math.cos(ang) * r, Math.sin(ang) * r, 1);
+          }
+        }
+        if (coinOrbsCount < 24) {
+          const toSpawnC = Math.min(5, 24 - coinOrbsCount);
+          for (let i = 0; i < toSpawnC; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const r = minR + Math.sqrt(Math.random()) * (maxR - minR);
+            const isLarge = Math.random() < 0.3;
+            this._spawnOrb(isLarge ? 'coin_large' : 'coin', Math.cos(ang) * r, Math.sin(ang) * r, isLarge ? 15 : 5);
+          }
+        }
+        if (shieldOrbsCount < 4) {
+          const ang = Math.random() * Math.PI * 2;
+          const r = 160 + Math.random() * 520;
+          this._spawnOrb('shield', Math.cos(ang) * r, Math.sin(ang) * r, 1);
+        }
+        if (potionOrbsCount < 4) {
+          const ang = Math.random() * Math.PI * 2;
+          const r = 160 + Math.random() * 520;
+          this._spawnOrb('speed_potion', Math.cos(ang) * r, Math.sin(ang) * r, 1);
+        }
+      }
+      // Keep 2 quick AI guard enemies in demo theater for extra liveliness
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0 && this.enemies.size < 2) {
+        this.spawnTimer = 2.4;
+        const ang = Math.random() * Math.PI * 2;
+        const r = 340 + Math.random() * 340;
+        const charSkin = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)].id;
+        this._spawnEnemy(charSkin, Math.cos(ang) * r, Math.sin(ang) * r, false, 1);
+      }
+      return;
+    }
+
     // Scale threat over elapsed matchTime as well as local level so camping in place grows dangerous
     const timeThreat = 1 + Math.floor(this.matchTime / 20);
     const threatLevel = Math.max(1, local.level || 1, timeThreat);
@@ -2336,7 +2799,9 @@ export class LocalSimulation {
 
       const nearLoot = nearSword || nearCoin;
       const bestLootDSq = nearSword ? bestSwordDSq : bestCoinDSq;
-      const activeSafeLimit = Math.max(180, Math.min(ARENA_RADIUS - 160, (this.safeRadius || ARENA_RADIUS) - 140));
+      const activeSafeLimit = this.isDemo
+        ? 850
+        : Math.max(180, Math.min(ARENA_RADIUS - 160, (this.safeRadius || ARENA_RADIUS) - 140));
       const shouldEscape = Boolean(nearestThreat);
       const closeDuel = Boolean(!shouldEscape && nearestPrey && bestPreyDSq < 250 * 250 && (eSwords >= 2 || eSwords >= (nearestPrey.swordCount || 1)));
       const shouldSeekLoot =
@@ -2733,7 +3198,7 @@ export class LocalSimulation {
     this.fxQueue.push({ t: 'clash', x: p.x, y: p.y, win: 0 });
     this.fxQueue.push({ t: 'player_death', x: p.x, y: p.y, isLocal: p.id === this.localId, victimId: p.id });
 
-    if (p.id === this.localId) {
+    if (p.id === this.localId && !this.isDemo) {
       const charInfo = CHARACTERS.find((c) => c.id === enemy.kind) || CHARACTERS[0];
       this.onKilled?.({
         killerId: enemy.id,

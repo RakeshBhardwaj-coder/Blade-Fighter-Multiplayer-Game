@@ -10,7 +10,9 @@ const GameCanvas = memo(function GameCanvas({
   colorThemeRef,
   reducedParticles,
   orientationPref,
+  isDemo = false,
   onHudUpdate,
+  onTutorialUpdate,
   onPlayerKilled,
   onKillFeed,
   onKillConfirm,
@@ -22,6 +24,7 @@ const GameCanvas = memo(function GameCanvas({
   const gameRef = useRef(null);
   const callbacksRef = useRef({
     onHudUpdate,
+    onTutorialUpdate,
     onPlayerKilled,
     onKillFeed,
     onKillConfirm,
@@ -32,6 +35,7 @@ const GameCanvas = memo(function GameCanvas({
 
   callbacksRef.current = {
     onHudUpdate,
+    onTutorialUpdate,
     onPlayerKilled,
     onKillFeed,
     onKillConfirm,
@@ -46,12 +50,14 @@ const GameCanvas = memo(function GameCanvas({
     const bridge = {
       getMapId: () => mapId,
       getMode: () => mode,
+      isDemo: () => Boolean(isDemo),
       getLocalSim: () => localSimRef.current,
       getBoost: () => Boolean(boostRef?.current),
       getColorTheme: () => colorThemeRef?.current || '',
       isReducedParticles: () => reducedParticles,
       attachScene: (scene) => callbacksRef.current.onSceneReady?.(scene),
       onHudUpdate: (hud) => callbacksRef.current.onHudUpdate?.(hud),
+      onTutorialUpdate: (tut) => callbacksRef.current.onTutorialUpdate?.(tut),
       onKillFeed: (item) => callbacksRef.current.onKillFeed?.(item),
       onKillConfirm: (item) => callbacksRef.current.onKillConfirm?.(item),
       onBanner: (text) => callbacksRef.current.onBanner?.(text),

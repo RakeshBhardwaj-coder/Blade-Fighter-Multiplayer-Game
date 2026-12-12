@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Coins,
-  Layers,
-  Loader2,
+  Compass,
+  Flame,
   Play,
-  Settings,
-  Share2,
+  Shield,
   Smile,
   Swords,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
+  Loader2,
 } from 'lucide-react';
 import { soundEngine } from './audio/SoundEngine.js';
 import DeathScreen from './components/DeathScreen.jsx';
@@ -47,10 +48,8 @@ import {
   resolveCustomFaceColorTheme,
   setCachedCustomFaceDataUrl,
 } from './systems/FaceCustomizer.js';
-import { LocalSimulation } from './systems/LocalSimulation.js';
+import { DEMO_TUTORIAL_STEPS, LocalSimulation } from './systems/LocalSimulation.js';
 import { sanitizeUsername } from './utils/sanitize.js';
-
-const HERO_ART_URL = '/src/assets/images/menu_hero_arena_1795857454130.jpg';
 
 function pickRandomMapId() {
   return ARENA_MAPS[Math.floor(Math.random() * ARENA_MAPS.length)]?.id || 'deep_moss';
@@ -91,9 +90,17 @@ export default function App() {
   const [respawnCount, setRespawnCount] = useState(0);
   const [adCooldownUntil, setAdCooldownUntil] = useState(0);
   const [nameInput, setNameInput] = useState(() => createDefaultProfile().username);
+  const [tutorialState, setTutorialState] = useState({
+    stepIndex: 0,
+    stepId: 'collect',
+    progress: 0,
+    callout: 'COLLECT SWORDS',
+  });
 
   const localSimRef = useRef(null);
   const sceneRef = useRef(null);
+  const demoSimRef = useRef(null);
+  const demoSceneRef = useRef(null);
   const bannerTimerRef = useRef(null);
   const killConfirmTimerRef = useRef(null);
   const deathRevealTimerRef = useRef(null);
@@ -107,6 +114,48 @@ export default function App() {
   const activeColorTheme = useMemo(() => resolveProfileColorTheme(profile), [profile]);
   const colorThemeRef = useRef(activeColorTheme);
   colorThemeRef.current = activeColorTheme;
+
+  const activeMenuMapId = profile.selectedMap || selectedMap || 'deep_moss';
+
+  // Keep live menu background tutorial simulation active on menu and paused while modals are open
+  useEffect(() => {
+    if (screen !== 'menu') {
+      demoSimRef.current = null;
+      demoSceneRef.current = null;
+      return;
+    }
+
+    demoSimRef.current = new LocalSimulation({
+      mode: 'demo',
+      mapId: activeMenuMapId,
+      username: profileRef.current.username,
+      characterId: profileRef.current.selectedCharacter,
+      colorTheme: colorThemeRef.current,
+      skinId: profileRef.current.selectedSkin,
+      shopUpgrades: profileRef.current.shopUpgrades,
+      onFx: (batch) => demoSceneRef.current?.handleFxBatch(batch),
+    });
+
+    return () => {
+      demoSimRef.current = null;
+    };
+  }, [screen, activeMenuMapId]);
+
+  useEffect(() => {
+    if (screen !== 'menu' || !demoSimRef.current) return;
+    demoSimRef.current.updateDemoLoadout({
+      username: profile.username,
+      characterId: profile.selectedCharacter,
+      colorTheme: activeColorTheme,
+      skinId: profile.selectedSkin,
+    });
+  }, [screen, profile.username, profile.selectedCharacter, activeColorTheme, profile.selectedSkin]);
+
+  useEffect(() => {
+    if (demoSimRef.current) {
+      demoSimRef.current.paused = Boolean(activeModal);
+    }
+  }, [activeModal]);
 
 
 
@@ -647,6 +696,10 @@ export default function App() {
     sceneRef.current = scene;
   }, []);
 
+  const handleDemoSceneReady = useCallback((scene) => {
+    demoSceneRef.current = scene;
+  }, []);
+
   const handleBoostChange = useCallback((active) => {
     boostRef.current = Boolean(active);
   }, []);
@@ -836,11 +889,29 @@ export default function App() {
 
   return (
     <div className="relative w-full h-full bg-[#0B0F17] text-slate-100 overflow-hidden select-none">
-      {/* Main Menu */}
+      {/* Main Menu with Live Interactive Tutorial Background */}
       {screen === 'menu' && (
-        <div className="relative w-full h-full flex flex-col justify-between overflow-y-auto custom-scroll">
-          {/* Top Left Coin Badge */}
-          <div className="absolute top-4 left-4 z-25">
+        <div className="relative w-full h-full flex flex-col justify-between overflow-hidden">
+          {/* Live Phaser Game Running in Background as Visual Tutorial */}
+          <div className="fixed inset-0 z-0 pointer-events-none">
+            <GameCanvas
+              key={`menu_demo_${activeMenuMapId}_${customFacePreview ? 'cf' : 'std'}`}
+              mode="demo"
+              mapId={activeMenuMapId}
+              localSimRef={demoSimRef}
+              colorThemeRef={colorThemeRef}
+              reducedParticles={profile.settings.reducedParticles}
+              orientationPref="landscape"
+              isDemo={true}
+              onTutorialUpdate={setTutorialState}
+              onSceneReady={handleDemoSceneReady}
+            />
+            {/* Edge-weighted vignette keeps center arena crystal-clear while ensuring readable top/bottom UI contrast */}
+            <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_46%,rgba(11,15,23,0.06)_0%,rgba(11,15,23,0.38)_64%,rgba(11,15,23,0.88)_100%)]" />
+          </div>
+
+          {/* Top Left Coins + Top Right Audio & Leaderboard Quick Controls */}
+          <div className="relative z-20 w-full flex items-center justify-between px-3 sm:px-5 pt-2.5 sm:pt-3.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -849,128 +920,183 @@ export default function App() {
                 setActiveModal('shop');
               }}
               title="Open Shop"
-              className="px-3 py-1.5 rounded-xl bg-[#141B29]/90 hover:bg-[#1a2438] border border-slate-800 hover:border-amber-500/50 flex items-center gap-1.5 text-xs font-mono-num font-bold text-amber-400 cursor-pointer shadow-lg transition"
+              className="px-3 py-1.5 rounded-xl bg-[#0D1320]/88 hover:bg-[#162035] border border-white/15 hover:border-amber-500/50 flex items-center gap-1.5 text-xs font-mono-num font-bold text-amber-400 cursor-pointer shadow-lg backdrop-blur-md transition whitespace-nowrap shrink-0"
             >
               <Coins className="w-4 h-4" />
               <span>{profile.coins.toLocaleString()}</span>
             </button>
-          </div>
 
-          {/* Hero Backdrop */}
-          <div className="fixed inset-0 pointer-events-none">
-            <img
-              src={HERO_ART_URL}
-              alt="BLADE Fight Arena"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-40"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F17] via-[#0B0F17]/75 to-[#0B0F17]/65" />
-          </div>
-
-
-
-          {/* Main Container */}
-          <main className="relative z-10 w-full h-full max-w-sm sm:max-w-md md:max-w-lg lg:max-w-xl mx-auto px-3 py-2 sm:py-3 flex flex-col justify-between items-center text-center">
-            {/* Top: Pinned title with responsive text */}
-            <div className="w-full pt-1 sm:pt-2 pb-1 shrink-0">
-              <h1 className="font-display font-extrabold text-white tracking-tight leading-tight text-xl sm:text-3xl md:text-5xl lg:text-6xl text-balance">
-                Sward <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">fighting.io</span>
-              </h1>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.play('click');
+                  setActiveModal('leaderboard');
+                }}
+                aria-label="Leaderboard"
+                title="Leaderboard"
+                className="w-9 h-9 rounded-xl bg-[#0D1320]/88 hover:bg-[#162035] border border-white/15 text-amber-400 flex items-center justify-center backdrop-blur-md shadow-lg transition cursor-pointer"
+              >
+                <Trophy className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.unlock();
+                  const nextMute = profile.settings.musicEnabled || profile.settings.sfxEnabled;
+                  updateProfile({
+                    ...profile,
+                    settings: { ...profile.settings, musicEnabled: !nextMute, sfxEnabled: !nextMute },
+                  });
+                }}
+                aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+                title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+                className="w-9 h-9 rounded-xl bg-[#0D1320]/88 hover:bg-[#162035] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md shadow-lg transition cursor-pointer"
+              >
+                {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-orange-400" />}
+              </button>
             </div>
+          </div>
 
-            {/* Center: Live In-Game Preview Box & Selectors */}
-            <div className="w-full my-auto flex flex-col items-center gap-2 py-1">
-              {/* Live In-Game Preview Box */}
+          {/* Main Menu Overlay: Title + Synced Live Tutorial Strip on Top, Open Arena in Center, Play/Loadout Dock at Bottom */}
+          <main className="relative z-10 w-full flex-1 min-h-0 max-w-2xl mx-auto px-3 pb-2.5 sm:pb-4 flex flex-col justify-between items-center text-center pointer-events-none">
+            {/* Top: Title + Live Tutorial Strip */}
+            <div className="w-full flex flex-col items-center gap-1.5 sm:gap-2 pt-0.5 shrink-0 pointer-events-auto">
+              <h1 className="font-display font-extrabold text-white tracking-tight leading-none text-2xl sm:text-4xl md:text-5xl text-balance drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)]">
+                Blade <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">Fight</span>
+              </h1>
+
+              {/* Synced Live Tutorial Guide showing what the background demo is demonstrating right now */}
               {(() => {
-                const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
-                const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
-                const currentMap = ARENA_MAPS.find((m) => m.id === (profile.selectedMap || selectedMap)) || ARENA_MAPS[0];
-                const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
-                const cell = currentSkin.spriteCell || { row: 1, col: 0 };
-                const colPct = SWORD_SHEET_COLS > 1 ? (cell.col / (SWORD_SHEET_COLS - 1)) * 100 : 0;
-                const rowPct = SWORD_SHEET_ROWS > 1 ? (cell.row / (SWORD_SHEET_ROWS - 1)) * 100 : 0;
+                const activeIdx = tutorialState?.stepIndex ?? 0;
+                const activeStep = DEMO_TUTORIAL_STEPS[activeIdx] || DEMO_TUTORIAL_STEPS[0];
+                const stepIcons = [Swords, Shield, Flame, Compass];
+                const ActiveIcon = stepIcons[activeIdx] || Swords;
 
                 return (
-                  <div
-                    onClick={() => {
-                      soundEngine.unlock();
-                      soundEngine.play('click');
-                      setActiveModal('armory');
-                    }}
-                    className="relative w-full h-20 sm:h-24 rounded-xl overflow-hidden border border-white/20 shadow-lg cursor-pointer group flex items-center justify-center p-2"
-                    style={{
-                      backgroundImage: currentMap.texturePath ? `url(${currentMap.texturePath})` : 'none',
-                      backgroundColor: currentMap.bgPrimary || '#112218',
-                      backgroundRepeat: 'repeat',
-                      backgroundSize: '48px 48px',
-                    }}
-                  >
-                    <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
-                    <div className="relative z-10 flex items-center gap-4">
-                      <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-orange-400 bg-black/55 flex items-center justify-center shadow-md">
-                        {faceEnabled ? (
-                          <img src={customFacePreview} alt="Face" className="w-8 h-8 object-contain" />
-                        ) : activeChar.portrait ? (
-                          <img src={activeChar.portrait} alt="Face" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                        ) : (
-                          <Smile className="w-5 h-5 text-orange-400" />
-                        )}
+                  <div className="w-full max-w-xl bg-[#0B0F17]/82 backdrop-blur-md border border-white/14 rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 shadow-xl text-left">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ActiveIcon className="w-4 h-4 text-orange-400 shrink-0" />
+                        <div className="min-w-0 flex items-baseline gap-1.5 truncate">
+                          <span className="text-[11px] sm:text-xs font-display font-bold text-orange-300 whitespace-nowrap shrink-0">
+                            How to Play · {activeStep.num}. {activeStep.title}
+                          </span>
+                          <span className="hidden sm:inline text-slate-500" aria-hidden="true">—</span>
+                          <span className="hidden sm:inline text-xs text-slate-200 truncate">
+                            {activeStep.hint}
+                          </span>
+                        </div>
                       </div>
-                      <div className="w-8 h-12 rounded-lg overflow-hidden border border-white/30 bg-black/55 flex items-center justify-center p-0.5 shadow-md">
-                        <div
-                          className="h-full aspect-[177/288] bg-no-repeat"
-                          style={{
-                            backgroundImage: `url('${SWORD_SPRITE_SHEET_PATH}')`,
-                            backgroundSize: `${SWORD_SHEET_COLS * 100}% ${SWORD_SHEET_ROWS * 100}%`,
-                            backgroundPosition: `${colPct}% ${rowPct}%`,
-                          }}
-                        />
-                      </div>
+                      <span className="text-[10px] font-mono-num text-slate-400 whitespace-nowrap shrink-0">
+                        {activeIdx + 1}/{DEMO_TUTORIAL_STEPS.length}
+                      </span>
                     </div>
-                    <div className="absolute bottom-1 right-2 text-[9px] font-bold text-slate-300 bg-black/60 px-1.5 py-0.5 rounded">
-                      Preview (Click)
+
+                    {/* Mobile 1-line hint */}
+                    <p className="sm:hidden text-[11px] text-slate-200 leading-snug mb-1.5">
+                      {activeStep.hint}
+                    </p>
+
+                    {/* Clickable 4-Step Segmented Tutorial Controls */}
+                    <div className="grid grid-cols-4 gap-1 [@media(max-height:520px)]:hidden">
+                      {DEMO_TUTORIAL_STEPS.map((st, idx) => {
+                        const isActive = idx === activeIdx;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.unlock();
+                              soundEngine.play('click');
+                              demoSimRef.current?.setTutorialStep?.(idx);
+                              setTutorialState({
+                                stepIndex: idx,
+                                stepId: st.id,
+                                progress: 0,
+                              });
+                            }}
+                            className={`relative overflow-hidden rounded-lg px-1.5 py-1.5 text-center transition cursor-pointer border ${
+                              isActive
+                                ? 'bg-orange-500/20 border-orange-400/70 text-white'
+                                : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
+                            }`}
+                          >
+                            <div className="text-[10px] sm:text-[11px] font-semibold truncate whitespace-nowrap">
+                              <span className="font-mono-num text-orange-400 mr-1">{st.num}</span>
+                              {st.title}
+                            </div>
+                            {isActive && (
+                              <div className="absolute inset-x-0 bottom-0 h-0.5 bg-white/10">
+                                <div
+                                  className="h-full bg-gradient-to-r from-orange-400 to-amber-300 transition-[width] duration-100"
+                                  style={{ width: `${Math.round((tutorialState?.progress || 0) * 100)}%` }}
+                                />
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 );
               })()}
+            </div>
 
+            {/* Center Viewing Window: Intentionally Open so players see the Live Tutorial Arena in action */}
+            <div className="flex-1 min-h-[110px] w-full pointer-events-none" aria-hidden="true" />
+
+            {/* Bottom Control Dock: Loadout Selectors, Name + Play, Play with Friends, Audio */}
+            <div className="w-full max-w-md bg-[#0B0F17]/84 backdrop-blur-md border border-white/14 rounded-2xl p-2.5 sm:p-3 shadow-2xl space-y-2 shrink-0 pointer-events-auto">
               {/* Selectors Row: Face, Arena, Sword */}
               {(() => {
                 const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
                 const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
-                const currentMap = ARENA_MAPS.find((m) => m.id === (profile.selectedMap || selectedMap)) || ARENA_MAPS[0];
+                const currentMap = ARENA_MAPS.find((m) => m.id === activeMenuMapId) || ARENA_MAPS[0];
                 const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
 
                 return (
                   <div className="w-full grid grid-cols-3 gap-1.5">
-                    <div
+                    <button
+                      type="button"
                       onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('face'); }}
-                      className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
+                      className="bg-white/5 hover:bg-white/12 border border-white/12 rounded-xl px-2 py-1.5 flex items-center justify-center gap-1.5 cursor-pointer transition min-w-0"
                     >
-                      <div className="text-[9px] font-bold text-orange-400 uppercase">Face</div>
-                      <div className="font-bold text-xs text-white truncate">{faceEnabled ? 'Custom' : activeChar.name}</div>
-                    </div>
-                    <div
+                      <span className="w-5 h-5 rounded-full overflow-hidden border border-orange-400/70 bg-black/50 flex items-center justify-center shrink-0">
+                        {faceEnabled ? (
+                          <img src={customFacePreview} alt="Face" className="w-4 h-4 object-contain" />
+                        ) : activeChar.portrait ? (
+                          <img src={activeChar.portrait} alt={activeChar.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                        ) : (
+                          <Smile className="w-3.5 h-3.5 text-orange-400" />
+                        )}
+                      </span>
+                      <div className="text-left min-w-0">
+                        <div className="text-[10px] text-orange-400 font-semibold leading-none">Face</div>
+                        <div className="font-bold text-xs text-white truncate">{faceEnabled ? 'Custom' : activeChar.name}</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('arenas'); }}
-                      className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
+                      className="bg-white/5 hover:bg-white/12 border border-white/12 rounded-xl px-2 py-1.5 text-center cursor-pointer transition min-w-0"
                     >
-                      <div className="text-[9px] font-bold text-orange-400 uppercase">Arena</div>
-                      <div className="font-bold text-xs text-white truncate">{currentMap.name}</div>
-                    </div>
-                    <div
+                      <div className="text-[10px] text-orange-400 font-semibold leading-none">Arena</div>
+                      <div className="font-bold text-xs text-white truncate mt-0.5">{currentMap.name}</div>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => { soundEngine.unlock(); soundEngine.play('click'); setActiveModal('armory'); }}
-                      className="bg-black/25 hover:bg-black/40 backdrop-blur-sm border border-white/15 rounded-xl p-1.5 text-center cursor-pointer transition"
+                      className="bg-white/5 hover:bg-white/12 border border-white/12 rounded-xl px-2 py-1.5 text-center cursor-pointer transition min-w-0"
                     >
-                      <div className="text-[9px] font-bold text-orange-400 uppercase">Sword</div>
-                      <div className="font-bold text-xs text-white truncate">{currentSkin.name}</div>
-                    </div>
+                      <div className="text-[10px] text-orange-400 font-semibold leading-none">Sword</div>
+                      <div className="font-bold text-xs text-white truncate mt-0.5">{currentSkin.name}</div>
+                    </button>
                   </div>
                 );
               })()}
-            </div>
 
-            {/* Bottom: Name Input + Play, Play with Friends, Audio Controls pinned at bottom */}
-            <div className="w-full space-y-1.5 sm:space-y-2 shrink-0 pt-1">
               {/* Name Input + Play Button Side-by-Side */}
               <div className="w-full flex items-center gap-2">
                 <input
@@ -996,12 +1122,13 @@ export default function App() {
                     }
                   }}
                   placeholder="Your Name"
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/35 backdrop-blur-sm border border-white/20 focus:border-orange-500 outline-none text-sm font-bold text-white text-center placeholder:text-slate-400 transition"
+                  className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-black/45 border border-white/20 focus:border-orange-500 outline-none text-sm font-bold text-white text-center placeholder:text-slate-400 transition"
                 />
                 <button
+                  type="button"
                   onClick={handlePlayOnline}
                   disabled={joiningOnline}
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] disabled:opacity-70 transition flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] disabled:opacity-70 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   <span>{joiningOnline ? '...' : 'Play'}</span>
@@ -1010,45 +1137,25 @@ export default function App() {
 
               {/* Play with Friends */}
               <button
+                type="button"
                 onClick={() => {
                   soundEngine.unlock();
                   soundEngine.play('click');
                   setActiveModal('room');
                 }}
-                className="w-full py-2 px-3 rounded-xl bg-black/30 hover:bg-black/45 backdrop-blur-sm border border-white/15 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="w-full h-9 px-3 rounded-xl bg-white/8 hover:bg-white/14 border border-white/15 text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
               >
-                <Users className="w-3.5 h-3.5 text-emerald-400" />
+                <Users className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>Play with Friends</span>
               </button>
 
-              {/* Compact Volume Controls */}
-              <div className="w-full bg-black/30 backdrop-blur-sm border border-white/15 rounded-xl p-2 space-y-1.5 text-left">
-                <div className="flex items-center justify-between text-[11px] font-bold text-orange-400">
-                  <div className="flex items-center gap-1">
-                    <Volume2 className="w-3 h-3" />
-                    <span>Audio Controls</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.unlock();
-                      const nextMute = profile.settings.musicEnabled || profile.settings.sfxEnabled;
-                      updateProfile({
-                        ...profile,
-                        settings: { ...profile.settings, musicEnabled: !nextMute, sfxEnabled: !nextMute },
-                      });
-                    }}
-                    className="px-2 py-0.5 rounded bg-black/40 hover:bg-black/60 text-[10px] text-slate-200 border border-white/20 cursor-pointer"
-                  >
-                    {isMuted ? 'Unmute' : 'Mute'}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 text-[10px]">
+              {/* Compact Audio Controls Row (Hidden only on ultra-short landscape heights where mute button top-right suffices) */}
+              <div className="w-full pt-0.5 border-t border-white/10 [@media(max-height:520px)]:hidden">
+                <div className="grid grid-cols-3 gap-2.5 text-[10px]">
                   <div>
                     <div className="text-slate-300 flex justify-between mb-0.5">
                       <span>Master</span>
-                      <span>{Math.round((profile.settings.masterVolume ?? 1.0) * 100)}%</span>
+                      <span className="font-mono-num">{Math.round((profile.settings.masterVolume ?? 1.0) * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1071,7 +1178,7 @@ export default function App() {
                   <div>
                     <div className="text-slate-300 flex justify-between mb-0.5">
                       <span>Music</span>
-                      <span>{Math.round((profile.settings.musicVolume ?? 0.55) * 100)}%</span>
+                      <span className="font-mono-num">{Math.round((profile.settings.musicVolume ?? 0.55) * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1094,7 +1201,7 @@ export default function App() {
                   <div>
                     <div className="text-slate-300 flex justify-between mb-0.5">
                       <span>SFX</span>
-                      <span>{Math.round((profile.settings.sfxVolume ?? 0.75) * 100)}%</span>
+                      <span className="font-mono-num">{Math.round((profile.settings.sfxVolume ?? 0.75) * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1118,13 +1225,12 @@ export default function App() {
               </div>
 
               {inviteToast && (
-                <div className="text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-3 py-1 rounded-lg text-center mt-1">
+                <div className="text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-3 py-1 rounded-lg text-center">
                   {inviteToast}
                 </div>
               )}
             </div>
           </main>
-
         </div>
       )}
 
@@ -1167,6 +1273,7 @@ export default function App() {
               });
             }}
             onLeaveMatch={handleLeaveMatch}
+            onActivateNitro={() => localSimRef.current?.activateNitro?.()}
           />
         </>
       )}
