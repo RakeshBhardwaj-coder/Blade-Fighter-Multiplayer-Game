@@ -44,9 +44,9 @@ export default function DeathScreen({
   const adDisabled = hasAdblock || adCooldownSec > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#070A10]/90 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+    <div className="fixed inset-0 z-50 bg-[#070A10]/90 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn">
       <div
-        className={`w-full max-w-md bg-gradient-to-b from-[#131C2E] to-[#0D1320] border rounded-3xl p-6 sm:p-7 text-center relative overflow-hidden ${
+        className={`my-auto w-full max-w-md max-h-[94dvh] overflow-y-auto custom-scroll bg-gradient-to-b from-[#131C2E] to-[#0D1320] border rounded-3xl p-5 sm:p-7 [@media(max-height:520px)]:p-4 text-center relative ${
           isVictory
             ? 'border-amber-400/60 shadow-[0_0_55px_rgba(251,191,36,0.28)]'
             : isMatchEnd

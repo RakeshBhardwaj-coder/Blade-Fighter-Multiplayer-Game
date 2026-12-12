@@ -78,7 +78,7 @@ export async function startServer() {
               clients: r.clients,
               maxClients: r.metadata?.maxPlayers || r.maxClients,
               mode: r.metadata?.mode || 'battle_arena',
-              mapId: r.metadata?.mapId || 'forest',
+              mapId: r.metadata?.mapId || 'deep_moss',
               roomCode: r.metadata?.roomCode || '',
               phase: r.metadata?.phase || 'waiting',
               hasDeadBot: Boolean(r.metadata?.hasDeadBot),
@@ -113,7 +113,7 @@ export async function startServer() {
             roomId: found.roomId,
             roomCode: found.metadata?.roomCode || found.roomId,
             mode: found.metadata?.mode || 'endless',
-            mapId: found.metadata?.mapId || 'forest',
+            mapId: found.metadata?.mapId || 'deep_moss',
             clients: found.clients,
             maxClients: found.metadata?.maxPlayers || found.maxClients,
           });

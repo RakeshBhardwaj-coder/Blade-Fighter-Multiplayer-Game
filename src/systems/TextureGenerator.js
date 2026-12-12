@@ -45,8 +45,27 @@ function makeSmoothCanvas(scene, key, w, h, drawFn) {
   }
 }
 
+function refreshCustomFaceTexture(scene) {
+  if (scene.textures.exists('char_custom_local')) {
+    scene.textures.remove('char_custom_local');
+  }
+  if (scene.textures.exists('raw_char_custom_local')) {
+    const customImg = scene.textures.get('raw_char_custom_local').getSourceImage();
+    if (customImg) {
+      makeSmoothCanvas(scene, 'char_custom_local', 64, 64, (ctx) => {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(32, 52, 20, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(customImg, 5, 3, 54, 54);
+      });
+    }
+  }
+}
+
 // Generates crisp cartoon-style textures into Phaser's texture cache once on boot.
 export function generateGameTextures(scene) {
+  refreshCustomFaceTexture(scene);
   if (scene.textures.exists('particle_spark')) return;
 
   // 1. Particle sparks & smoke

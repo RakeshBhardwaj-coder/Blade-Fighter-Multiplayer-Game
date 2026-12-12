@@ -317,6 +317,9 @@ export class ArenaRoom extends Room {
     player.respawnTimer = 0;
     player.nitro = 100;
     player.boosting = false;
+    player.outsideZoneTimer = 0;
+    player.vx = 0;
+    player.vy = 0;
     player.weaponsCsv = `orbit:${loadout.startingSwords}`;
     player.evolutionsCsv = '';
   }
@@ -609,8 +612,20 @@ export class ArenaRoom extends Room {
         const potionMult = (player.speedBoostTimer || 0) > 0 ? 1.6 : 1;
         const nitroMult = player.boosting ? 1.55 : 1.0;
         const maxSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult * nitroMult;
-        player.vx = meta.inputX * maxSpeed;
-        player.vy = meta.inputY * maxSpeed;
+        const targetVx = meta.inputX * maxSpeed;
+        const targetVy = meta.inputY * maxSpeed;
+        const accel = 1 - Math.exp(-22 * dt);
+        player.vx += (targetVx - player.vx) * accel;
+        player.vy += (targetVy - player.vy) * accel;
+      } else if (player.vx !== 0 || player.vy !== 0) {
+        const decel = 1 - Math.exp(-20 * dt);
+        player.vx *= 1 - decel;
+        player.vy *= 1 - decel;
+        if (Math.abs(player.vx) < 2) player.vx = 0;
+        if (Math.abs(player.vy) < 2) player.vy = 0;
+      }
+
+      if (player.vx !== 0 || player.vy !== 0) {
         player.x += player.vx * dt;
         player.y += player.vy * dt;
 
@@ -622,17 +637,21 @@ export class ArenaRoom extends Room {
           player.x *= ratio;
           player.y *= ratio;
         }
-      } else if (player.vx !== 0 || player.vy !== 0) {
-        player.vx = 0;
-        player.vy = 0;
       }
 
       if (this.state.safeRadius < ARENA_RADIUS - 10) {
         const zoneDistSq = player.x * player.x + player.y * player.y;
         if (zoneDistSq > this.state.safeRadius * this.state.safeRadius) {
-          this._eliminateOutsideZone(player, meta);
-          return;
+          player.outsideZoneTimer = (player.outsideZoneTimer || 0) + dt;
+          if (player.outsideZoneTimer >= 5.0) {
+            this._eliminateOutsideZone(player, meta);
+            return;
+          }
+        } else {
+          player.outsideZoneTimer = 0;
         }
+      } else {
+        player.outsideZoneTimer = 0;
       }
 
       meta.orbitAngle = (meta.orbitAngle + player.swordOrbitSpeed * (meta.isMoving ? 1 : 0.22) * dt) % (Math.PI * 2);
@@ -706,7 +725,14 @@ export class ArenaRoom extends Room {
     const swordOrbs = [];
     let shieldOrbsCount = 0;
     let potionOrbsCount = 0;
+    const activeSafeLimit = this.state.safeRadius < ARENA_RADIUS - 10 ? Math.max(120, this.state.safeRadius - 24) : 0;
+    const activeSafeLimitSq = activeSafeLimit * activeSafeLimit;
     this.state.orbs.forEach((o, oid) => {
+      if (activeSafeLimit > 0 && o.x * o.x + o.y * o.y > activeSafeLimitSq) {
+        this.orbTtls.delete(oid);
+        this.state.orbs.delete(oid);
+        return;
+      }
       if (o.kind === 'sword') swordOrbs.push({ id: oid, orb: o });
       else if (o.kind === 'shield') shieldOrbsCount += 1;
       else if (o.kind === 'speed_potion') potionOrbsCount += 1;
@@ -1685,6 +1711,9 @@ export class ArenaRoom extends Room {
     meta.pendingRespawn = false;
     player.nitro = 100;
     player.boosting = false;
+    player.outsideZoneTimer = 0;
+    player.vx = 0;
+    player.vy = 0;
     player.shieldCount = 0;
     player.shieldTimer = 0;
     player.speedBoostTimer = 0;
@@ -1807,7 +1836,8 @@ export class ArenaRoom extends Room {
     });
     const fights = this._getActiveFightZones();
 
-    const safeR = ARENA_RADIUS - 220;
+    const activeSafeR = Math.max(240, this.state.safeRadius || ARENA_RADIUS);
+    const safeR = Math.max(190, Math.min(ARENA_RADIUS - 220, activeSafeR - 120));
     let bestPt = null;
     let bestScore = -Infinity;
 
@@ -1957,12 +1987,22 @@ export class ArenaRoom extends Room {
   _spawnOrb(kind, x, y, value, ttl = 0) {
     if (this.state.orbs.size >= 320 && kind !== 'sword') return;
     if (this.state.orbs.size >= 520) return;
+    const activeSafeR = Math.max(200, this.state.safeRadius || ARENA_RADIUS);
+    const maxAllowedR = Math.max(110, Math.min(ARENA_RADIUS - 40, activeSafeR - 55));
+    let ox = x;
+    let oy = y;
+    const d = Math.hypot(ox, oy);
+    if (d > maxAllowedR) {
+      const s = maxAllowedR / d;
+      ox *= s;
+      oy *= s;
+    }
     const id = `o_${this.nextEntityId++}`;
     const orb = new OrbState();
     orb.id = id;
     orb.kind = kind;
-    orb.x = clamp(x, -ARENA_RADIUS + 40, ARENA_RADIUS - 40);
-    orb.y = clamp(y, -ARENA_RADIUS + 40, ARENA_RADIUS - 40);
+    orb.x = ox;
+    orb.y = oy;
     orb.value = value;
     this.state.orbs.set(id, orb);
     if (ttl > 0) this.orbTtls.set(id, ttl);
@@ -1970,13 +2010,21 @@ export class ArenaRoom extends Room {
 
   _scatterSwords(x, y, count, minDist = 65, maxDist = 145, skinId = null) {
     if (count <= 0) return;
+    const activeSafeR = Math.max(200, this.state.safeRadius || ARENA_RADIUS);
+    const maxScatterR = Math.max(100, Math.min(ARENA_RADIUS - 45, activeSafeR - 60));
     const baseAng = Math.random() * Math.PI * 2;
     const pts = [];
     for (let i = 0; i < count; i++) {
       const ang = baseAng + (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
       const dist = minDist + Math.random() * (maxDist - minDist);
-      const tx = clamp(x + Math.cos(ang) * dist, -ARENA_RADIUS + 45, ARENA_RADIUS - 45);
-      const ty = clamp(y + Math.sin(ang) * dist, -ARENA_RADIUS + 45, ARENA_RADIUS - 45);
+      let tx = x + Math.cos(ang) * dist;
+      let ty = y + Math.sin(ang) * dist;
+      const td = Math.hypot(tx, ty);
+      if (td > maxScatterR) {
+        const s = maxScatterR / td;
+        tx *= s;
+        ty *= s;
+      }
       this._spawnOrb('sword', tx, ty, 1, 12);
       pts.push({ x: Math.round(tx), y: Math.round(ty) });
     }
@@ -2096,11 +2144,16 @@ export class ArenaRoom extends Room {
     this.swordSpawnTimer -= dt;
     if (this.swordSpawnTimer <= 0) {
       this.swordSpawnTimer = 0.75;
+      const activeSafeR = Math.max(220, this.state.safeRadius || ARENA_RADIUS);
+      const swordOuterR = Math.max(160, Math.min(ARENA_RADIUS - 120, activeSafeR - 95));
+      const buffOuterR = Math.max(150, Math.min(ARENA_RADIUS - 180, activeSafeR - 135));
+      const minRingR = Math.min(140, swordOuterR * 0.25);
+
       if (swordOrbsCount < 165) {
         const toSpawn = Math.min(10, 165 - swordOrbsCount);
         for (let i = 0; i < toSpawn; i++) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 140 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 260);
+          const r = minRingR + Math.sqrt(Math.random()) * Math.max(40, swordOuterR - minRingR);
           this._spawnOrb('sword', Math.cos(ang) * r, Math.sin(ang) * r, 1);
         }
       }
@@ -2108,7 +2161,7 @@ export class ArenaRoom extends Room {
         const toSpawnShield = Math.min(2, 12 - shieldOrbsCount);
         for (let i = 0; i < toSpawnShield; i++) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 200 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 360);
+          const r = minRingR + Math.sqrt(Math.random()) * Math.max(40, buffOuterR - minRingR);
           this._spawnOrb('shield', Math.cos(ang) * r, Math.sin(ang) * r, 1);
         }
       }
@@ -2116,7 +2169,7 @@ export class ArenaRoom extends Room {
         const toSpawnPot = Math.min(2, 12 - potionOrbsCount);
         for (let i = 0; i < toSpawnPot; i++) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 200 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 360);
+          const r = minRingR + Math.sqrt(Math.random()) * Math.max(40, buffOuterR - minRingR);
           this._spawnOrb('speed_potion', Math.cos(ang) * r, Math.sin(ang) * r, 1);
         }
       }

@@ -1,0 +1,509 @@
+// Custom Face Sprite Sheet Processor & Compositor
+// Handles 1536x1024 Face Base Shapes (7x5), 702x468 Eye Expressions (5x4), and 483x322 Mouth Expressions (5x5)
+
+export const FACE_SHEET_SPEC = {
+  key: 'faces',
+  label: 'Face Base Shapes',
+  width: 1536,
+  height: 1024,
+  cols: 7,
+  rows: 5,
+  count: 35,
+  defaultUrl: '/assets/customizer/face_base_shapes.svg',
+  downloadName: 'Cartoon Face Base Shape Collection.png',
+};
+
+export const EYE_SHEET_SPEC = {
+  key: 'eyes',
+  label: 'Eye Expressions',
+  width: 702,
+  height: 468,
+  cols: 5,
+  rows: 4,
+  count: 20,
+  defaultUrl: '/assets/customizer/eye_expressions.svg',
+  downloadName: 'Cartoon Eye Expression Sprite Sheet.png',
+};
+
+export const MOUTH_SHEET_SPEC = {
+  key: 'mouths',
+  label: 'Mouth Expressions',
+  width: 483,
+  height: 322,
+  cols: 5,
+  rows: 5,
+  count: 25,
+  defaultUrl: '/assets/customizer/mouth_expressions.svg',
+  downloadName: 'Cartoon Mouth Expression Asset Sheet.png',
+};
+
+export const FACE_SHAPES_META = [
+  { name: 'Circle' },
+  { name: 'Oval' },
+  { name: 'Rounded Square' },
+  { name: 'Squircle' },
+  { name: 'Bean' },
+  { name: 'Egg' },
+  { name: 'Heart', eyeY: -0.02, mouthY: -0.02, eyeScale: 0.9, mouthScale: 0.85 },
+
+  { name: 'Star', eyeScale: 0.78, mouthScale: 0.78 },
+  { name: 'Cloud', eyeScale: 0.86, mouthScale: 0.86 },
+  { name: 'Fluffy', eyeScale: 0.84, mouthScale: 0.84 },
+  { name: 'Pentagon', eyeScale: 0.88, mouthScale: 0.86 },
+  { name: 'Hexagon', eyeScale: 0.88, mouthScale: 0.86 },
+  { name: 'Octagon', eyeScale: 0.9, mouthScale: 0.88 },
+  { name: 'Shield', eyeY: -0.04, mouthY: -0.03, eyeScale: 0.86, mouthScale: 0.84 },
+
+  { name: 'Mouse', eyeY: 0.04, mouthY: 0.04, eyeScale: 0.92, mouthScale: 0.9 },
+  { name: 'Cat', eyeY: 0.05, mouthY: 0.05, eyeScale: 0.92, mouthScale: 0.9 },
+  { name: 'Fox', eyeY: 0.04, mouthY: 0.04, eyeScale: 0.88, mouthScale: 0.85 },
+  { name: 'Bunny', eyeY: 0.09, mouthY: 0.08, eyeScale: 0.84, mouthScale: 0.82 },
+  { name: 'Panda', eyeY: 0.04, mouthY: 0.04, eyeScale: 0.92, mouthScale: 0.9 },
+  { name: 'Puppy', eyeY: 0.03, mouthY: 0.04, eyeScale: 0.86, mouthScale: 0.86 },
+  { name: 'Piggy', eyeY: 0.04, mouthY: 0.04, eyeScale: 0.92, mouthScale: 0.9 },
+
+  { name: 'Cow', eyeY: 0.05, mouthY: 0.05, eyeScale: 0.88, mouthScale: 0.88 },
+  { name: 'Tiger', eyeY: 0.04, mouthY: 0.05, eyeScale: 0.86, mouthScale: 0.86 },
+  { name: 'Lion', eyeY: 0.03, mouthY: 0.04, eyeScale: 0.76, mouthScale: 0.76 },
+  { name: 'Monkey', eyeY: 0.04, mouthY: 0.05, eyeScale: 0.78, mouthScale: 0.78 },
+  { name: 'Wolf', eyeY: 0.06, mouthY: 0.06, eyeScale: 0.84, mouthScale: 0.82 },
+  { name: 'Chick', eyeY: 0.05, mouthY: 0.05, eyeScale: 0.88, mouthScale: 0.86 },
+  { name: 'Penguin', eyeY: 0.05, mouthY: 0.05, eyeScale: 0.86, mouthScale: 0.86 },
+
+  { name: 'Alien', eyeY: 0.06, mouthY: 0.05, eyeScale: 0.86, mouthScale: 0.84 },
+  { name: 'Blue Horn', eyeY: 0.05, mouthY: 0.06, eyeScale: 0.82, mouthScale: 0.8 },
+  { name: 'Fuzz Beast', eyeY: 0.05, mouthY: 0.06, eyeScale: 0.78, mouthScale: 0.78 },
+  { name: 'Slime Drop', eyeY: 0.08, mouthY: 0.07, eyeScale: 0.88, mouthScale: 0.86 },
+  { name: 'Robo Helm', eyeY: 0.06, mouthY: 0.06, eyeScale: 0.78, mouthScale: 0.76 },
+  { name: 'Hood Mage', eyeY: 0.06, mouthY: 0.06, eyeScale: 0.76, mouthScale: 0.76 },
+  { name: 'Royal King', eyeY: 0.08, mouthY: 0.07, eyeScale: 0.88, mouthScale: 0.86 },
+];
+
+export const DEFAULT_CUSTOM_FACE_CONFIG = {
+  enabled: false,
+  faceIndex: 34, // Royal King / or 0 Circle
+  eyeIndex: 11, // Fierce red / or 0 Sparkly
+  mouthIndex: 0, // Happy Open Smile
+  eyeScale: 1.0,
+  eyeY: 0,
+  mouthScale: 1.0,
+  mouthY: 0,
+  faceTint: 'none',
+};
+
+export const FACE_TINT_OPTIONS = [
+  { id: 'none', label: 'Original', hex: null },
+  { id: 'crimson', label: 'Crimson', hex: '#EF4444' },
+  { id: 'amber', label: 'Amber', hex: '#F59E0B' },
+  { id: 'emerald', label: 'Emerald', hex: '#10B981' },
+  { id: 'sky', label: 'Sky', hex: '#38BDF8' },
+  { id: 'violet', label: 'Violet', hex: '#A855F7' },
+  { id: 'rose', label: 'Rose', hex: '#F43F5E' },
+  { id: 'gold', label: 'Gold', hex: '#FACC15' },
+];
+
+export const CUSTOM_FACE_IMAGE_STORAGE_KEY = 'blade_fight_custom_face_png_v1';
+const IDB_NAME = 'blade_fight_custom_sheets_v1';
+const IDB_STORE = 'sheets';
+
+function openSheetDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveCustomSheetToDb(key, dataUrl) {
+  try {
+    const db = await openSheetDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(dataUrl, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore IDB errors gracefully
+  }
+}
+
+export async function loadCustomSheetFromDb(key) {
+  try {
+    const db = await openSheetDb();
+    const val = await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return val;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearCustomSheetFromDb(key) {
+  try {
+    const db = await openSheetDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore IDB errors gracefully
+  }
+}
+
+export function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = (err) => reject(err);
+    img.src = src;
+  });
+}
+
+/**
+ * Flood-fills connected white/near-white background pixels starting from edges & grid lines
+ * so inner whites (teeth, eye scleras, white faces) stay 100% opaque while outer background becomes transparent.
+ */
+export function makeSpriteSheetTransparentCanvas(img, targetWidth, targetHeight, forceStripWhite = true) {
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, targetWidth, targetHeight);
+  ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+  if (!forceStripWhite) return canvas;
+
+  const imgData = ctx.getImageData(0, 0, targetWidth, targetHeight);
+  const data = imgData.data;
+  const total = targetWidth * targetHeight;
+
+  // Check if corners already have transparent pixels; if already transparent, skip flood-fill
+  const cornerCoords = [
+    0,
+    targetWidth - 1,
+    (targetHeight - 1) * targetWidth,
+    targetHeight * targetWidth - 1,
+  ];
+  let transparentCorners = 0;
+  for (const idx of cornerCoords) {
+    if (data[idx * 4 + 3] < 20) transparentCorners += 1;
+  }
+  if (transparentCorners >= 3) {
+    return canvas;
+  }
+
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const isBgPixel = (idx) => {
+    const off = idx * 4;
+    const a = data[off + 3];
+    if (a < 20) return true;
+    const r = data[off];
+    const g = data[off + 1];
+    const b = data[off + 2];
+    // Near-white low-saturation pixel
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    return minC >= 224 && maxC - minC <= 26;
+  };
+
+  const enqueue = (idx) => {
+    if (idx < 0 || idx >= total || visited[idx]) return;
+    if (!isBgPixel(idx)) return;
+    visited[idx] = 1;
+    queue[tail++] = idx;
+  };
+
+  // Seed outer borders
+  for (let x = 0; x < targetWidth; x++) {
+    enqueue(x);
+    enqueue((targetHeight - 1) * targetWidth + x);
+  }
+  for (let y = 0; y < targetHeight; y++) {
+    enqueue(y * targetWidth);
+    enqueue(y * targetWidth + (targetWidth - 1));
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    data[idx * 4 + 3] = 0;
+    const x = idx % targetWidth;
+    const y = (idx - x) / targetWidth;
+    if (x > 0) enqueue(idx - 1);
+    if (x + 1 < targetWidth) enqueue(idx + 1);
+    if (y > 0) enqueue(idx - targetWidth);
+    if (y + 1 < targetHeight) enqueue(idx + targetWidth);
+  }
+
+  // Softly feather 1px fringe around removed background pixels
+  for (let y = 1; y < targetHeight - 1; y++) {
+    for (let x = 1; x < targetWidth - 1; x++) {
+      const idx = y * targetWidth + x;
+      if (visited[idx]) continue;
+      const off = idx * 4;
+      const r = data[off];
+      const g = data[off + 1];
+      const b = data[off + 2];
+      const lum = (r + g + b) / 3;
+      if (lum > 195 && Math.max(r, g, b) - Math.min(r, g, b) < 30) {
+        if (visited[idx - 1] || visited[idx + 1] || visited[idx - targetWidth] || visited[idx + targetWidth]) {
+          data[off + 3] = Math.round(data[off + 3] * Math.max(0, (245 - lum) / 55));
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
+const sheetCache = new Map();
+
+export async function loadSheetCanvas(spec, forceReload = false) {
+  if (!forceReload && sheetCache.has(spec.key)) {
+    return sheetCache.get(spec.key);
+  }
+
+  const customDataUrl = await loadCustomSheetFromDb(spec.key);
+  const src = customDataUrl || spec.defaultUrl;
+  const img = await loadImageElement(src);
+  const canvas = makeSpriteSheetTransparentCanvas(img, spec.width, spec.height, Boolean(customDataUrl));
+  const result = {
+    canvas,
+    isCustom: Boolean(customDataUrl),
+    cells: sliceSheetCells(canvas, spec),
+  };
+  sheetCache.set(spec.key, result);
+  return result;
+}
+
+export async function loadAllCustomizerSheets(forceReload = false) {
+  const [faces, eyes, mouths] = await Promise.all([
+    loadSheetCanvas(FACE_SHEET_SPEC, forceReload),
+    loadSheetCanvas(EYE_SHEET_SPEC, forceReload),
+    loadSheetCanvas(MOUTH_SHEET_SPEC, forceReload),
+  ]);
+  return { faces, eyes, mouths };
+}
+
+export async function importCustomSpriteSheet(file, spec) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  const img = await loadImageElement(dataUrl);
+  const transparentCanvas = makeSpriteSheetTransparentCanvas(img, spec.width, spec.height, true);
+  const pngDataUrl = transparentCanvas.toDataURL('image/png');
+  await saveCustomSheetToDb(spec.key, pngDataUrl);
+  sheetCache.delete(spec.key);
+  return loadSheetCanvas(spec, true);
+}
+
+export async function resetCustomSpriteSheet(spec) {
+  await clearCustomSheetFromDb(spec.key);
+  sheetCache.delete(spec.key);
+  return loadSheetCanvas(spec, true);
+}
+
+/**
+ * Slices a sprite sheet canvas into trimmed transparent sub-canvases for each grid cell.
+ */
+export function sliceSheetCells(sheetCanvas, spec) {
+  const { cols, rows, count } = spec;
+  const cw = sheetCanvas.width / cols;
+  const ch = sheetCanvas.height / rows;
+  const ctx = sheetCanvas.getContext('2d', { willReadFrequently: true });
+  const cells = [];
+
+  for (let i = 0; i < count; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const sx = Math.floor(col * cw);
+    const sy = Math.floor(row * ch);
+    const sw = Math.floor((col + 1) * cw) - sx;
+    const sh = Math.floor((row + 1) * ch) - sy;
+
+    const rawData = ctx.getImageData(sx, sy, sw, sh);
+    const d = rawData.data;
+
+    let minX = sw, minY = sh, maxX = -1, maxY = -1;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        if (d[(y * sw + x) * 4 + 3] > 14) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    const cellCanvas = document.createElement('canvas');
+    if (maxX >= minX && maxY >= minY) {
+      const tw = maxX - minX + 1;
+      const th = maxY - minY + 1;
+      cellCanvas.width = tw;
+      cellCanvas.height = th;
+      const cctx = cellCanvas.getContext('2d');
+      cctx.drawImage(sheetCanvas, sx + minX, sy + minY, tw, th, 0, 0, tw, th);
+    } else {
+      cellCanvas.width = sw;
+      cellCanvas.height = sh;
+      const cctx = cellCanvas.getContext('2d');
+      cctx.drawImage(sheetCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    }
+
+    cells.push({
+      index: i,
+      canvas: cellCanvas,
+      dataUrl: cellCanvas.toDataURL('image/png'),
+      width: cellCanvas.width,
+      height: cellCanvas.height,
+    });
+  }
+  return cells;
+}
+
+/**
+ * Composites Face Base + Eye Expression + Mouth Expression into a single transparent sprite canvas.
+ */
+export function composeCustomFaceCanvas(sheets, cfg = DEFAULT_CUSTOM_FACE_CONFIG, outSize = 128) {
+  const canvas = document.createElement('canvas');
+  canvas.width = outSize;
+  canvas.height = outSize;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, outSize, outSize);
+
+  if (!sheets?.faces?.cells?.length) return canvas;
+
+  const faceIdx = Math.max(0, Math.min(sheets.faces.cells.length - 1, cfg.faceIndex ?? 0));
+  const eyeIdx = Math.max(0, Math.min((sheets.eyes?.cells?.length || 1) - 1, cfg.eyeIndex ?? 0));
+  const mouthIdx = Math.max(0, Math.min((sheets.mouths?.cells?.length || 1) - 1, cfg.mouthIndex ?? 0));
+
+  const faceCell = sheets.faces.cells[faceIdx];
+  const eyeCell = sheets.eyes?.cells?.[eyeIdx];
+  const mouthCell = sheets.mouths?.cells?.[mouthIdx];
+  const meta = FACE_SHAPES_META[faceIdx] || {};
+
+  // 1. Draw Face Base Shape scaled to fit cleanly with small margin
+  const pad = outSize * 0.06;
+  const avail = outSize - pad * 2;
+  const fScale = Math.min(avail / faceCell.width, avail / faceCell.height);
+  const fw = faceCell.width * fScale;
+  const fh = faceCell.height * fScale;
+  const fx = (outSize - fw) / 2;
+  const fy = (outSize - fh) / 2;
+
+  if (cfg.faceTint && cfg.faceTint !== 'none') {
+    const tintObj = FACE_TINT_OPTIONS.find((t) => t.id === cfg.faceTint);
+    if (tintObj?.hex) {
+      const tmp = document.createElement('canvas');
+      tmp.width = outSize;
+      tmp.height = outSize;
+      const tctx = tmp.getContext('2d');
+      tctx.drawImage(faceCell.canvas, fx, fy, fw, fh);
+      tctx.globalCompositeOperation = 'multiply';
+      tctx.fillStyle = tintObj.hex;
+      tctx.fillRect(0, 0, outSize, outSize);
+      tctx.globalCompositeOperation = 'destination-in';
+      tctx.drawImage(faceCell.canvas, fx, fy, fw, fh);
+      ctx.drawImage(tmp, 0, 0);
+    } else {
+      ctx.drawImage(faceCell.canvas, fx, fy, fw, fh);
+    }
+  } else {
+    ctx.drawImage(faceCell.canvas, fx, fy, fw, fh);
+  }
+
+  // 2. Draw Eye Expression centered over the face interior
+  if (eyeCell) {
+    const baseEyeScale = (meta.eyeScale ?? 0.9) * (cfg.eyeScale ?? 1.0);
+    const maxEyeW = fw * 0.62 * baseEyeScale;
+    const maxEyeH = fh * 0.30 * baseEyeScale;
+    const eScale = Math.min(maxEyeW / eyeCell.width, maxEyeH / eyeCell.height);
+    const ew = eyeCell.width * eScale;
+    const eh = eyeCell.height * eScale;
+    const ex = (outSize - ew) / 2;
+    const ey = fy + fh * (0.37 + (meta.eyeY ?? 0) + (cfg.eyeY ?? 0)) - eh / 2;
+    ctx.drawImage(eyeCell.canvas, ex, ey, ew, eh);
+  }
+
+  // 3. Draw Mouth Expression centered below eyes
+  if (mouthCell) {
+    const baseMouthScale = (meta.mouthScale ?? 0.9) * (cfg.mouthScale ?? 1.0);
+    const maxMouthW = fw * 0.38 * baseMouthScale;
+    const maxMouthH = fh * 0.24 * baseMouthScale;
+    const mScale = Math.min(maxMouthW / mouthCell.width, maxMouthH / mouthCell.height);
+    const mw = mouthCell.width * mScale;
+    const mh = mouthCell.height * mScale;
+    const mx = (outSize - mw) / 2;
+    const my = fy + fh * (0.66 + (meta.mouthY ?? 0) + (cfg.mouthY ?? 0)) - mh / 2;
+    ctx.drawImage(mouthCell.canvas, mx, my, mw, mh);
+  }
+
+  return canvas;
+}
+
+export async function renderAndCacheCustomFaceDataUrl(customFaceCfg) {
+  if (!customFaceCfg?.enabled) {
+    try {
+      localStorage.removeItem(CUSTOM_FACE_IMAGE_STORAGE_KEY);
+    } catch {}
+    return null;
+  }
+  try {
+    const sheets = await loadAllCustomizerSheets();
+    const canvas = composeCustomFaceCanvas(sheets, customFaceCfg, 128);
+    const dataUrl = canvas.toDataURL('image/png');
+    try {
+      localStorage.setItem(CUSTOM_FACE_IMAGE_STORAGE_KEY, dataUrl);
+    } catch {}
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedCustomFaceDataUrl(dataUrl) {
+  try {
+    if (dataUrl) {
+      localStorage.setItem(CUSTOM_FACE_IMAGE_STORAGE_KEY, dataUrl);
+    } else {
+      localStorage.removeItem(CUSTOM_FACE_IMAGE_STORAGE_KEY);
+    }
+  } catch {}
+}
+
+export function getCachedCustomFaceDataUrl() {
+  try {
+    return localStorage.getItem(CUSTOM_FACE_IMAGE_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}

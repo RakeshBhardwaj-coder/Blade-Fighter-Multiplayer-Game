@@ -1,8 +1,14 @@
 import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
-import { ACHIEVEMENTS, CHARACTERS, SWORD_SKINS } from './gameConfig.js';
+import { ACHIEVEMENTS, ARENA_MAPS, CHARACTERS, SWORD_SKINS } from './gameConfig.js';
+import { DEFAULT_CUSTOM_FACE_CONFIG } from '../systems/FaceCustomizer.js';
 import { DEFAULT_DEATH_MESSAGE, sanitizeDeathMessage, sanitizeUsername } from '../utils/sanitize.js';
 
 const PROFILE_STORAGE_KEY = 'blade_fight_profile_v1';
+const DEFAULT_MAP_ID = ARENA_MAPS[0]?.id || 'deep_moss';
+
+function resolveValidMapId(mapId) {
+  return ARENA_MAPS.some((m) => m.id === mapId) ? mapId : DEFAULT_MAP_ID;
+}
 
 export function createDefaultProfile() {
   const base = {
@@ -21,12 +27,13 @@ export function createDefaultProfile() {
     matchesPlayed: 0,
     selectedCharacter: 'crimson_knight',
     selectedSkin: 'molten_edge',
-    selectedMap: 'forest',
+    selectedMap: DEFAULT_MAP_ID,
     unlockedCharacters: ['crimson_knight'],
     unlockedSkins: ['molten_edge'],
-    unlockedMaps: ['forest'],
+    unlockedMaps: [DEFAULT_MAP_ID],
     adProgress: {},
     shopUpgrades: { forge: 0, blades: 0, boots: 0, crit: 0 },
+    customFace: { ...DEFAULT_CUSTOM_FACE_CONFIG },
     unlockedAchievements: [],
     deathMessage: DEFAULT_DEATH_MESSAGE,
     publicKillAnnounce: false,
@@ -51,9 +58,12 @@ export function createDefaultProfile() {
           return {
             ...base,
             ...parsed,
+            selectedMap: resolveValidMapId(parsed.selectedMap),
+            unlockedMaps: Array.from(new Set([DEFAULT_MAP_ID, ...(parsed.unlockedMaps || [])])),
             username: parsed.username ? sanitizeUsername(parsed.username) : base.username,
             customName: Boolean(parsed.customName),
             shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },
+            customFace: { ...base.customFace, ...(parsed.customFace || {}) },
             adProgress: parsed.adProgress || {},
             settings: { ...base.settings, ...(parsed.settings || {}) },
           };
@@ -76,10 +86,11 @@ export async function loadPlayerProfile() {
         settings: { ...base.settings, ...(parsed.settings || {}) },
         unlockedCharacters: Array.from(new Set([...base.unlockedCharacters, ...(parsed.unlockedCharacters || [])])),
         unlockedSkins: Array.from(new Set([...base.unlockedSkins, ...(parsed.unlockedSkins || [])])),
-        unlockedMaps: Array.from(new Set([...base.unlockedMaps, ...(parsed.unlockedMaps || [])])),
+        unlockedMaps: Array.from(new Set([DEFAULT_MAP_ID, ...base.unlockedMaps, ...(parsed.unlockedMaps || [])])),
         unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
-        selectedMap: parsed.selectedMap || base.selectedMap,
+        selectedMap: resolveValidMapId(parsed.selectedMap || base.selectedMap),
         shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },
+        customFace: { ...base.customFace, ...(parsed.customFace || {}) },
         adProgress: parsed.adProgress || {},
       };
       merged.username = sanitizeUsername(merged.username);
@@ -120,7 +131,7 @@ export function checkScoreUnlocks(profile) {
     ...profile,
     unlockedCharacters: [...(profile.unlockedCharacters || ['crimson_knight'])],
     unlockedSkins: [...(profile.unlockedSkins || ['molten_edge'])],
-    unlockedMaps: [...(profile.unlockedMaps || ['forest'])],
+    unlockedMaps: Array.from(new Set([DEFAULT_MAP_ID, ...(profile.unlockedMaps || [])])),
     unlockedAchievements: [...(profile.unlockedAchievements || [])],
   };
 

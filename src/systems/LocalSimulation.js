@@ -23,7 +23,7 @@ function clamp(v, min, max) {
 export class LocalSimulation {
   constructor({ mode, mapId, username, characterId, skinId, shopUpgrades, deathMessage, publicKillAnnounce, onFx, onLevelUp, onKilled, onMatchEnded }) {
     this.mode = mode || 'solo';
-    this.mapId = mapId || 'forest';
+    this.mapId = mapId || 'deep_moss';
     this.shopUpgrades = shopUpgrades || {};
     this.phase = 'playing';
     this.matchTime = 0;
@@ -167,6 +167,7 @@ export class LocalSimulation {
       nitro: 100,
       boosting: false,
       speedBoostTimer: 0,
+      outsideZoneTimer: 0,
     };
     this.players.set(id, p);
     this.playerMeta.set(id, {
@@ -230,6 +231,9 @@ export class LocalSimulation {
     p.shieldCount = 0;
     p.shieldTimer = 0;
     p.speedBoostTimer = 0;
+    p.outsideZoneTimer = 0;
+    p.vx = 0;
+    p.vy = 0;
     if (meta) {
       meta.nitroCooldown = 0;
       meta.kbVx = 0;
@@ -356,7 +360,8 @@ export class LocalSimulation {
     });
     const fights = this._getActiveFightZones();
 
-    const safeR = ARENA_RADIUS - 220;
+    const activeSafeR = Math.max(240, this.safeRadius || ARENA_RADIUS);
+    const safeR = Math.max(190, Math.min(ARENA_RADIUS - 220, activeSafeR - 120));
     let bestPt = null;
     let bestScore = -Infinity;
 
@@ -483,6 +488,9 @@ export class LocalSimulation {
             p.swordRange = Math.min(96, Math.max(minOrbit, Math.round(46 + p.swordCount * 0.65)));
             meta.weapons.orbit = p.swordCount;
             p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
+            p.outsideZoneTimer = 0;
+            p.vx = 0;
+            p.vy = 0;
             meta.kbVx = 0;
             meta.kbVy = 0;
             const botSpawn = this._findSafeSpawnPoint(id);
@@ -574,14 +582,22 @@ export class LocalSimulation {
         const kingMult = p.isKing ? 1.05 : 1;
         const nitroMult = p.boosting ? 1.55 : 1.0;
         const effectiveSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult * kingMult * nitroMult;
+        const targetVx = dirX * effectiveSpeed;
+        const targetVy = dirY * effectiveSpeed;
+        const accel = 1 - Math.exp(-22 * dt);
+        p.vx += (targetVx - p.vx) * accel;
+        p.vy += (targetVy - p.vy) * accel;
+      } else {
+        const decel = 1 - Math.exp(-20 * dt);
+        p.vx *= 1 - decel;
+        p.vy *= 1 - decel;
+        if (Math.abs(p.vx) < 2) p.vx = 0;
+        if (Math.abs(p.vy) < 2) p.vy = 0;
+      }
 
-        p.vx = dirX * effectiveSpeed;
-        p.vy = dirY * effectiveSpeed;
+      if (p.vx !== 0 || p.vy !== 0) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-      } else {
-        p.vx = 0;
-        p.vy = 0;
       }
 
       // Smooth elastic recoil velocity (eliminates sudden teleport flicker on sword clash)
@@ -607,9 +623,16 @@ export class LocalSimulation {
       if (this.safeRadius < ARENA_RADIUS - 10) {
         const zoneDistSq = p.x * p.x + p.y * p.y;
         if (zoneDistSq > this.safeRadius * this.safeRadius) {
-          this._eliminateOutsideZone(p, meta);
-          return;
+          p.outsideZoneTimer = (p.outsideZoneTimer || 0) + dt;
+          if (p.outsideZoneTimer >= 5.0) {
+            this._eliminateOutsideZone(p, meta);
+            return;
+          }
+        } else {
+          p.outsideZoneTimer = 0;
         }
+      } else {
+        p.outsideZoneTimer = 0;
       }
 
       p.orbitAngle = (p.orbitAngle + p.swordOrbitSpeed * (meta.isMoving ? 1 : 0.22) * dt) % (Math.PI * 2);
@@ -663,6 +686,13 @@ export class LocalSimulation {
       if (o.ttl > 0) {
         o.ttl -= dt;
         if (o.ttl <= 0) {
+          this.orbs.delete(oid);
+          return;
+        }
+      }
+      if (this.safeRadius < ARENA_RADIUS - 10) {
+        const maxStayR = Math.max(120, this.safeRadius - 24);
+        if (o.x * o.x + o.y * o.y > maxStayR * maxStayR) {
           this.orbs.delete(oid);
           return;
         }
@@ -1865,12 +1895,22 @@ export class LocalSimulation {
   _spawnOrb(kind, x, y, value, ttl = 0) {
     if (this.orbs.size >= 320 && kind !== 'sword') return;
     if (this.orbs.size >= 520) return;
+    const activeSafeR = Math.max(200, this.safeRadius || ARENA_RADIUS);
+    const maxAllowedR = Math.max(110, Math.min(ARENA_RADIUS - 40, activeSafeR - 55));
+    let ox = x;
+    let oy = y;
+    const d = Math.hypot(ox, oy);
+    if (d > maxAllowedR) {
+      const s = maxAllowedR / d;
+      ox *= s;
+      oy *= s;
+    }
     const id = `lo_${this.nextId++}`;
     this.orbs.set(id, {
       id,
       kind,
-      x: clamp(x, -ARENA_RADIUS + 40, ARENA_RADIUS - 40),
-      y: clamp(y, -ARENA_RADIUS + 40, ARENA_RADIUS - 40),
+      x: ox,
+      y: oy,
       value,
       ttl: ttl > 0 ? ttl : 0,
     });
@@ -1878,13 +1918,21 @@ export class LocalSimulation {
 
   _scatterSwords(x, y, count, minDist = 65, maxDist = 145, skinId = null) {
     if (count <= 0) return;
+    const activeSafeR = Math.max(200, this.safeRadius || ARENA_RADIUS);
+    const maxScatterR = Math.max(100, Math.min(ARENA_RADIUS - 45, activeSafeR - 60));
     const baseAng = Math.random() * Math.PI * 2;
     const pts = [];
     for (let i = 0; i < count; i++) {
       const ang = baseAng + (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
       const dist = minDist + Math.random() * (maxDist - minDist);
-      const tx = clamp(x + Math.cos(ang) * dist, -ARENA_RADIUS + 45, ARENA_RADIUS - 45);
-      const ty = clamp(y + Math.sin(ang) * dist, -ARENA_RADIUS + 45, ARENA_RADIUS - 45);
+      let tx = x + Math.cos(ang) * dist;
+      let ty = y + Math.sin(ang) * dist;
+      const td = Math.hypot(tx, ty);
+      if (td > maxScatterR) {
+        const s = maxScatterR / td;
+        tx *= s;
+        ty *= s;
+      }
       this._spawnOrb('sword', tx, ty, 1, 12);
       pts.push({ x: Math.round(tx), y: Math.round(ty) });
     }
@@ -2002,11 +2050,17 @@ export class LocalSimulation {
     this.swordSpawnTimer -= dt;
     if (this.swordSpawnTimer <= 0) {
       this.swordSpawnTimer = 0.75;
+      const activeSafeR = Math.max(220, this.safeRadius || ARENA_RADIUS);
+      const swordOuterR = Math.max(160, Math.min(ARENA_RADIUS - 120, activeSafeR - 95));
+      const coinOuterR = Math.max(160, Math.min(ARENA_RADIUS - 140, activeSafeR - 110));
+      const buffOuterR = Math.max(150, Math.min(ARENA_RADIUS - 180, activeSafeR - 135));
+      const minRingR = Math.min(140, swordOuterR * 0.25);
+
       if (swordOrbsCount < 165) {
         const toSpawn = Math.min(10, 165 - swordOrbsCount);
         for (let i = 0; i < toSpawn; i++) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 140 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 260);
+          const r = minRingR + Math.sqrt(Math.random()) * Math.max(40, swordOuterR - minRingR);
           this._spawnOrb('sword', Math.cos(ang) * r, Math.sin(ang) * r, 1);
         }
       }
@@ -2014,7 +2068,7 @@ export class LocalSimulation {
         const toSpawnCoins = Math.min(6, 105 - coinOrbsCount);
         for (let i = 0; i < toSpawnCoins; i++) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 160 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 280);
+          const r = minRingR + Math.sqrt(Math.random()) * Math.max(40, coinOuterR - minRingR);
           const isLarge = Math.random() < 0.28;
           this._spawnOrb(isLarge ? 'coin_large' : 'coin', Math.cos(ang) * r, Math.sin(ang) * r, isLarge ? 15 : 5);
         }
@@ -2023,7 +2077,7 @@ export class LocalSimulation {
         const toSpawnShield = Math.min(2, 12 - shieldOrbsCount);
         for (let i = 0; i < toSpawnShield; i++) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 200 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 360);
+          const r = minRingR + Math.sqrt(Math.random()) * Math.max(40, buffOuterR - minRingR);
           this._spawnOrb('shield', Math.cos(ang) * r, Math.sin(ang) * r, 1);
         }
       }
@@ -2031,7 +2085,7 @@ export class LocalSimulation {
         const toSpawnPot = Math.min(2, 12 - potionOrbsCount);
         for (let i = 0; i < toSpawnPot; i++) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 200 + Math.sqrt(Math.random()) * (ARENA_RADIUS - 360);
+          const r = minRingR + Math.sqrt(Math.random()) * Math.max(40, buffOuterR - minRingR);
           this._spawnOrb('speed_potion', Math.cos(ang) * r, Math.sin(ang) * r, 1);
         }
       }

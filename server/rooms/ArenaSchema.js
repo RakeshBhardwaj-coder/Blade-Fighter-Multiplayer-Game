@@ -40,6 +40,7 @@ export const PlayerState = schema({
   nitro: t.float32().default(100),
   boosting: t.boolean().default(false),
   speedBoostTimer: t.float32().default(0),
+  outsideZoneTimer: t.float32().default(0),
 }, 'PlayerState');
 
 export const EnemyState = schema({
@@ -92,7 +93,7 @@ export const ProjectileState = schema({
 export const ArenaState = schema({
   roomCode: t.string().default(''),
   mode: t.string().default('endless'),
-  mapId: t.string().default('forest'),
+  mapId: t.string().default('deep_moss'),
   phase: t.string().default('waiting'), // 'waiting' | 'countdown' | 'playing' | 'ended'
   countdown: t.float32().default(15),
   matchTime: t.float32().default(0),

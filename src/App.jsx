@@ -6,16 +6,14 @@ import {
   Play,
   Settings,
   Share2,
-  ShoppingBag,
-  Swords,
-  Trophy,
-  User,
+  Smile,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { soundEngine } from './audio/SoundEngine.js';
 import DeathScreen from './components/DeathScreen.jsx';
+import FaceCustomizerModal from './components/FaceCustomizerModal.jsx';
 import GameCanvas from './components/GameCanvas.jsx';
 import InGameHUD from './components/InGameHUD.jsx';
 import RoomModal from './components/RoomModal.jsx';
@@ -29,24 +27,30 @@ import {
   ShopModal,
 } from './components/Modals.jsx';
 import { crazyGames } from './crazygames/CrazyGamesSDK.js';
-import { ARENA_MAPS, FINAL_SHOWDOWN_REMAINING_SECONDS, ZONE_SHRINK_AT_REMAINING_SECONDS } from './data/gameConfig.js';
+import { ARENA_MAPS, CHARACTERS, FINAL_SHOWDOWN_REMAINING_SECONDS, ZONE_SHRINK_AT_REMAINING_SECONDS } from './data/gameConfig.js';
 import { recordLeaderboardResult } from './data/LocalLeaderboard.js';
 import { applyMatchRewards, createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
 import { multiplayerClient } from './multiplayer/MultiplayerClient.js';
+import {
+  getCachedCustomFaceDataUrl,
+  renderAndCacheCustomFaceDataUrl,
+  setCachedCustomFaceDataUrl,
+} from './systems/FaceCustomizer.js';
 import { LocalSimulation } from './systems/LocalSimulation.js';
 import { sanitizeUsername } from './utils/sanitize.js';
 
 const HERO_ART_URL = '/src/assets/images/menu_hero_arena_1795857454130.jpg';
 
 function pickRandomMapId() {
-  return ARENA_MAPS[Math.floor(Math.random() * ARENA_MAPS.length)]?.id || 'forest';
+  return ARENA_MAPS[Math.floor(Math.random() * ARENA_MAPS.length)]?.id || 'deep_moss';
 }
 
 export default function App() {
   const [profile, setProfile] = useState(createDefaultProfile);
   const [screen, setScreen] = useState('menu'); // 'menu' | 'playing'
-  const [activeModal, setActiveModal] = useState(null); // 'chars' | 'armory' | 'arenas' | 'shop' | 'leaderboard' | 'settings'
-  const [selectedMap, setSelectedMap] = useState(() => createDefaultProfile().selectedMap || 'forest');
+  const [activeModal, setActiveModal] = useState(null); // 'chars' | 'armory' | 'arenas' | 'face' | 'shop' | 'leaderboard' | 'settings'
+  const [selectedMap, setSelectedMap] = useState(() => createDefaultProfile().selectedMap || 'deep_moss');
+  const [customFacePreview, setCustomFacePreview] = useState(() => getCachedCustomFaceDataUrl());
 
   // Room & Game state
   const [isMultiplayer, setIsMultiplayer] = useState(false);
@@ -196,9 +200,12 @@ export default function App() {
       if (!mounted) return;
       setProfile(loaded);
       setNameInput(loaded.username);
-      setSelectedMap(loaded.selectedMap || 'forest');
+      setSelectedMap(loaded.selectedMap || 'deep_moss');
       soundEngine.applySettings(loaded.settings);
       setSdkMuted(Boolean(crazyGames.muteAudio));
+      renderAndCacheCustomFaceDataUrl(loaded.customFace).then((url) => {
+        if (mounted) setCustomFacePreview(url);
+      });
       crazyGames.loadingStop();
 
       const invite = crazyGames.getInviteParams();
@@ -519,7 +526,7 @@ export default function App() {
     setJoiningOnline(true);
 
     const playerName = commitPlayerName(nameInput);
-    const chosenMap = profileRef.current.selectedMap || selectedMap || 'forest';
+    const chosenMap = profileRef.current.selectedMap || selectedMap || 'deep_moss';
     setSelectedMap(chosenMap);
 
     try {
@@ -814,7 +821,7 @@ export default function App() {
           </div>
 
           {/* Top Bar */}
-          <header className="relative z-10 flex items-center justify-between gap-2 px-4 sm:px-8 py-3.5 border-b border-slate-800/70 bg-[#0B0F17]/75 backdrop-blur-md">
+          <header className="relative z-10 flex items-center justify-between gap-2 px-4 sm:px-8 py-3 [@media(max-height:520px)]:py-1.5 border-b border-slate-800/70 bg-[#0B0F17]/75 backdrop-blur-md shrink-0">
             <div className="flex items-center gap-2 shrink-0">
               <div className="px-2.5 py-1.5 rounded-xl bg-[#141B29] border border-slate-800 flex items-center gap-1.5 text-xs font-mono-num font-bold text-amber-400">
                 <Coins className="w-3.5 h-3.5" />
@@ -854,13 +861,13 @@ export default function App() {
           )}
 
           {/* Centered Main Hero Content */}
-          <main className="relative z-10 flex-1 w-full max-w-xl mx-auto px-4 sm:px-6 py-6 flex flex-col items-center justify-center text-center gap-5">
-            <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-[1.08] text-balance">
-              ENDLESS <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">SURVIVAL</span>
+          <main className="relative z-10 flex-1 w-full max-w-xl mx-auto px-4 sm:px-6 py-4 [@media(max-height:520px)]:py-2 flex flex-col items-center justify-center [@media(max-height:520px)]:justify-start text-center gap-4 [@media(max-height:520px)]:gap-2.5">
+            <h1 className="font-display text-3xl sm:text-5xl [@media(max-height:520px)]:text-2xl font-extrabold text-white tracking-tight leading-[1.08] text-balance">
+              Sward <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">fighting.io</span>
             </h1>
 
             {/* Compact Centered Player Name + Stats Card */}
-            <div className="w-full max-w-sm bg-[#111826]/90 backdrop-blur-md border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3.5 text-center">
+            <div className="w-full max-w-sm bg-[#111826]/90 backdrop-blur-md border border-slate-800 rounded-2xl p-4 [@media(max-height:520px)]:p-2.5 shadow-xl space-y-3 [@media(max-height:520px)]:space-y-2 text-center">
               <div className="space-y-1">
                 <label htmlFor="player-name-input" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                   Your Name
@@ -889,21 +896,74 @@ export default function App() {
                     }
                   }}
                   placeholder="Enter your name"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 focus:border-orange-500 outline-none text-sm font-bold text-white text-center placeholder:text-slate-500 transition"
+                  className="w-full px-3.5 py-2 [@media(max-height:520px)]:py-1.5 rounded-xl bg-[#0B0F17] border border-slate-700 focus:border-orange-500 outline-none text-sm font-bold text-white text-center placeholder:text-slate-500 transition"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 text-center">
-                <div className="bg-[#161F30] rounded-xl p-2.5">
+              <div className="grid grid-cols-2 gap-2 text-center">
+                <div className="bg-[#161F30] rounded-xl p-2 [@media(max-height:520px)]:p-1.5">
                   <div className="text-[10px] text-slate-400">Kills</div>
-                  <div className="font-mono-num text-sm sm:text-base font-bold text-rose-400">{profile.totalKills}</div>
+                  <div className="font-mono-num text-sm font-bold text-rose-400">{profile.totalKills}</div>
                 </div>
-                <div className="bg-[#161F30] rounded-xl p-2.5">
+                <div className="bg-[#161F30] rounded-xl p-2 [@media(max-height:520px)]:p-1.5">
                   <div className="text-[10px] text-slate-400">Coins</div>
-                  <div className="font-mono-num text-sm sm:text-base font-bold text-amber-400">{profile.coins}</div>
+                  <div className="font-mono-num text-sm font-bold text-amber-400">{profile.coins}</div>
                 </div>
               </div>
             </div>
+
+            {/* Front-Page Custom Face & Arena Selectors */}
+            {(() => {
+              const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
+              const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
+              return (
+                <div
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.play('click');
+                    setActiveModal('face');
+                  }}
+                  className="w-full max-w-sm bg-[#111826]/90 hover:bg-[#151f33] border border-slate-800 hover:border-orange-500/50 rounded-2xl p-3 shadow-lg flex items-center justify-between gap-3 cursor-pointer transition group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative w-11 h-11 rounded-xl overflow-hidden border border-slate-700 shrink-0 bg-[#0B0F17] flex items-center justify-center">
+                      {faceEnabled ? (
+                        <img
+                          src={customFacePreview}
+                          alt="Custom Face"
+                          className="w-10 h-10 object-contain"
+                        />
+                      ) : activeChar.portrait ? (
+                        <img
+                          src={activeChar.portrait}
+                          alt={activeChar.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Smile className="w-6 h-6 text-orange-400" />
+                      )}
+                    </div>
+                    <div className="text-left min-w-0">
+                      <div className="text-[10px] font-bold text-orange-400 uppercase tracking-wider flex items-center gap-1">
+                        <Smile className="w-3 h-3" />
+                        <span>Character Face</span>
+                      </div>
+                      <div className="font-display font-bold text-sm text-white truncate">
+                        {faceEnabled ? 'Custom Expression Equipped' : activeChar.name}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        35 Shapes · 20 Eyes · 25 Mouths
+                      </div>
+                    </div>
+                  </div>
+
+                  <span className="px-3 py-1.5 rounded-xl bg-orange-500/15 group-hover:bg-orange-500 border border-orange-500/40 text-orange-300 group-hover:text-white text-xs font-bold shrink-0 transition">
+                    Customize
+                  </span>
+                </div>
+              );
+            })()}
 
             {/* Front-Page Arena Background Selector */}
             {(() => {
@@ -995,35 +1055,6 @@ export default function App() {
             )}
           </main>
 
-          {/* Compact Mobile-Friendly Bottom Navigation */}
-          <footer className="relative z-10 border-t border-slate-800/80 bg-[#0B0F17]/85 backdrop-blur-md px-2 sm:px-8 py-2">
-            <nav className="max-w-lg mx-auto grid grid-cols-6 gap-1 sm:gap-2">
-              {[
-                { id: 'chars', label: 'Warriors', icon: User, action: () => setActiveModal('chars') },
-                { id: 'armory', label: 'Blades', icon: Swords, action: () => setActiveModal('armory') },
-                { id: 'arenas', label: 'Arenas', icon: Layers, action: () => setActiveModal('arenas') },
-                { id: 'shop', label: 'Shop', icon: ShoppingBag, action: () => setActiveModal('shop') },
-                { id: 'leaderboard', label: 'Ranks', icon: Trophy, action: () => setActiveModal('leaderboard') },
-                { id: 'settings', label: 'Settings', icon: Settings, action: () => setActiveModal('settings') },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      soundEngine.unlock();
-                      soundEngine.play('click');
-                      item.action();
-                    }}
-                    className="py-2 px-1 rounded-xl hover:bg-slate-800/70 text-slate-300 hover:text-white flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer"
-                  >
-                    <Icon className="w-4 h-4 sm:w-5 sm:h-5 text-orange-400" />
-                    <span className="text-[10px] sm:text-xs font-semibold truncate max-w-full">{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </footer>
         </div>
       )}
 
@@ -1138,6 +1169,31 @@ export default function App() {
         />
       )}
 
+      {activeModal === 'face' && (
+        <FaceCustomizerModal
+          profile={profile}
+          onSaveCustomFace={(nextCustomFace, previewDataUrl) => {
+            soundEngine.play('levelUp');
+            const nextProfile = { ...profile, customFace: nextCustomFace };
+            updateProfile(nextProfile);
+            if (nextCustomFace.enabled && previewDataUrl) {
+              setCachedCustomFaceDataUrl(previewDataUrl);
+              setCustomFacePreview(previewDataUrl);
+              renderAndCacheCustomFaceDataUrl(nextCustomFace).then((url) => {
+                if (url) setCustomFacePreview(url);
+              });
+            } else {
+              setCachedCustomFaceDataUrl(null);
+              setCustomFacePreview(null);
+              renderAndCacheCustomFaceDataUrl(nextCustomFace);
+            }
+          }}
+          onClose={() => {
+            setActiveModal(null);
+          }}
+        />
+      )}
+
       {activeModal === 'arenas' && (
         <ArenasModal
           profile={profile}
@@ -1151,7 +1207,7 @@ export default function App() {
           onUnlockMapWithCoins={(map) => {
             if (profile.coins < map.unlockCoins) return;
             soundEngine.play('coin');
-            const unlocked = Array.from(new Set([...(profile.unlockedMaps || ['forest']), map.id]));
+            const unlocked = Array.from(new Set([...(profile.unlockedMaps || ['deep_moss']), map.id]));
             setSelectedMap(map.id);
             updateProfile({
               ...profile,
@@ -1176,8 +1232,8 @@ export default function App() {
                   nextProgress[`map_${map.id}`] = nextCount;
                 }
                 const unlocked = unlockedNow
-                  ? Array.from(new Set([...(prev.unlockedMaps || ['forest']), map.id]))
-                  : prev.unlockedMaps || ['forest'];
+                  ? Array.from(new Set([...(prev.unlockedMaps || ['deep_moss']), map.id]))
+                  : prev.unlockedMaps || ['deep_moss'];
                 if (unlockedNow) {
                   setSelectedMap(map.id);
                 }

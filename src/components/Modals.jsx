@@ -81,9 +81,9 @@ function formatCoins(n) {
 
 function ModalFrame({ title, subtitle, headerRight, icon: Icon, onClose, children, maxW = 'max-w-3xl' }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
-      <div className={`w-full ${maxW} max-h-[90vh] bg-[#111826] border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden`}>
-        <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-800 shrink-0">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 [@media(max-height:520px)]:p-2">
+      <div className={`w-full ${maxW} max-h-[92dvh] bg-[#111826] border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden`}>
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-3.5 [@media(max-height:520px)]:py-2 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {Icon && (
               <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shrink-0">
@@ -269,8 +269,8 @@ export function ArenasModal({
   onUnlockMapWithAd,
   onClose,
 }) {
-  const unlockedMaps = profile.unlockedMaps || ['forest'];
-  const selectedMap = profile.selectedMap || 'forest';
+  const unlockedMaps = profile.unlockedMaps || ['deep_moss'];
+  const selectedMap = profile.selectedMap || 'deep_moss';
   const adProgress = profile.adProgress || {};
 
   return (

@@ -131,7 +131,7 @@ class MultiplayerClient {
     return {
       roomId: r.roomId,
       roomCode: r.state?.roomCode || r.roomId,
-      mapId: r.state?.mapId || 'forest',
+      mapId: r.state?.mapId || 'deep_moss',
       humanCount,
       maxPlayers,
       isJoinable: humanCount < maxPlayers,
@@ -167,7 +167,7 @@ class MultiplayerClient {
       roomId: r.roomId,
       roomCode: r.state?.roomCode || r.roomId,
       isPrivate: Boolean(r.state?.isPrivate),
-      mapId: r.state?.mapId || 'forest',
+      mapId: r.state?.mapId || 'deep_moss',
       maxPlayers: Number(r.state?.maxPlayers) || 10,
       humanCount,
       members,
@@ -271,8 +271,8 @@ class MultiplayerClient {
 
   sendInput(dx, dy, boost = false) {
     if (!this.room) return;
-    const qx = Math.round((Number(dx) || 0) * 100) / 100;
-    const qy = Math.round((Number(dy) || 0) * 100) / 100;
+    const qx = Math.round((Number(dx) || 0) * 1000) / 1000;
+    const qy = Math.round((Number(dy) || 0) * 1000) / 1000;
     const b = Boolean(boost);
     const isZero = qx === 0 && qy === 0 && !b;
     const wasZero = this._lastSentDx === 0 && this._lastSentDy === 0 && !this._lastSentBoost;
@@ -280,7 +280,8 @@ class MultiplayerClient {
 
     const now = performance.now();
     const changed = qx !== this._lastSentDx || qy !== this._lastSentDy || b !== this._lastSentBoost;
-    if (!isZero && !changed && now - this.lastInputSentAt < 140) return;
+    if (!isZero && !changed && now - this.lastInputSentAt < 110) return;
+    if (!isZero && changed && !wasZero && now - this.lastInputSentAt < 18 && b === this._lastSentBoost) return;
 
     this.lastInputSentAt = now;
     this._lastSentDx = qx;

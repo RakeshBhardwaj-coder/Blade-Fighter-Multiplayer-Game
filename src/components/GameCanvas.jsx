@@ -99,7 +99,10 @@ const GameCanvas = memo(function GameCanvas({
       : 'w-full';
 
   return (
-    <div className={`relative h-full ${aspectClass} bg-[#0B0F17] overflow-hidden`}>
+    <div
+      onContextMenu={(e) => e.preventDefault()}
+      className={`relative h-full ${aspectClass} bg-[#0B0F17] overflow-hidden select-none`}
+    >
       <div ref={containerRef} className="w-full h-full touch-none" />
     </div>
   );

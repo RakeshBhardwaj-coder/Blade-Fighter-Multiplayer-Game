@@ -3,6 +3,7 @@ import { soundEngine } from '../audio/SoundEngine.js';
 import { ARENA_MAPS, ARENA_RADIUS, CHARACTERS, MATCH_DURATION_SECONDS } from '../data/gameConfig.js';
 import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { DamageTextPool, NitroEffectPool, ParticlePool } from '../systems/ObjectPool.js';
+import { getCachedCustomFaceDataUrl } from '../systems/FaceCustomizer.js';
 import { generateGameTextures } from '../systems/TextureGenerator.js';
 
 const TWO_PI = Math.PI * 2;
@@ -27,9 +28,7 @@ export class ArenaScene extends Phaser.Scene {
     this.killZoomPunch = 1;
     this.hitstopTimer = 0;
     this.deathSlowMoTimer = 0;
-    this.damageFlash = 0;
     this.slashArcs = [];
-    this.vignetteCleared = true;
     this.joystick = { active: false, pointerId: null, originX: 0, originY: 0, dx: 0, dy: 0 };
     this.wasBossActive = false;
     this.spectateTargetId = null;
@@ -41,6 +40,11 @@ export class ArenaScene extends Phaser.Scene {
     this._zoomTextScale = 1;
     this._lastHudKey = '';
     this._pressedKeys = new Set();
+    this._isTouchDevice = Boolean(
+      typeof window !== 'undefined' &&
+        ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)')?.matches)
+    );
+    this._seenTouch = false;
   }
 
   setSpectateTarget(id) {
@@ -65,12 +69,19 @@ export class ArenaScene extends Phaser.Scene {
         this.load.image(`raw_tile_${map.id}`, map.texturePath);
       }
     }
+    if (this.textures.exists('raw_char_custom_local')) {
+      this.textures.remove('raw_char_custom_local');
+    }
+    const customFaceUrl = getCachedCustomFaceDataUrl();
+    if (customFaceUrl) {
+      this.load.image('raw_char_custom_local', customFaceUrl);
+    }
   }
 
   create() {
     generateGameTextures(this);
 
-    const mapId = this.bridge?.getMapId?.() || 'forest';
+    const mapId = this.bridge?.getMapId?.() || 'deep_moss';
     const mapCfg = ARENA_MAPS.find((m) => m.id === mapId) || ARENA_MAPS[0];
     this.mapCfg = mapCfg;
 
@@ -102,10 +113,7 @@ export class ArenaScene extends Phaser.Scene {
     this.recentScatterSpots = [];
     this.pendingScatterTargets = [];
 
-    // Virtual joystick & screen-space danger vignette graphics
-    this.vignetteGraphics = this.add.graphics();
-    this.vignetteGraphics.setScrollFactor(0);
-    this.vignetteGraphics.setDepth(190);
+    // Virtual joystick graphics
     this.joyGraphics = this.add.graphics();
     this.joyGraphics.setScrollFactor(0);
     this.joyGraphics.setDepth(200);
@@ -153,6 +161,11 @@ export class ArenaScene extends Phaser.Scene {
     };
     this._onWinBlur = () => {
       this._pressedKeys.clear();
+      this.input?.keyboard?.resetKeys?.();
+      this.joystick.active = false;
+      this.joystick.pointerId = null;
+      this.joystick.dx = 0;
+      this.joystick.dy = 0;
       this._flushQuickInput();
     };
     window.addEventListener('keydown', this._onWinKeyDown);
@@ -163,18 +176,43 @@ export class ArenaScene extends Phaser.Scene {
       this.bridge?.onTogglePause?.();
     });
 
+    this.input.addPointer(2);
+
     this.input.on('pointerdown', (pointer) => {
       soundEngine.unlock();
       if (document.activeElement && document.activeElement !== document.body) {
         document.activeElement.blur?.();
       }
+      const isTouch = pointer.pointerType === 'touch' || Boolean(pointer.event?.type?.startsWith('touch'));
+      if (isTouch) {
+        this._seenTouch = true;
+        // On phone/touchscreens, keep the left side reserved for left-thumb Nitro and steer on the right side
+        if (pointer.x < this.cameras.main.width * 0.42) return;
+      } else if (pointer.rightButtonDown?.() || (pointer.button !== undefined && pointer.button !== 0)) {
+        // Do not open virtual joystick on right-click (reserved for Nitro Boost)
+        return;
+      }
       if (this.joystick.active) return;
+
+      const { anchorX, anchorY } = this._getRightThumbAnchor(this.cameras.main);
+      const nearPad = isTouch && Math.hypot(pointer.x - anchorX, pointer.y - anchorY) <= 78;
       this.joystick.active = true;
       this.joystick.pointerId = pointer.id;
-      this.joystick.originX = pointer.x;
-      this.joystick.originY = pointer.y;
+      this.joystick.originX = nearPad ? anchorX : pointer.x;
+      this.joystick.originY = nearPad ? anchorY : pointer.y;
       this.joystick.dx = 0;
       this.joystick.dy = 0;
+      if (nearPad) {
+        const dx = pointer.x - anchorX;
+        const dy = pointer.y - anchorY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 6) {
+          const mag = Math.min(1, (dist - 6) / 40);
+          this.joystick.dx = (dx / dist) * mag;
+          this.joystick.dy = (dy / dist) * mag;
+          this._flushQuickInput();
+        }
+      }
     });
 
     this.input.on('pointermove', (pointer) => {
@@ -182,9 +220,11 @@ export class ArenaScene extends Phaser.Scene {
       const dx = pointer.x - this.joystick.originX;
       const dy = pointer.y - this.joystick.originY;
       const dist = Math.hypot(dx, dy);
-      if (dist > 1.5) {
-        this.joystick.dx = dx / dist;
-        this.joystick.dy = dy / dist;
+      if (dist > 6) {
+        // Smooth proportional analog magnitude (0..1) beyond 6px deadzone up to 46px full throw
+        const mag = Math.min(1, (dist - 6) / 40);
+        this.joystick.dx = (dx / dist) * mag;
+        this.joystick.dy = (dy / dist) * mag;
       } else {
         this.joystick.dx = 0;
         this.joystick.dy = 0;
@@ -218,6 +258,19 @@ export class ArenaScene extends Phaser.Scene {
     });
   }
 
+  _isBoostPressed() {
+    return Boolean(
+      this.bridge?.getBoost?.() ||
+      this._pressedKeys.has('Space') ||
+      this._pressedKeys.has('ShiftLeft') ||
+      this._pressedKeys.has('ShiftRight') ||
+      this.cursors?.space?.isDown ||
+      this.cursors?.shift?.isDown ||
+      this.input?.activePointer?.rightButtonDown?.() ||
+      this.registry?.get('boostActive')
+    );
+  }
+
   _gatherMoveInput() {
     const keys = this._pressedKeys;
     let dx = 0;
@@ -227,17 +280,25 @@ export class ArenaScene extends Phaser.Scene {
     if (this.cursors?.up?.isDown || this.wasd?.W?.isDown || keys.has('ArrowUp') || keys.has('KeyW')) dy -= 1;
     if (this.cursors?.down?.isDown || this.wasd?.S?.isDown || keys.has('ArrowDown') || keys.has('KeyS')) dy += 1;
 
-    if (dx === 0 && dy === 0 && this.joystick.active) {
-      dx = this.joystick.dx;
-      dy = this.joystick.dy;
+    if (dx !== 0 || dy !== 0) {
+      const kLen = Math.hypot(dx, dy);
+      if (kLen > 1) {
+        dx /= kLen;
+        dy /= kLen;
+      }
+      return { dx, dy };
     }
-    return { dx, dy };
+
+    if (this.joystick.active) {
+      return { dx: this.joystick.dx, dy: this.joystick.dy };
+    }
+    return { dx: 0, dy: 0 };
   }
 
   _flushQuickInput() {
     if (this.bridge?.getLocalSim?.() || !multiplayerClient.room) return;
     const { dx, dy } = this._gatherMoveInput();
-    multiplayerClient.sendInput(dx, dy, false);
+    multiplayerClient.sendInput(dx, dy, this._isBoostPressed());
   }
 
   handleFxBatch(batch) {
@@ -397,7 +458,6 @@ export class ArenaScene extends Phaser.Scene {
         this.particlePool.burst(fx.x, fx.y, 0xfbbf24, 20, 250, reduced);
         if (isLocalVictim) {
           this.deathSlowMoTimer = 0.95;
-          this.damageFlash = 0.95;
           this.shakeTrauma = Math.min(0.85, this.shakeTrauma + 0.65);
           this.killZoomPunch = 1.32;
           soundEngine.play('playerDeath');
@@ -419,28 +479,15 @@ export class ArenaScene extends Phaser.Scene {
     if (this.deathSlowMoTimer > 0) {
       this.deathSlowMoTimer = Math.max(0, this.deathSlowMoTimer - rawDt);
     }
-    if (this.damageFlash > 0) {
-      this.damageFlash = Math.max(0, this.damageFlash - rawDt * 2.1);
-    }
     const dt = this.hitstopTimer > 0 ? rawDt * 0.14 : this.deathSlowMoTimer > 0 ? rawDt * 0.42 : rawDt;
     const localSim = this.bridge?.getLocalSim?.();
 
-    // 1. Gather movement input (keyboard + instant DOM keys + virtual joystick)
+    // 1. Gather movement input (keyboard + instant DOM keys + analog virtual joystick)
     const { dx, dy } = this._gatherMoveInput();
-
-    const boostPressed = Boolean(
-      this.bridge?.getBoost?.() ||
-      this._pressedKeys.has('Space') ||
-      this._pressedKeys.has('ShiftLeft') ||
-      this._pressedKeys.has('ShiftRight') ||
-      this.cursors?.space?.isDown ||
-      this.cursors?.shift?.isDown ||
-      this.input?.activePointer?.rightButtonDown?.() ||
-      this.registry?.get('boostActive')
-    );
+    const boostPressed = this._isBoostPressed();
     const inLen = Math.hypot(dx, dy);
-    const normDx = inLen > 0.04 ? dx / Math.max(1, inLen) : 0;
-    const normDy = inLen > 0.04 ? dy / Math.max(1, inLen) : 0;
+    const normDx = inLen > 0.02 ? dx / Math.max(1, inLen) : 0;
+    const normDy = inLen > 0.02 ? dy / Math.max(1, inLen) : 0;
 
     if (localSim) {
       localSim.setInput(dx, dy, boostPressed);
@@ -461,7 +508,12 @@ export class ArenaScene extends Phaser.Scene {
     const vTop = wv.y - pad;
     const vBottom = wv.bottom + pad;
 
-    this._zoomTextScale = Math.min(1.65, Math.max(1, 1 / Math.pow(Math.max(0.42, cam.zoom), 0.72)));
+    const minDim = Math.min(cam.width, cam.height);
+    const isLandscapeCompact = cam.height < 520;
+    const baseScreenZoom = minDim < 560 ? Math.max(0.74, minDim / 540) : 1;
+    const sizeZoomOnly = Math.max(0.5, cam.zoom / Math.max(0.65, baseScreenZoom));
+    const landscapeCap = isLandscapeCompact ? 0.78 : 1.0;
+    this._zoomTextScale = Math.min(1.25 * landscapeCap, Math.max(0.74 * landscapeCap, landscapeCap / Math.pow(sizeZoomOnly, 0.45)));
 
     const stamp = ++this.syncFrame;
     const isLocalSim = Boolean(localSim);
@@ -472,10 +524,10 @@ export class ArenaScene extends Phaser.Scene {
     this._updateScatterAnims(dt);
     this._renderNitroTrails(dt);
     this._renderTransientFx(state, dt);
-    this._renderDangerVignette(state, localId, _time);
     this._renderSafeZone(state, localId);
     this._renderBigThreatPointers(state, localId, _time);
-    this._renderJoystick();
+    const localAlive = Boolean(state.players?.get(localId)?.alive);
+    this._renderJoystick(localAlive);
     this._updateAmbientMotes(dt, wv);
 
     this.dmgPool.update(dt);
@@ -486,14 +538,12 @@ export class ArenaScene extends Phaser.Scene {
     const localView = this.playerViews.get(localId);
     if (localView) {
       const lp = state.players?.get(localId);
-      const localMoving = inLen > 0.04 || Math.abs(lp?.vx || 0) > 4 || Math.abs(lp?.vy || 0) > 4;
+      const localMoving = inLen > 0.02 || Math.abs(lp?.vx || 0) > 4 || Math.abs(lp?.vy || 0) > 4;
       const localNitro = Boolean(lp?.alive && (lp?.boosting || (boostPressed && localMoving && (lp?.nitro ?? 100) > 2)));
       const desiredKick = localNitro ? 0.955 : 1;
       this.nitroZoomKick = Phaser.Math.Linear(this.nitroZoomKick, desiredKick, 1 - Math.exp((localNitro ? -10 : -7) * dt));
       this.killZoomPunch = Phaser.Math.Linear(this.killZoomPunch, 1, 1 - Math.exp(-8.5 * dt));
 
-      const minDim = Math.min(cam.width, cam.height);
-      const baseScreenZoom = minDim < 560 ? Math.max(0.68, minDim / 560) : 1;
       const pScale = lp?.alive ? Math.max(1, lp.scale || 1) : 1;
       const sizeZoomOut = Math.max(0.44, 1 / (1 + (pScale - 1) * 0.62));
       const targetZoom = Math.max(0.40, baseScreenZoom * sizeZoomOut * this.nitroZoomKick * this.killZoomPunch);
@@ -540,10 +590,12 @@ export class ArenaScene extends Phaser.Scene {
       soundEngine.setMusicTrack(state.mapId === 'dark' || state.mapId === 'dungeon' ? 'dark' : 'battle');
     }
 
-    // Throttled HUD state emission (~6.7Hz, plus instant emit on sword/level/alive changes)
+    // Throttled HUD state emission (~7Hz, faster when outside zone countdown active)
     const lpHud = state.players?.get(localId);
-    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.alive}` : '';
-    if (lpHud && (_time - this.lastHudEmit > 150 || hudKey !== this._lastHudKey)) {
+    const outZoneActive = Boolean(lpHud?.alive && (lpHud?.outsideZoneTimer || 0) > 0.01);
+    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.alive}|${outZoneActive}` : '';
+    const emitInterval = outZoneActive ? 85 : 150;
+    if (lpHud && (_time - this.lastHudEmit > emitInterval || hudKey !== this._lastHudKey)) {
       this.lastHudEmit = _time;
       this._lastHudKey = hudKey;
       const lp = lpHud;
@@ -576,6 +628,7 @@ export class ArenaScene extends Phaser.Scene {
           if (pl.alive) aliveCount += 1;
         });
 
+        const outElapsed = lp.alive ? Math.max(0, lp.outsideZoneTimer || 0) : 0;
         this.bridge?.onHudUpdate?.({
           level: lp.level,
           xp: lp.xp,
@@ -593,6 +646,8 @@ export class ArenaScene extends Phaser.Scene {
           shieldMaxTimer: 7.0,
           speedBoostTimer: Number((lp.speedBoostTimer || 0).toFixed(1)),
           speedBoostMaxTimer: 4.0,
+          outsideZoneTimer: Number(outElapsed.toFixed(1)),
+          outsideZoneRemaining: outElapsed > 0.01 ? Math.max(0, Number((5.0 - outElapsed).toFixed(1))) : 0,
           weaponsCsv: lp.weaponsCsv,
           evolutionsCsv: lp.evolutionsCsv,
           nitro: Math.round(lp.nitro ?? 100),
@@ -780,7 +835,8 @@ export class ArenaScene extends Phaser.Scene {
         nitroFlame.setBlendMode(addBlend);
         nitroFlame.setVisible(false);
         nitroFlame.setAlpha(0);
-        const charTexKey = `char_${p.characterId || 'crimson_knight'}`;
+        const useCustomFace = id === localId && this.textures.exists('char_custom_local');
+        const charTexKey = useCustomFace ? 'char_custom_local' : `char_${p.characterId || 'crimson_knight'}`;
         const body = this.add.image(0, 0, charTexKey);
         const isKing = Boolean(p.isKing);
         const nameTxt = this.add.text(0, -40, p.name || 'Warrior', {
@@ -838,6 +894,8 @@ export class ArenaScene extends Phaser.Scene {
           lastName: p.name || 'Warrior',
           lastServerX: p.x,
           lastServerY: p.y,
+          predVx: p.vx || 0,
+          predVy: p.vy || 0,
           patchAge: 0,
           nitroBlend: 0,
           wasNitro: false,
@@ -893,10 +951,14 @@ export class ArenaScene extends Phaser.Scene {
         view.container.y = p.y;
         view.lastServerX = p.x;
         view.lastServerY = p.y;
+        view.predVx = p.vx || 0;
+        view.predVy = p.vy || 0;
         view.patchAge = 0;
       } else if (isLocalSim) {
         view.container.x = p.x;
         view.container.y = p.y;
+        view.predVx = p.vx || 0;
+        view.predVy = p.vy || 0;
       } else {
         const serverJump = Math.hypot(p.x - (view.lastServerX ?? p.x), p.y - (view.lastServerY ?? p.y));
         if (p.x !== view.lastServerX || p.y !== view.lastServerY) {
@@ -913,44 +975,59 @@ export class ArenaScene extends Phaser.Scene {
           if (serverJump > 180) {
             view.container.x = p.x;
             view.container.y = p.y;
+            view.predVx = p.vx || 0;
+            view.predVy = p.vy || 0;
           } else {
             const charCfg = CHARACTERS.find((c) => c.id === p.characterId) || CHARACTERS[0];
             const extraBlades = Math.max(0, (p.swordCount || 2) - 2);
             const sizeSlowMult = Math.max(0.65, 1 / (1 + extraBlades * 0.02 + Math.max(0, (p.scale || 1) - 1) * 0.16));
-            const baseSpd = p.moveSpeed || charCfg.bonuses.speed;
+            const baseSpd = Math.min(p.moveSpeed || charCfg.bonuses.speed, 520);
             const potionMult = (p.speedBoostTimer || 0) > 0 ? 1.6 : 1;
-            const predSpeed = baseSpd * sizeSlowMult * potionMult;
+            const hasMoveInput = normDx !== 0 || normDy !== 0;
+            const localNitroActive = Boolean(p.boosting || (boostPressed && hasMoveInput && (p.nitro ?? 100) > 4));
+            const nitroMult = localNitroActive ? 1.55 : 1.0;
+            const predSpeed = baseSpd * sizeSlowMult * potionMult * nitroMult;
 
-            if (normDx !== 0 || normDy !== 0) {
-              let nx = view.container.x + normDx * predSpeed * dt;
-              let ny = view.container.y + normDy * predSpeed * dt;
-              const dSq = nx * nx + ny * ny;
-              const maxR = ARENA_RADIUS - 28;
-              if (dSq > maxR * maxR) {
-                const r = maxR / Math.sqrt(dSq);
-                nx *= r;
-                ny *= r;
-              }
-              view.container.x = nx;
-              view.container.y = ny;
+            if (hasMoveInput) {
+              const targetVx = normDx * predSpeed;
+              const targetVy = normDy * predSpeed;
+              const accel = 1 - Math.exp(-22 * dt);
+              view.predVx = (view.predVx || 0) + (targetVx - (view.predVx || 0)) * accel;
+              view.predVy = (view.predVy || 0) + (targetVy - (view.predVy || 0)) * accel;
+            } else {
+              const decel = 1 - Math.exp(-20 * dt);
+              view.predVx = (view.predVx || 0) * (1 - decel);
+              view.predVy = (view.predVy || 0) * (1 - decel);
+              if (Math.abs(view.predVx) < 2) view.predVx = 0;
+              if (Math.abs(view.predVy) < 2) view.predVy = 0;
+            }
 
-              // Only nudge gently if well beyond normal RTT lead so we never bottleneck active movement
-              const err = Math.hypot(extX - view.container.x, extY - view.container.y);
-              if (err > 260) {
-                view.container.x = extX;
-                view.container.y = extY;
-              } else if (err > 115) {
-                view.container.x = Phaser.Math.Linear(view.container.x, extX, softDriftLerp);
-                view.container.y = Phaser.Math.Linear(view.container.y, extY, softDriftLerp);
+            let nx = view.container.x + view.predVx * dt;
+            let ny = view.container.y + view.predVy * dt;
+            const dSq = nx * nx + ny * ny;
+            const maxR = ARENA_RADIUS - 28;
+            if (dSq > maxR * maxR) {
+              const r = maxR / Math.sqrt(dSq);
+              nx *= r;
+              ny *= r;
+            }
+            view.container.x = nx;
+            view.container.y = ny;
+
+            // Smooth continuous drift reconciliation (never snaps or stalls mid-motion)
+            const err = Math.hypot(extX - view.container.x, extY - view.container.y);
+            if (err > 280) {
+              view.container.x = extX;
+              view.container.y = extY;
+            } else if (hasMoveInput) {
+              if (err > 12) {
+                const moveDriftLerp = 1 - Math.exp(-5.5 * dt);
+                view.container.x = Phaser.Math.Linear(view.container.x, extX, moveDriftLerp);
+                view.container.y = Phaser.Math.Linear(view.container.y, extY, moveDriftLerp);
               }
             } else {
-              // When stopped, wait for server velocity to settle before reconciling to avoid stop-rubberbanding
               const serverSpd = Math.hypot(p.vx || 0, p.vy || 0);
-              const err = Math.hypot(p.x - view.container.x, p.y - view.container.y);
-              if (err > 220) {
-                view.container.x = extX;
-                view.container.y = extY;
-              } else if (serverSpd <= 10 && err > 6) {
+              if (serverSpd <= 12 && err > 4) {
                 view.container.x = Phaser.Math.Linear(view.container.x, p.x, idleSettleLerp);
                 view.container.y = Phaser.Math.Linear(view.container.y, p.y, idleSettleLerp);
               }
@@ -983,7 +1060,7 @@ export class ArenaScene extends Phaser.Scene {
       }
       view.lvlBadge.y = (view.lvlBaseY ?? 38) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
 
-      const targetAlpha = p.invulnTimer > 0 ? 0.72 + 0.28 * Math.sin(now * 0.014) : 1;
+      const targetAlpha = p.invulnTimer > 0.35 ? 0.78 : 1;
       if (Math.abs(view.body.alpha - targetAlpha) > 0.01) {
         view.body.setAlpha(targetAlpha);
       }
@@ -1005,7 +1082,6 @@ export class ArenaScene extends Phaser.Scene {
       if (sCount < (view.lastSwordCount ?? sCount)) {
         view.hitFlashTimer = 0.14;
         if (isLocal) {
-          this.damageFlash = Math.min(0.75, this.damageFlash + 0.42);
           this.shakeTrauma = Math.min(0.6, this.shakeTrauma + 0.22);
           soundEngine.play('swordBreak');
         }
@@ -1735,30 +1811,6 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  _renderDangerVignette(state, localId, timeMs) {
-    const lp = state?.players?.get(localId);
-    const lowSwords = Boolean(lp?.alive && (lp.swordCount ?? 0) === 0);
-    const pulse = lowSwords ? 0.16 + 0.14 * Math.sin(timeMs * 0.012) : 0;
-    const alpha = Math.min(0.62, Math.max(pulse, this.damageFlash * 0.45));
-    if (alpha <= 0.015) {
-      if (!this.vignetteCleared) {
-        this.vignetteGraphics.clear();
-        this.vignetteCleared = true;
-      }
-      return;
-    }
-
-    this.vignetteCleared = false;
-    this.vignetteGraphics.clear();
-    const w = this.scale.width;
-    const h = this.scale.height;
-    const border = Math.round(Math.min(w, h) * 0.055);
-    this.vignetteGraphics.lineStyle(border, 0xef4444, alpha);
-    this.vignetteGraphics.strokeRect(0, 0, w, h);
-    this.vignetteGraphics.lineStyle(Math.max(4, Math.round(border * 0.4)), 0xfca5a5, alpha * 0.45);
-    this.vignetteGraphics.strokeRect(border * 0.3, border * 0.3, w - border * 0.6, h - border * 0.6);
-  }
-
   _renderSafeZone(state, localId) {
     const safeRadius = state?.safeRadius || ARENA_RADIUS;
     if (!this.safeZoneGraphics) {
@@ -1943,24 +1995,68 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  _renderJoystick() {
-    if (!this.joystick.active) {
+  _getRightThumbAnchor(cam) {
+    const w = cam?.width || window.innerWidth || 800;
+    const h = cam?.height || window.innerHeight || 600;
+    const isShort = h < 520;
+    const padRadius = isShort ? 44 : 50;
+    const marginX = isShort ? Math.min(104, Math.max(76, w * 0.105)) : Math.min(96, Math.max(72, w * 0.14));
+    const marginY = isShort ? Math.min(80, Math.max(62, h * 0.18)) : Math.min(102, Math.max(78, h * 0.13));
+    return {
+      anchorX: w - marginX,
+      anchorY: h - marginY,
+      padRadius,
+    };
+  }
+
+  _renderJoystick(localAlive = true) {
+    const showTouchIdle = localAlive && (this._isTouchDevice || this._seenTouch);
+    if (!this.joystick.active && !showTouchIdle) {
       if (!this.joyCleared) {
         this.joyGraphics.clear();
         this.joyCleared = true;
       }
       return;
     }
+
     this.joyCleared = false;
     this.joyGraphics.clear();
-    const { originX, originY, dx, dy } = this.joystick;
-    this.joyGraphics.fillStyle(0x0f172a, 0.35);
-    this.joyGraphics.fillCircle(originX, originY, 52);
-    this.joyGraphics.lineStyle(2, 0xf97316, 0.65);
-    this.joyGraphics.strokeCircle(originX, originY, 52);
 
-    this.joyGraphics.fillStyle(0xf97316, 0.85);
-    this.joyGraphics.fillCircle(originX + dx * 42, originY + dy * 42, 22);
+    if (this.joystick.active) {
+      const { originX, originY, dx, dy } = this.joystick;
+      this.joyGraphics.fillStyle(0xffffff, 0.06);
+      this.joyGraphics.fillCircle(originX, originY, 48);
+      this.joyGraphics.lineStyle(2, 0xf97316, 0.52);
+      this.joyGraphics.strokeCircle(originX, originY, 48);
+
+      const knobX = originX + dx * 40;
+      const knobY = originY + dy * 40;
+      this.joyGraphics.fillStyle(0xf97316, 0.58);
+      this.joyGraphics.fillCircle(knobX, knobY, 20);
+      this.joyGraphics.lineStyle(1.5, 0xffffff, 0.42);
+      this.joyGraphics.strokeCircle(knobX, knobY, 20);
+      return;
+    }
+
+    // Idle translucent right-thumb movement pad on phone/touchscreens
+    const { anchorX, anchorY, padRadius } = this._getRightThumbAnchor(this.cameras.main);
+    this.joyGraphics.fillStyle(0xffffff, 0.04);
+    this.joyGraphics.fillCircle(anchorX, anchorY, padRadius);
+    this.joyGraphics.lineStyle(1.75, 0xffffff, 0.24);
+    this.joyGraphics.strokeCircle(anchorX, anchorY, padRadius);
+
+    // Subtle directional guide dots inside the transparent pad
+    const tickR = padRadius - 10;
+    this.joyGraphics.fillStyle(0xffffff, 0.24);
+    this.joyGraphics.fillCircle(anchorX, anchorY - tickR, 2);
+    this.joyGraphics.fillCircle(anchorX, anchorY + tickR, 2);
+    this.joyGraphics.fillCircle(anchorX - tickR, anchorY, 2);
+    this.joyGraphics.fillCircle(anchorX + tickR, anchorY, 2);
+
+    this.joyGraphics.fillStyle(0xf97316, 0.24);
+    this.joyGraphics.fillCircle(anchorX, anchorY, 18);
+    this.joyGraphics.lineStyle(1.5, 0xfdba74, 0.36);
+    this.joyGraphics.strokeCircle(anchorX, anchorY, 18);
   }
 
   _updateAmbientMotes(dt, wv) {

@@ -20,13 +20,13 @@ import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 
 export default function RoomModal({
   inMatch = false,
-  selectedMap = 'forest',
+  selectedMap = 'deep_moss',
   onCreateFriendRoom,
   onJoinFriendCode,
   onJoinOpenRoom,
   onClose,
 }) {
-  const [mapChoice, setMapChoice] = useState(selectedMap || 'forest');
+  const [mapChoice, setMapChoice] = useState(selectedMap || 'deep_moss');
   const [codeInput, setCodeInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -135,8 +135,8 @@ export default function RoomModal({
   };
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto custom-scroll bg-[#111826] border border-slate-700/80 rounded-2xl p-4 sm:p-6 shadow-2xl space-y-5">
+    <div className="pointer-events-auto fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:520px)]:p-2">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto custom-scroll bg-[#111826] border border-slate-700/80 rounded-2xl p-4 sm:p-6 [@media(max-height:520px)]:p-3.5 shadow-2xl space-y-4 sm:space-y-5 [@media(max-height:520px)]:space-y-3">
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
