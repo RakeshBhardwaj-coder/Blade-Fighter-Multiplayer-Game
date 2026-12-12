@@ -9,6 +9,7 @@ import {
   Flame,
   Gamepad2,
   Globe,
+  Layers,
   Lock,
   Medal,
   MessageSquareQuote,
@@ -58,6 +59,7 @@ const ICON_MAP = {
   Coins,
   Crown,
   Flame,
+  Layers,
   Medal,
   Shield,
   Skull,
@@ -241,6 +243,142 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
                   {char.unlockAds > 0 && (
                     <button
                       onClick={() => onUnlockCharWithAd(char)}
+                      disabled={hasAdblock}
+                      className="flex-1 py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
+                    >
+                      <Tv className="w-3.5 h-3.5 shrink-0" />
+                      <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </ModalFrame>
+  );
+}
+
+export function ArenasModal({
+  profile,
+  hasAdblock = false,
+  adNotice = '',
+  onSelectMap,
+  onUnlockMapWithCoins,
+  onUnlockMapWithAd,
+  onClose,
+}) {
+  const unlockedMaps = profile.unlockedMaps || ['forest'];
+  const selectedMap = profile.selectedMap || 'forest';
+  const adProgress = profile.adProgress || {};
+
+  return (
+    <ModalFrame
+      title="Arenas"
+      subtitle="Select infinite seamless battleground themes"
+      icon={Layers}
+      headerRight={<BalanceBadges coins={profile.coins} bestScore={profile.bestScore} />}
+      onClose={onClose}
+    >
+      {(hasAdblock || adNotice) && (
+        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+          <Tv className="w-4 h-4 shrink-0" />
+          <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {ARENA_MAPS.map((map) => {
+          const unlocked = unlockedMaps.includes(map.id) || map.unlockType === 'free';
+          const selected = selectedMap === map.id;
+          const adsNeeded = Math.max(1, map.unlockAds || 1);
+          const adsWatched = Number(adProgress[`map_${map.id}`] || 0);
+
+          return (
+            <div
+              key={map.id}
+              className={`rounded-xl p-3.5 border flex flex-col justify-between gap-3 transition ${
+                selected
+                  ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25 ring-1 ring-orange-500/50'
+                  : 'bg-[#151D2D] border-slate-800 hover:border-slate-700'
+              }`}
+            >
+              <div>
+                {/* Seamless Texture Tile Preview */}
+                <div className="relative w-full h-28 rounded-xl overflow-hidden border border-slate-700/80 mb-2.5 bg-[#0B0F17]">
+                  {map.texturePath ? (
+                    <div
+                      className="w-full h-full"
+                      style={{
+                        backgroundImage: `url(${map.texturePath})`,
+                        backgroundRepeat: 'repeat',
+                        backgroundSize: '128px 128px',
+                      }}
+                    />
+                  ) : (
+                    <div
+                      className="w-full h-full flex items-center justify-center font-display text-xs text-emerald-300 font-bold"
+                      style={{ backgroundColor: map.bgPrimary }}
+                    >
+                      Default Green Arena
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent pointer-events-none" />
+                  <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[10px] font-bold">
+                    <span className="px-2 py-0.5 rounded-md bg-black/75 border border-white/10 text-emerald-300">
+                      {map.theme}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-black/60 text-slate-300 font-mono text-[9px]">
+                      Infinite Seamless
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="font-display font-bold text-sm text-white truncate">{map.name}</h3>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {map.unlockType === 'free' ? 'Default Battleground' : `${map.theme} Theme`}
+                    </p>
+                  </div>
+                  {map.unlockType === 'free' && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold shrink-0">
+                      Default
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {unlocked ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectMap(map.id)}
+                  className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                    selected
+                      ? 'bg-orange-500 text-white shadow-md'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                  }`}
+                >
+                  {selected ? <Check className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>{selected ? 'Equipped Arena' : 'Equip Arena'}</span>
+                </button>
+              ) : (
+                <div className="flex gap-1.5">
+                  {map.unlockCoins > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onUnlockMapWithCoins(map)}
+                      disabled={profile.coins < map.unlockCoins}
+                      className="flex-1 py-2 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition"
+                    >
+                      <Coins className="w-3.5 h-3.5 shrink-0" />
+                      <span>{formatCoins(map.unlockCoins)}</span>
+                    </button>
+                  )}
+                  {map.unlockAds > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onUnlockMapWithAd(map)}
                       disabled={hasAdblock}
                       className="flex-1 py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
                     >

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Coins,
+  Layers,
   Loader2,
   Play,
   Settings,
@@ -20,6 +21,7 @@ import InGameHUD from './components/InGameHUD.jsx';
 import RoomModal from './components/RoomModal.jsx';
 import {
   AdPreviewModal,
+  ArenasModal,
   ArmoryAndTauntModal,
   CharactersModal,
   LeaderboardModal,
@@ -43,8 +45,8 @@ function pickRandomMapId() {
 export default function App() {
   const [profile, setProfile] = useState(createDefaultProfile);
   const [screen, setScreen] = useState('menu'); // 'menu' | 'playing'
-  const [activeModal, setActiveModal] = useState(null); // 'chars' | 'armory' | 'shop' | 'leaderboard' | 'settings'
-  const [selectedMap, setSelectedMap] = useState(pickRandomMapId);
+  const [activeModal, setActiveModal] = useState(null); // 'chars' | 'armory' | 'arenas' | 'shop' | 'leaderboard' | 'settings'
+  const [selectedMap, setSelectedMap] = useState(() => createDefaultProfile().selectedMap || 'forest');
 
   // Room & Game state
   const [isMultiplayer, setIsMultiplayer] = useState(false);
@@ -194,6 +196,7 @@ export default function App() {
       if (!mounted) return;
       setProfile(loaded);
       setNameInput(loaded.username);
+      setSelectedMap(loaded.selectedMap || 'forest');
       soundEngine.applySettings(loaded.settings);
       setSdkMuted(Boolean(crazyGames.muteAudio));
       crazyGames.loadingStop();
@@ -516,18 +519,18 @@ export default function App() {
     setJoiningOnline(true);
 
     const playerName = commitPlayerName(nameInput);
-    const randomMap = pickRandomMapId();
-    setSelectedMap(randomMap);
+    const chosenMap = profileRef.current.selectedMap || selectedMap || 'forest';
+    setSelectedMap(chosenMap);
 
     try {
       await multiplayerClient.leave();
-      const room = await multiplayerClient.playOnline(getJoinOptions(randomMap, playerName));
+      const room = await multiplayerClient.playOnline(getJoinOptions(chosenMap, playerName));
       if (room) {
         localSimRef.current = null;
         boostRef.current = false;
         clearDeathDelay();
         setIsMultiplayer(true);
-        setSelectedMap(room.state?.mapId || randomMap);
+        setSelectedMap(room.state?.mapId || chosenMap);
         setDeathData(null);
         setPaused(false);
         setKillFeed([]);
@@ -546,7 +549,7 @@ export default function App() {
     }
 
     setJoiningOnline(false);
-    startLocalOnlineFallback(randomMap, playerName);
+    startLocalOnlineFallback(chosenMap, playerName);
   };
 
   // Rewarded Ad handler: mutes ONLY when ad actually starts, blocks UI while loading, never rewards on adError
@@ -902,6 +905,57 @@ export default function App() {
               </div>
             </div>
 
+            {/* Front-Page Arena Background Selector */}
+            {(() => {
+              const currentMap = ARENA_MAPS.find((m) => m.id === (profile.selectedMap || selectedMap)) || ARENA_MAPS[0];
+              return (
+                <div
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.play('click');
+                    setActiveModal('arenas');
+                  }}
+                  className="w-full max-w-sm bg-[#111826]/90 hover:bg-[#151f33] border border-slate-800 hover:border-orange-500/50 rounded-2xl p-3 shadow-lg flex items-center justify-between gap-3 cursor-pointer transition group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative w-11 h-11 rounded-xl overflow-hidden border border-slate-700 shrink-0 bg-[#0B0F17]">
+                      {currentMap.texturePath ? (
+                        <div
+                          className="w-full h-full"
+                          style={{
+                            backgroundImage: `url(${currentMap.texturePath})`,
+                            backgroundRepeat: 'repeat',
+                            backgroundSize: '48px 48px',
+                          }}
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-emerald-950 flex items-center justify-center text-emerald-400 text-xs font-bold">
+                          Green
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-black/15 group-hover:bg-transparent transition" />
+                    </div>
+                    <div className="text-left min-w-0">
+                      <div className="text-[10px] font-bold text-orange-400 uppercase tracking-wider flex items-center gap-1">
+                        <Layers className="w-3 h-3" />
+                        <span>Arena Background</span>
+                      </div>
+                      <div className="font-display font-bold text-sm text-white truncate">
+                        {currentMap.name}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {currentMap.theme} · Infinite Seamless
+                      </div>
+                    </div>
+                  </div>
+
+                  <span className="px-3 py-1.5 rounded-xl bg-orange-500/15 group-hover:bg-orange-500 border border-orange-500/40 text-orange-300 group-hover:text-white text-xs font-bold shrink-0 transition">
+                    Change
+                  </span>
+                </div>
+              );
+            })()}
+
             {/* Single-Click Play Online + Share Link */}
             <div className="w-full max-w-sm space-y-2.5">
               <div className="flex items-center gap-2.5">
@@ -943,10 +997,11 @@ export default function App() {
 
           {/* Compact Mobile-Friendly Bottom Navigation */}
           <footer className="relative z-10 border-t border-slate-800/80 bg-[#0B0F17]/85 backdrop-blur-md px-2 sm:px-8 py-2">
-            <nav className="max-w-lg mx-auto grid grid-cols-5 gap-1 sm:gap-2">
+            <nav className="max-w-lg mx-auto grid grid-cols-6 gap-1 sm:gap-2">
               {[
                 { id: 'chars', label: 'Warriors', icon: User, action: () => setActiveModal('chars') },
                 { id: 'armory', label: 'Blades', icon: Swords, action: () => setActiveModal('armory') },
+                { id: 'arenas', label: 'Arenas', icon: Layers, action: () => setActiveModal('arenas') },
                 { id: 'shop', label: 'Shop', icon: ShoppingBag, action: () => setActiveModal('shop') },
                 { id: 'leaderboard', label: 'Ranks', icon: Trophy, action: () => setActiveModal('leaderboard') },
                 { id: 'settings', label: 'Settings', icon: Settings, action: () => setActiveModal('settings') },
@@ -1074,6 +1129,67 @@ export default function App() {
                 soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
               },
               unlockedNow ? `Unlocked ${char.name}!` : `${char.name}: ${nextCount}/${needed} Ads`
+            );
+          }}
+          onClose={() => {
+            setAdNotice('');
+            setActiveModal(null);
+          }}
+        />
+      )}
+
+      {activeModal === 'arenas' && (
+        <ArenasModal
+          profile={profile}
+          hasAdblock={hasAdblock}
+          adNotice={adNotice}
+          onSelectMap={(mapId) => {
+            soundEngine.play('click');
+            setSelectedMap(mapId);
+            updateProfile({ ...profile, selectedMap: mapId });
+          }}
+          onUnlockMapWithCoins={(map) => {
+            if (profile.coins < map.unlockCoins) return;
+            soundEngine.play('coin');
+            const unlocked = Array.from(new Set([...(profile.unlockedMaps || ['forest']), map.id]));
+            setSelectedMap(map.id);
+            updateProfile({
+              ...profile,
+              coins: profile.coins - map.unlockCoins,
+              unlockedMaps: unlocked,
+              selectedMap: map.id,
+            });
+          }}
+          onUnlockMapWithAd={(map) => {
+            const needed = Math.max(1, map.unlockAds || 1);
+            const cur = Number(profileRef.current.adProgress?.[`map_${map.id}`] || 0);
+            const nextCount = cur + 1;
+            const unlockedNow = nextCount >= needed;
+            triggerRewardedAd(
+              `${map.name} (${nextCount}/${needed})`,
+              () => {
+                const prev = profileRef.current;
+                const nextProgress = { ...(prev.adProgress || {}) };
+                if (unlockedNow) {
+                  delete nextProgress[`map_${map.id}`];
+                } else {
+                  nextProgress[`map_${map.id}`] = nextCount;
+                }
+                const unlocked = unlockedNow
+                  ? Array.from(new Set([...(prev.unlockedMaps || ['forest']), map.id]))
+                  : prev.unlockedMaps || ['forest'];
+                if (unlockedNow) {
+                  setSelectedMap(map.id);
+                }
+                updateProfile({
+                  ...prev,
+                  adProgress: nextProgress,
+                  unlockedMaps: unlocked,
+                  selectedMap: unlockedNow ? map.id : prev.selectedMap,
+                });
+                soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
+              },
+              unlockedNow ? `Unlocked ${map.name}!` : `${map.name}: ${nextCount}/${needed} Ads`
             );
           }}
           onClose={() => {

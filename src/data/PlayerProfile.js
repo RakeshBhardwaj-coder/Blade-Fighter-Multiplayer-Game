@@ -21,8 +21,10 @@ export function createDefaultProfile() {
     matchesPlayed: 0,
     selectedCharacter: 'crimson_knight',
     selectedSkin: 'molten_edge',
+    selectedMap: 'forest',
     unlockedCharacters: ['crimson_knight'],
     unlockedSkins: ['molten_edge'],
+    unlockedMaps: ['forest'],
     adProgress: {},
     shopUpgrades: { forge: 0, blades: 0, boots: 0, crit: 0 },
     unlockedAchievements: [],
@@ -74,7 +76,9 @@ export async function loadPlayerProfile() {
         settings: { ...base.settings, ...(parsed.settings || {}) },
         unlockedCharacters: Array.from(new Set([...base.unlockedCharacters, ...(parsed.unlockedCharacters || [])])),
         unlockedSkins: Array.from(new Set([...base.unlockedSkins, ...(parsed.unlockedSkins || [])])),
+        unlockedMaps: Array.from(new Set([...base.unlockedMaps, ...(parsed.unlockedMaps || [])])),
         unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
+        selectedMap: parsed.selectedMap || base.selectedMap,
         shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },
         adProgress: parsed.adProgress || {},
       };
@@ -114,9 +118,10 @@ export async function savePlayerProfile(profile) {
 export function checkScoreUnlocks(profile) {
   const next = {
     ...profile,
-    unlockedCharacters: [...profile.unlockedCharacters],
-    unlockedSkins: [...profile.unlockedSkins],
-    unlockedAchievements: [...profile.unlockedAchievements],
+    unlockedCharacters: [...(profile.unlockedCharacters || ['crimson_knight'])],
+    unlockedSkins: [...(profile.unlockedSkins || ['molten_edge'])],
+    unlockedMaps: [...(profile.unlockedMaps || ['forest'])],
+    unlockedAchievements: [...(profile.unlockedAchievements || [])],
   };
 
   let bonusCoins = 0;

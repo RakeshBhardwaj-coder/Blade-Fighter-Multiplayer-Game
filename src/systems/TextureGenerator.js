@@ -523,10 +523,10 @@ export function generateGameTextures(scene) {
 
     // Translucent plasma forcefield dome
     const domeGrad = ctx.createRadialGradient(c, c, 24, c, c, domeR);
-    domeGrad.addColorStop(0, 'rgba(6, 182, 212, 0.03)');
-    domeGrad.addColorStop(0.68, 'rgba(34, 211, 238, 0.14)');
-    domeGrad.addColorStop(0.92, 'rgba(103, 232, 249, 0.36)');
-    domeGrad.addColorStop(1, 'rgba(224, 242, 254, 0.0)');
+    domeGrad.addColorStop(0, 'rgba(16, 185, 129, 0.03)');
+    domeGrad.addColorStop(0.68, 'rgba(52, 211, 153, 0.14)');
+    domeGrad.addColorStop(0.92, 'rgba(110, 231, 183, 0.36)');
+    domeGrad.addColorStop(1, 'rgba(209, 250, 229, 0.0)');
     ctx.fillStyle = domeGrad;
     ctx.beginPath();
     ctx.arc(c, c, domeR, 0, Math.PI * 2);
@@ -534,9 +534,9 @@ export function generateGameTextures(scene) {
 
     // Outer octagonal faceted energy ring
     ctx.save();
-    ctx.strokeStyle = 'rgba(165, 243, 252, 0.72)';
+    ctx.strokeStyle = 'rgba(167, 243, 208, 0.72)';
     ctx.lineWidth = 2.4;
-    ctx.shadowColor = 'rgba(34, 211, 238, 0.9)';
+    ctx.shadowColor = 'rgba(52, 211, 153, 0.9)';
     ctx.shadowBlur = 8;
     ctx.beginPath();
     const sides = 12;
@@ -568,7 +568,7 @@ export function generateGameTextures(scene) {
       ctx.translate(c, c);
       ctx.rotate(baseAng);
 
-      ctx.shadowColor = 'rgba(34, 211, 238, 0.95)';
+      ctx.shadowColor = 'rgba(52, 211, 153, 0.95)';
       ctx.shadowBlur = 9;
 
       // Armored curved deflector plate
@@ -579,14 +579,14 @@ export function generateGameTextures(scene) {
 
       const plateGrad = ctx.createLinearGradient(60, -24, 74, 24);
       plateGrad.addColorStop(0, '#fde047');
-      plateGrad.addColorStop(0.3, '#ecfeff');
-      plateGrad.addColorStop(0.65, '#22d3ee');
-      plateGrad.addColorStop(1, '#0284c7');
+      plateGrad.addColorStop(0.3, '#ecfdf5');
+      plateGrad.addColorStop(0.65, '#34d399');
+      plateGrad.addColorStop(1, '#059669');
       ctx.fillStyle = plateGrad;
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = '#082f49';
+      ctx.strokeStyle = '#064e3b';
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
@@ -626,9 +626,20 @@ export function generateGameTextures(scene) {
     }
   });
 
-  // 3. Hand-painted Arena Ground Tiles (256x256 seamless)
+  // 3. Hand-painted / User-provided seamless Arena Ground Tiles (256x256 seamless)
   for (const map of ARENA_MAPS) {
     const key = `tile_${map.id}`;
+    const rawTileKey = `raw_tile_${map.id}`;
+    if (map.texturePath && scene.textures.exists(rawTileKey)) {
+      const sourceImg = scene.textures.get(rawTileKey).getSourceImage();
+      if (sourceImg) {
+        makeSmoothCanvas(scene, key, 512, 512, (ctx) => {
+          ctx.drawImage(sourceImg, 0, 0, 512, 512);
+        });
+        continue;
+      }
+    }
+
     const g = scene.make.graphics({ x: 0, y: 0, add: false });
     g.fillStyle(map.groundColor, 1);
     g.fillRect(0, 0, 256, 256);

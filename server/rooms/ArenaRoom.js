@@ -586,14 +586,29 @@ export class ArenaRoom extends Room {
         meta.anchorY = player.y;
       }
 
-      if (player.boosting) player.boosting = false;
-      meta.nitroCooldown = 0;
+      if (meta.nitroCooldown > 0) {
+        meta.nitroCooldown = Math.max(0, meta.nitroCooldown - dt);
+      }
+
+      const canBoost = Boolean(meta.boost) && meta.isMoving && (player.nitro || 0) > 4 && meta.nitroCooldown <= 0;
+      if (canBoost) {
+        player.boosting = true;
+        player.nitro = Math.max(0, (player.nitro || 0) - dt * 28);
+        if (player.nitro <= 1) {
+          player.boosting = false;
+          meta.nitroCooldown = 1.0;
+        }
+      } else {
+        player.boosting = false;
+        player.nitro = Math.min(100, (player.nitro || 0) + dt * 18);
+      }
 
       if (meta.isMoving) {
         const extraBlades = Math.max(0, (player.swordCount || 2) - 2);
         const sizeSlowMult = Math.max(0.65, 1 / (1 + extraBlades * 0.02 + Math.max(0, (player.scale || 1) - 1) * 0.16));
         const potionMult = (player.speedBoostTimer || 0) > 0 ? 1.6 : 1;
-        const maxSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult;
+        const nitroMult = player.boosting ? 1.55 : 1.0;
+        const maxSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult * nitroMult;
         player.vx = meta.inputX * maxSpeed;
         player.vy = meta.inputY * maxSpeed;
         player.x += player.vx * dt;

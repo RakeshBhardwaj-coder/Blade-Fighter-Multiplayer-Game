@@ -122,6 +122,11 @@ export async function startServer() {
         }
       });
 
+      const publicDir = path.resolve(process.cwd(), 'public');
+      app.use(express.static(publicDir));
+      const srcAssetsDir = path.resolve(process.cwd(), 'src/assets');
+      app.use('/src/assets', express.static(srcAssetsDir));
+
       if (!IS_PROD && vite) {
         // Explicit root route ensures Colyseus router detects an Express root handler
         app.get('/', async (req, res, next) => {

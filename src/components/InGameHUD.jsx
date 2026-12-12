@@ -1,4 +1,4 @@
-import { Clock, Coins, Crown, Pause, Play, Shield, Skull, Swords, Volume2, VolumeX, LogOut, Sparkles, UserPlus, Users, Zap } from 'lucide-react';
+import { Clock, Coins, Crown, Flame, Pause, Play, Shield, Skull, Swords, Volume2, VolumeX, LogOut, Sparkles, UserPlus, Users, Zap } from 'lucide-react';
 import {
   CHARACTERS,
   FINAL_SHOWDOWN_REMAINING_SECONDS,
@@ -36,6 +36,8 @@ export default function InGameHUD({
   const isShrinking = remainingSec <= ZONE_SHRINK_AT_REMAINING_SECONDS;
   const shrinkInSec = Math.max(0, remainingSec - ZONE_SHRINK_AT_REMAINING_SECONDS);
   const aliveCount = hud?.aliveCount ?? (Array.isArray(hud?.players) ? hud.players.filter((p) => p.alive).length : 0);
+  const nitroVal = Math.max(0, Math.min(100, hud?.nitro ?? 100));
+  const isBoosting = Boolean(hud?.boosting);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-3 sm:p-5">
@@ -291,6 +293,92 @@ export default function InGameHUD({
           </div>
         );
       })()}
+
+      {/* Bottom Right: Interactive Nitro Boost Button + Stamina Bar */}
+      <div className="pointer-events-auto fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 select-none flex flex-col items-center gap-1.5">
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            onBoostChange?.(true);
+          }}
+          onPointerUp={(e) => {
+            e.preventDefault();
+            onBoostChange?.(false);
+          }}
+          onPointerLeave={() => onBoostChange?.(false)}
+          onPointerCancel={() => onBoostChange?.(false)}
+          onTouchStart={(e) => {
+            e.preventDefault();
+            onBoostChange?.(true);
+          }}
+          onTouchEnd={(e) => {
+            e.preventDefault();
+            onBoostChange?.(false);
+          }}
+          onContextMenu={(e) => e.preventDefault()}
+          aria-label="Nitro Speed Boost"
+          className={`relative group w-16 h-16 sm:w-20 sm:h-20 rounded-full flex flex-col items-center justify-center transition-all transform active:scale-90 cursor-pointer shadow-2xl backdrop-blur-md ${
+            isBoosting
+              ? 'bg-gradient-to-tr from-orange-600 to-red-500 border-2 border-amber-300 shadow-orange-500/60 scale-105'
+              : nitroVal > 15
+              ? 'bg-[#111827]/90 hover:bg-[#1f293d]/90 border-2 border-orange-500/70 hover:border-orange-400 shadow-orange-950/40'
+              : 'bg-[#111827]/75 border-2 border-slate-700/60 opacity-60'
+          }`}
+        >
+          {/* Circular SVG Stamina Meter Ring */}
+          <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 72 72">
+            <circle
+              cx="36"
+              cy="36"
+              r="32"
+              fill="none"
+              stroke="#1f2937"
+              strokeWidth="3.5"
+            />
+            <circle
+              cx="36"
+              cy="36"
+              r="32"
+              fill="none"
+              stroke={isBoosting ? '#fef08a' : nitroVal > 25 ? '#f97316' : '#ef4444'}
+              strokeWidth="3.5"
+              strokeDasharray={201.06}
+              strokeDashoffset={201.06 * (1 - nitroVal / 100)}
+              strokeLinecap="round"
+              className="transition-[stroke-dashoffset] duration-75"
+            />
+          </svg>
+
+          <Flame
+            className={`w-6 h-6 sm:w-7 sm:h-7 transition-colors ${
+              isBoosting ? 'text-yellow-200 animate-pulse' : nitroVal > 15 ? 'text-orange-400' : 'text-slate-500'
+            }`}
+          />
+          <span className={`text-[10px] sm:text-[11px] font-black tracking-wider uppercase font-display leading-tight ${
+            isBoosting ? 'text-white' : 'text-slate-200'
+          }`}>
+            NITRO
+          </span>
+          <span className="hidden sm:inline text-[8px] text-slate-400 font-bold leading-none">
+            SPACE
+          </span>
+        </button>
+
+        {/* Linear Mini Stamina Meter Badge */}
+        <div className="w-16 sm:w-20 bg-[#0B0F17]/90 border border-slate-800 rounded-full h-2 overflow-hidden shadow-inner flex">
+          <div
+            className={`h-full transition-[width] duration-75 ${
+              isBoosting
+                ? 'bg-gradient-to-r from-yellow-300 to-orange-500 animate-pulse'
+                : nitroVal > 30
+                ? 'bg-gradient-to-r from-orange-500 to-amber-400'
+                : 'bg-rose-500'
+            }`}
+            style={{ width: `${nitroVal}%` }}
+          />
+        </div>
+      </div>
 
       {/* Pause Menu Modal */}
       {paused && (

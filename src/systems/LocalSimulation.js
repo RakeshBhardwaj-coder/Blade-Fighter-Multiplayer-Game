@@ -549,15 +549,31 @@ export class LocalSimulation {
         meta.anchorY = p.y;
       }
 
-      if (p.boosting) p.boosting = false;
-      meta.nitroCooldown = 0;
+      const wantsBoost = id === this.localId ? Boolean(this.input.boost) : Boolean(meta.wantsBoost);
+      if (meta.nitroCooldown > 0) {
+        meta.nitroCooldown = Math.max(0, meta.nitroCooldown - dt);
+      }
+
+      const canBoost = wantsBoost && meta.isMoving && (p.nitro || 0) > 4 && meta.nitroCooldown <= 0;
+      if (canBoost) {
+        p.boosting = true;
+        p.nitro = Math.max(0, (p.nitro || 0) - dt * 28);
+        if (p.nitro <= 1) {
+          p.boosting = false;
+          meta.nitroCooldown = 1.0;
+        }
+      } else {
+        p.boosting = false;
+        p.nitro = Math.min(100, (p.nitro || 0) + dt * 18);
+      }
 
       if (meta.isMoving) {
         const extraBlades = Math.max(0, (p.swordCount || 2) - 2);
         const sizeSlowMult = Math.max(0.65, 1 / (1 + extraBlades * 0.02 + Math.max(0, (p.scale || 1) - 1) * 0.16));
         const potionMult = (p.speedBoostTimer || 0) > 0 ? 1.6 : 1;
         const kingMult = p.isKing ? 1.05 : 1;
-        const effectiveSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult * kingMult;
+        const nitroMult = p.boosting ? 1.55 : 1.0;
+        const effectiveSpeed = Math.min(meta.speed, 520) * sizeSlowMult * potionMult * kingMult * nitroMult;
 
         p.vx = dirX * effectiveSpeed;
         p.vy = dirY * effectiveSpeed;

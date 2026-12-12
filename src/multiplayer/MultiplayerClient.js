@@ -184,10 +184,14 @@ class MultiplayerClient {
       const msg = err?.message || String(err);
       if (msg.includes('524') || msg.toLowerCase().includes('seat reservation')) {
         this.lastError = 'Seat reservation expired. Starting a fresh room...';
-        return this.createPublicRoom(options);
+        try {
+          return await this.createPublicRoom(options);
+        } catch {
+          return null;
+        }
       }
       this.lastError = msg;
-      throw err;
+      return null;
     }
   }
 

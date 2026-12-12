@@ -52,9 +52,17 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   preload() {
+    this.load.on('loaderror', (fileObj) => {
+      console.warn(`[Asset Loader] Optional asset "${fileObj?.key}" could not be loaded; falling back to procedural generation.`);
+    });
     for (const ch of CHARACTERS) {
       if (ch.sprite && !this.textures.exists(`raw_char_${ch.id}`)) {
         this.load.image(`raw_char_${ch.id}`, ch.sprite);
+      }
+    }
+    for (const map of ARENA_MAPS) {
+      if (map.texturePath && !this.textures.exists(`raw_tile_${map.id}`)) {
+        this.load.image(`raw_tile_${map.id}`, map.texturePath);
       }
     }
   }
@@ -420,7 +428,16 @@ export class ArenaScene extends Phaser.Scene {
     // 1. Gather movement input (keyboard + instant DOM keys + virtual joystick)
     const { dx, dy } = this._gatherMoveInput();
 
-    const boostPressed = false;
+    const boostPressed = Boolean(
+      this.bridge?.getBoost?.() ||
+      this._pressedKeys.has('Space') ||
+      this._pressedKeys.has('ShiftLeft') ||
+      this._pressedKeys.has('ShiftRight') ||
+      this.cursors?.space?.isDown ||
+      this.cursors?.shift?.isDown ||
+      this.input?.activePointer?.rightButtonDown?.() ||
+      this.registry?.get('boostActive')
+    );
     const inLen = Math.hypot(dx, dy);
     const normDx = inLen > 0.04 ? dx / Math.max(1, inLen) : 0;
     const normDy = inLen > 0.04 ? dy / Math.max(1, inLen) : 0;
