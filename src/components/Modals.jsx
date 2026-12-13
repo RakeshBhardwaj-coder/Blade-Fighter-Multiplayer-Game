@@ -1654,3 +1654,98 @@ export function AdPreviewModal({ adState, onComplete, onCancel }) {
     </div>
   );
 }
+
+export function GameplayDemoModal({ onClose }) {
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [demoTime, setDemoTime] = useState(0);
+
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    const interval = setInterval(() => {
+      setDemoTime((prev) => {
+        if (prev >= 10) {
+          setIsPlaying(false);
+          return 10;
+        }
+        return prev + 0.1;
+      });
+    }, 100);
+    return () => clearInterval(interval);
+  }, [isPlaying]);
+
+  const progressPct = Math.min(100, (demoTime / 10) * 100);
+  const currentHighlight =
+    demoTime < 3
+      ? { title: 'Orbiting Blades Action', desc: 'Spin razor-sharp fantasy swords and smash enemy swarms!' }
+      : demoTime < 6
+      ? { title: 'Boss Battle Encounter', desc: 'Dodge boss attacks & unleash nitro dash power!' }
+      : demoTime < 8
+      ? { title: 'Final Showdown & Safe Zone', desc: 'Race gaming under pressure where only top 3 survivors remain!' }
+      : { title: '#1 Victory Celebration', desc: 'Claim the throne, earn coins, and celebrate your epic win!' };
+
+  return (
+    <ModalFrame title="10s Gameplay Demo Trailer" icon={Play} onClose={onClose} maxW="max-w-xl">
+      <div className="space-y-4">
+        {/* Video Player Display Container */}
+        <div className="relative w-full aspect-video rounded-2xl bg-[#080D15] border-2 border-[#1E293B] overflow-hidden flex flex-col items-center justify-center p-4 text-center">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(56,189,248,0.18)_0%,transparent_70%)] pointer-events-none" />
+          
+          <div className="relative z-10 space-y-2 max-w-md">
+            <span className="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 font-mono-num text-xs font-black">
+              LIVE TRAILER · {demoTime.toFixed(1)}s / 10.0s
+            </span>
+            <h3 className="font-display text-lg sm:text-xl font-bold text-[#FFFDF7] comic-stroke-sm">
+              {currentHighlight.title}
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-300 font-bold">
+              {currentHighlight.desc}
+            </p>
+          </div>
+
+          {/* Floating animated preview badge */}
+          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-[11px] font-mono-num font-bold text-slate-400 bg-[#121927]/90 px-3 py-2 rounded-xl border border-slate-800">
+            <span>⚔️ BladeFight.io Arena</span>
+            <span className="text-[#34D399]">● 60 FPS HD</span>
+          </div>
+        </div>
+
+        {/* Progress Timeline Bar */}
+        <div className="space-y-1.5">
+          <div className="flex justify-between text-xs font-bold text-slate-300">
+            <span>Trailer Timeline</span>
+            <span className="font-mono-num">{demoTime.toFixed(1)}s</span>
+          </div>
+          <div className="w-full h-3 rounded-full bg-[#101521] border border-[#1E293B] overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-[#38BDF8] via-[#34D399] to-[#FFD426] transition-all duration-100"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Controls */}
+        <div className="flex gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              setDemoTime(0);
+              setIsPlaying(true);
+            }}
+            className="cartoon-btn-sm flex-1 h-11 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Replay Trailer</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsPlaying((prev) => !prev)}
+            className="cartoon-btn-sm flex-1 h-11 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_2px_0_#0369a1]"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
+          </button>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+}
