@@ -70,7 +70,7 @@ export default function RoomModal({
         roomId: liveRoom.roomCode || liveRoom.roomId,
         mapId: liveRoom.mapId,
       })
-    : `${window.location.origin}${window.location.pathname}`;
+    : 'https://rakeshbhardwaj.itch.io/bladefight';
 
   const copyText = async (text, label) => {
     try {

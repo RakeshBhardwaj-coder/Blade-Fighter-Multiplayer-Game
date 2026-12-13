@@ -1026,7 +1026,7 @@ export default function App() {
           roomId: share.roomCode || share.roomId,
           mapId: share.mapId,
         })
-      : `${window.location.origin}${window.location.pathname}`;
+      : 'https://rakeshbhardwaj.itch.io/bladefight';
     try {
       await navigator.clipboard?.writeText?.(link);
       handleBanner(share ? `Invite Link Copied! Room ${share.roomCode}` : 'Share Link Copied!');

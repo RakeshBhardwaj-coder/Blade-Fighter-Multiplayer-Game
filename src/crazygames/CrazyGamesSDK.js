@@ -323,8 +323,7 @@ class CrazyGamesBridge {
         return window.CrazyGames.SDK.game.inviteLink(params);
       }
     } catch {}
-    const url = new URL(window.location.href);
-    url.search = '';
+    const url = new URL('https://rakeshbhardwaj.itch.io/bladefight');
     Object.entries(params || {}).forEach(([k, v]) => {
       if (v) url.searchParams.set(k, String(v));
     });
