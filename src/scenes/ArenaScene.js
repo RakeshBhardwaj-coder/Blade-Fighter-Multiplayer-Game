@@ -956,7 +956,8 @@ export class ArenaScene extends Phaser.Scene {
       let view = this.playerViews.get(id);
       if (!view) {
         const addBlend = Phaser.BlendModes?.ADD ?? 1;
-        const container = this.add.container(p.x, p.y);
+        const container = this.add.container(p.x || 0, p.y || 0);
+        container.setPosition(p.x || 0, p.y || 0);
         container.setDepth(40);
         const nitroAura = this.add.image(0, 0, 'fx_nitro_aura');
         nitroAura.setBlendMode(addBlend);

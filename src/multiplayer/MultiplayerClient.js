@@ -86,9 +86,13 @@ function syncArrayIntoMap(targetMap, list) {
     seen.add(item.id);
     const existing = targetMap.get(item.id);
     if (existing) {
+      existing.x = item.x ?? existing.x;
+      existing.y = item.y ?? existing.y;
+      existing.vx = item.vx ?? existing.vx;
+      existing.vy = item.vy ?? existing.vy;
       Object.assign(existing, item);
     } else {
-      targetMap.set(item.id, item);
+      targetMap.set(item.id, { ...item });
     }
   }
   targetMap.forEach((_, key) => {
