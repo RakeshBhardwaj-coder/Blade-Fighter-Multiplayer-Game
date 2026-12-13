@@ -8,6 +8,7 @@ import {
   Trophy,
   Tv,
   User,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
@@ -80,7 +81,8 @@ function resolveProfileColorTheme(p) {
 export default function App() {
   const [profile, setProfile] = useState(createDefaultProfile);
   const [screen, setScreen] = useState('menu'); // 'menu' | 'playing'
-  const [activeModal, setActiveModal] = useState(null); // 'chars' | 'armory' | 'arenas' | 'face' | 'shop' | 'leaderboard' | 'settings'
+  const [activeModal, setActiveModal] = useState(null); // 'chars' | 'armory' | 'arenas' | 'face' | 'shop' | 'leaderboard' | 'settings' | 'room'
+  const [roomModalTab, setRoomModalTab] = useState('join'); // 'join' | 'create' | 'browse'
   const [selectedMap, setSelectedMap] = useState(() => createDefaultProfile().selectedMap || 'deep_moss');
   const [customFacePreview, setCustomFacePreview] = useState(() => getCachedCustomFaceDataUrl());
 
@@ -1368,19 +1370,36 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Play with Friends */}
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.unlock();
-                  soundEngine.play('click');
-                  setActiveModal('room');
-                }}
-                className="cartoon-btn-sm w-full h-10 md:h-11 [@media(max-height:680px)]:h-9 px-3 rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#082417] font-display text-sm md:text-base font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
-              >
-                <Users className="w-4 h-4 shrink-0" />
-                <span>Play with Friends</span>
-              </button>
+              {/* Play with Friends & Join Actions */}
+              <div className="grid grid-cols-2 gap-2 w-full">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.play('click');
+                    setRoomModalTab('create');
+                    setActiveModal('room');
+                  }}
+                  className="cartoon-btn-sm h-10 md:h-11 [@media(max-height:680px)]:h-9 px-2 rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#082417] font-display text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-[0_2px_0_#064e3b]"
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span>Play with Friends</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.play('click');
+                    setRoomModalTab('join');
+                    setActiveModal('room');
+                  }}
+                  className="cartoon-btn-sm h-10 md:h-11 [@media(max-height:680px)]:h-9 px-2 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] font-display text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-[0_2px_0_#0369a1]"
+                >
+                  <UserPlus className="w-4 h-4 shrink-0 text-[#E0F2FE]" />
+                  <span>Join with Code</span>
+                </button>
+              </div>
 
               {/* Compact Audio Controls Row */}
               <div className="w-full pt-1.5 [@media(max-height:680px)]:pt-1 border-t-2 border-[#101521]/70 [@media(max-height:480px)]:hidden">
@@ -1899,6 +1918,7 @@ export default function App() {
       {activeModal === 'room' && (
         <RoomModal
           inMatch={screen === 'playing'}
+          initialTab={roomModalTab}
           selectedMap={selectedMap}
           onCreateFriendRoom={handleCreateFriendRoom}
           onJoinFriendCode={handleJoinFriendCode}

@@ -197,11 +197,11 @@ export default function InGameHUD({
               type="button"
               onClick={onOpenRoomModal || onCopyInvite}
               aria-label="Room & Invite"
-              className="cartoon-btn-sm h-9 md:h-10 [@media(max-height:520px)]:h-8 px-2.5 md:px-2.5 lg:px-3.5 [@media(max-height:520px)]:px-2 rounded-xl sm:rounded-2xl bg-[#273859] hover:bg-[#324770] text-[#FFFDF7] flex items-center gap-1.5 text-xs font-extrabold cursor-pointer"
+              className="cartoon-btn-sm h-9 md:h-10 [@media(max-height:520px)]:h-8 px-2.5 md:px-3 [@media(max-height:520px)]:px-2 rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#072617] flex items-center gap-1.5 text-xs font-black cursor-pointer shadow-[0_2px_0_#064e3b]"
             >
-              <UserPlus className="w-4 h-4 text-[#34D399] shrink-0" />
-              <span className="hidden lg:inline [@media(max-height:520px)]:hidden whitespace-nowrap">
-                {hud?.roomCode ? `Room: ${hud.roomCode}` : 'Invite'}
+              <UserPlus className="w-4 h-4 text-[#072617] shrink-0" />
+              <span className="inline whitespace-nowrap">
+                {hud?.roomCode ? `Room: ${hud.roomCode}` : 'Invite Friends'}
               </span>
             </button>
           )}
