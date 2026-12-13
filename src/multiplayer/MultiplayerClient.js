@@ -1,4 +1,5 @@
-import { createRealtimeClient, isRealtimeError } from '@photonengine/realtime-core';
+import { isRealtimeError } from '@photonengine/realtime-core';
+import { createClientWithModule, loadNativeModule } from '@photonengine/realtime-core/integration';
 import wasmUrl from '@photonengine/realtime-core/realtimecore.wasm?url';
 import { LocalSimulation } from '../systems/LocalSimulation.js';
 import { DEFAULT_DEATH_MESSAGE, sanitizeRoomLookup } from '../utils/sanitize.js';
@@ -14,6 +15,7 @@ const EV_JOIN_INFO = 1;
 const EV_INPUT = 2;
 const EV_RESPAWN = 3;
 const EV_DEATH_MSG = 4;
+const EV_ACCOUNT_LEVEL = 5;
 
 const EV_STATE = 10;
 const EV_FX = 11;
@@ -119,6 +121,7 @@ class MultiplayerClient {
     this._joinOptions = null;
     this._lastRoomCode = '';
     this._roomView = null;
+    this._cloudBackoffUntil = 0;
   }
 
   get room() {
@@ -185,10 +188,28 @@ class MultiplayerClient {
       throw new Error('Missing Photon App ID');
     }
     this._clientWired = false;
-    this.client = await createRealtimeClient({
+    const mod = await loadNativeModule({ url: wasmUrl });
+    try {
+      mod.setLogSink((level, message) => {
+        const text = String(message || '');
+        const isTransportConnectNotice =
+          text.includes('Connection error') ||
+          text.includes('Connect') ||
+          text.includes('NameServer') ||
+          text.includes('Master');
+        if (level >= 16 && !isTransportConnectNotice) {
+          console.error(`[RealtimeCore] ${text}`);
+        } else if (level >= 8) {
+          console.warn(`[RealtimeCore] ${text}`);
+        }
+      });
+    } catch {}
+    this.client = createClientWithModule(mod, {
       appId: PHOTON_APP_ID,
       appVersion: '1.0',
-      wasm: { url: wasmUrl },
+      protocol: 'wss',
+      useAlternativePorts: true,
+      disconnectTimeoutMs: 6000,
       autoPump: { intervalMs: 16 },
     });
     this._wireClientEvents(this.client);
@@ -198,6 +219,10 @@ class MultiplayerClient {
   _wireClientEvents(client) {
     if (this._clientWired) return;
     this._clientWired = true;
+
+    client.on('error', (err) => {
+      this.lastError = this._formatPhotonError(err, 'Could not connect to Photon Cloud.');
+    });
 
     client.on('playerJoined', ({ player }) => {
       if (!client.isInRoom || !client.room?.isMasterClient || !this._hostSim) return;
@@ -218,6 +243,7 @@ class MultiplayerClient {
           skinId: props.skinId || 'molten_edge',
           deathMessage: props.deathMessage || DEFAULT_DEATH_MESSAGE,
           publicKillAnnounce: Boolean(props.publicKillAnnounce),
+          accountLevel: Math.max(1, Math.floor(Number(props.accountLevel) || 1)),
         },
         false
       );
@@ -233,7 +259,14 @@ class MultiplayerClient {
         (typeof props.username === 'string' && props.username.trim()) ||
         (typeof player.name === 'string' && player.name.trim()) ||
         '';
-      if (propName || props.characterId || props.skinId) {
+      if (
+        propName ||
+        props.characterId ||
+        props.skinId ||
+        props.deathMessage !== undefined ||
+        props.publicKillAnnounce !== undefined ||
+        props.accountLevel !== undefined
+      ) {
         this._hostSim.addNetworkPlayer(
           pid,
           {
@@ -243,6 +276,7 @@ class MultiplayerClient {
             skinId: props.skinId,
             deathMessage: props.deathMessage,
             publicKillAnnounce: props.publicKillAnnounce,
+            accountLevel: props.accountLevel,
           },
           false
         );
@@ -269,8 +303,8 @@ class MultiplayerClient {
         for (const pl of client.room.players) {
           if (pl.isInactive) continue;
           const pid = playerIdFromNumber(pl.number);
+          const props = pl.customProperties || {};
           if (!this._hostSim.players.has(pid)) {
-            const props = pl.customProperties || {};
             this._hostSim.addNetworkPlayer(
               pid,
               {
@@ -278,9 +312,19 @@ class MultiplayerClient {
                 characterId: props.characterId || 'crimson_knight',
                 colorTheme: props.colorTheme || '',
                 skinId: props.skinId || 'molten_edge',
+                deathMessage: props.deathMessage || DEFAULT_DEATH_MESSAGE,
+                publicKillAnnounce: Boolean(props.publicKillAnnounce),
+                accountLevel: Math.max(1, Math.floor(Number(props.accountLevel) || 1)),
               },
               pl.number === localNum
             );
+          } else {
+            if (props.deathMessage) {
+              this._hostSim.updatePlayerDeathMessage(pid, props.deathMessage, props.publicKillAnnounce);
+            }
+            if (props.accountLevel !== undefined) {
+              this._hostSim.updatePlayerAccountLevel(pid, props.accountLevel);
+            }
           }
         }
         this._hostSim.updateRoomMeta({ hostId: localPid });
@@ -336,6 +380,22 @@ class MultiplayerClient {
           const msgInfo = decodeJsonBytes(data);
           const pid = playerIdFromNumber(senderNumber);
           this._hostSim.updatePlayerDeathMessage(pid, msgInfo?.deathMessage, msgInfo?.publicKillAnnounce);
+        } catch {}
+      },
+      { asBytes: true }
+    );
+
+    client.onEvent(
+      EV_ACCOUNT_LEVEL,
+      ({ senderNumber, data }) => {
+        if (!client.isInRoom || !client.room?.isMasterClient || !this._hostSim) return;
+        try {
+          const lvlInfo = decodeJsonBytes(data);
+          const pid = playerIdFromNumber(senderNumber);
+          if (lvlInfo?.accountLevel !== undefined) {
+            this._hostSim.updatePlayerAccountLevel(pid, lvlInfo.accountLevel);
+            this._broadcastStateNow(false);
+          }
         } catch {}
       },
       { asBytes: true }
@@ -423,6 +483,9 @@ class MultiplayerClient {
   }
 
   async _ensureConnected(username = 'Warrior') {
+    if (Date.now() < this._cloudBackoffUntil) {
+      throw new Error('Cloud matchmaking temporarily offline.');
+    }
     const client = await this._ensureClient();
     const cleanName = typeof username === 'string' && username.trim() ? username.trim() : '';
     if (client.isConnected) {
@@ -452,7 +515,18 @@ class MultiplayerClient {
         if (!client.isConnected) {
           await client.connect({ username: cleanName || 'Warrior' });
         }
+        this._cloudBackoffUntil = 0;
         return client;
+      } catch (err) {
+        this._cloudBackoffUntil = Date.now() + 20000;
+        try {
+          if (this.client && !this.client.isDisposed) {
+            this.client.dispose();
+          }
+        } catch {}
+        this.client = null;
+        this._clientWired = false;
+        throw err;
       } finally {
         this._connectPromise = null;
       }
@@ -515,8 +589,11 @@ class MultiplayerClient {
         if (!Array.isArray(batch) || batch.length === 0) return;
         this._emit('fx', batch);
         if (this.client?.isInRoom && this.client.room?.playerCount > 1) {
+          const isReliableFx = batch.some(
+            (f) => f.t === 'player_death' || f.t === 'kill_confirm' || f.t === 'kill_feed' || f.t === 'boss_die' || f.t === 'boss_spawn'
+          );
           try {
-            this.client.sendEvent(EV_FX, encodeJsonBytes(batch), { reliable: false, receivers: 'others' });
+            this.client.sendEvent(EV_FX, encodeJsonBytes(batch), { reliable: isReliableFx, receivers: 'others' });
           } catch {}
         }
       },
@@ -634,6 +711,7 @@ class MultiplayerClient {
     try {
       this.client.setPlayerName(localUsername);
     } catch {}
+    const localAccountLevel = Math.max(1, Math.min(200, Math.floor(Number(options.accountLevel) || 1)));
     try {
       this.client.setPlayerProperties({
         username: localUsername,
@@ -642,6 +720,7 @@ class MultiplayerClient {
         skinId: options.skinId || 'molten_edge',
         deathMessage: options.deathMessage || DEFAULT_DEATH_MESSAGE,
         publicKillAnnounce: Boolean(options.publicKillAnnounce),
+        accountLevel: localAccountLevel,
       });
     } catch {}
 
@@ -656,6 +735,7 @@ class MultiplayerClient {
         shopUpgrades: options.shopUpgrades || {},
         deathMessage: options.deathMessage || DEFAULT_DEATH_MESSAGE,
         publicKillAnnounce: Boolean(options.publicKillAnnounce),
+        accountLevel: localAccountLevel,
         localId: localPid,
         isNetworkHost: true,
         roomCode,
@@ -676,6 +756,9 @@ class MultiplayerClient {
               characterId: plProps.characterId || 'crimson_knight',
               colorTheme: plProps.colorTheme || '',
               skinId: plProps.skinId || 'molten_edge',
+              deathMessage: plProps.deathMessage || DEFAULT_DEATH_MESSAGE,
+              publicKillAnnounce: Boolean(plProps.publicKillAnnounce),
+              accountLevel: Math.max(1, Math.floor(Number(plProps.accountLevel) || 1)),
             },
             false
           );
@@ -704,6 +787,7 @@ class MultiplayerClient {
               shopUpgrades: options.shopUpgrades || {},
               deathMessage: options.deathMessage || DEFAULT_DEATH_MESSAGE,
               publicKillAnnounce: Boolean(options.publicKillAnnounce),
+              accountLevel: localAccountLevel,
             }),
             { reliable: true, receivers: 'masterClient' }
           );
@@ -962,6 +1046,12 @@ class MultiplayerClient {
 
   updateDeathMessage(deathMessage, publicKillAnnounce) {
     if (!this.client?.isInRoom || !this.client.room) return;
+    try {
+      this.client.setPlayerProperties({
+        deathMessage: deathMessage || DEFAULT_DEATH_MESSAGE,
+        publicKillAnnounce: Boolean(publicKillAnnounce),
+      });
+    } catch {}
     if (this.client.room.isMasterClient && this._hostSim) {
       this._hostSim.updatePlayerDeathMessage(this._hostSim.localId, deathMessage, publicKillAnnounce);
       return;
@@ -970,6 +1060,26 @@ class MultiplayerClient {
       this.client.sendEvent(
         EV_DEATH_MSG,
         encodeJsonBytes({ deathMessage, publicKillAnnounce }),
+        { reliable: true, receivers: 'masterClient' }
+      );
+    } catch {}
+  }
+
+  updateAccountLevel(accountLevel) {
+    if (!this.client?.isInRoom || !this.client.room) return;
+    const safeLevel = Math.max(1, Math.min(200, Math.floor(Number(accountLevel) || 1)));
+    try {
+      this.client.setPlayerProperties({ accountLevel: safeLevel });
+    } catch {}
+    if (this.client.room.isMasterClient && this._hostSim) {
+      this._hostSim.updatePlayerAccountLevel(this._hostSim.localId, safeLevel);
+      this._broadcastStateNow(false);
+      return;
+    }
+    try {
+      this.client.sendEvent(
+        EV_ACCOUNT_LEVEL,
+        encodeJsonBytes({ accountLevel: safeLevel }),
         { reliable: true, receivers: 'masterClient' }
       );
     } catch {}

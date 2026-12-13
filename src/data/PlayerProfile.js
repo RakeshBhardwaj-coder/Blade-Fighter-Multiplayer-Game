@@ -103,13 +103,13 @@ export function normalizeAndReconcileProfile(rawProfile) {
     unlockedFaces,
     unlockedEyes,
     unlockedEmojis,
+    unlockedTaunts: Array.from(new Set(['better_luck', 'too_slow', 'blade_win', ...(Array.isArray(parsed.unlockedTaunts) ? parsed.unlockedTaunts : [])])),
     purchasedCustomization,
     unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? Array.from(new Set(parsed.unlockedAchievements)) : [],
     adProgress: parsed.adProgress && typeof parsed.adProgress === 'object' ? parsed.adProgress : {},
     shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },
     customFace: { ...base.customFace, ...(parsed.customFace || {}) },
     deathMessage: sanitizeDeathMessage(parsed.deathMessage),
-    publicKillAnnounce: Boolean(parsed.publicKillAnnounce),
     settings: { ...base.settings, ...(parsed.settings || {}) },
     coinTransactions: Array.isArray(parsed.coinTransactions) ? parsed.coinTransactions.slice(0, 60) : [],
   };
@@ -152,13 +152,13 @@ function createEmptyProfileSkeleton() {
     unlockedFaces: [...STARTER_UNLOCKED_FACES],
     unlockedEyes: [...STARTER_UNLOCKED_EYES],
     unlockedEmojis: [...STARTER_UNLOCKED_EMOJIS],
+    unlockedTaunts: ['better_luck', 'too_slow', 'blade_win'],
     purchasedCustomization: { faces: [], eyes: [], emojis: [] },
     adProgress: {},
     shopUpgrades: { forge: 0, blades: 0, boots: 0, crit: 0 },
     customFace: { ...DEFAULT_CUSTOM_FACE_CONFIG },
     unlockedAchievements: [],
     deathMessage: DEFAULT_DEATH_MESSAGE,
-    publicKillAnnounce: false,
     coinTransactions: [],
     settings: {
       musicEnabled: true,
@@ -207,6 +207,7 @@ export async function loadPlayerProfile() {
         unlockedFaces: Array.from(new Set([...base.unlockedFaces, ...(parsed.unlockedFaces || [])])),
         unlockedEyes: Array.from(new Set([...base.unlockedEyes, ...(parsed.unlockedEyes || [])])),
         unlockedEmojis: Array.from(new Set([...base.unlockedEmojis, ...(parsed.unlockedEmojis || [])])),
+        unlockedTaunts: Array.from(new Set([...(base.unlockedTaunts || ['better_luck', 'too_slow', 'blade_win']), ...(parsed.unlockedTaunts || [])])),
         unlockedAchievements: Array.from(new Set([...(base.unlockedAchievements || []), ...(parsed.unlockedAchievements || [])])),
       });
       merged.customName = Boolean(parsed.customName || !/^Blade\d{3}$/.test(merged.username));

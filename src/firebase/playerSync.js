@@ -143,6 +143,7 @@ function buildPlayerDocPayload(profile, uid, existingDocData = null, { isCreate 
     unlockedFaces: Array.from(new Set(clean.unlockedFaces || [0])).slice(0, 50),
     unlockedEyes: Array.from(new Set(clean.unlockedEyes || [11])).slice(0, 30),
     unlockedEmojis: Array.from(new Set(clean.unlockedEmojis || [0])).slice(0, 35),
+    unlockedTaunts: Array.from(new Set(['better_luck', 'too_slow', 'blade_win', ...(clean.unlockedTaunts || [])])).slice(0, 30),
     purchasedCustomization: {
       faces: Array.from(new Set(clean.purchasedCustomization?.faces || [])).slice(0, 50),
       eyes: Array.from(new Set(clean.purchasedCustomization?.eyes || [])).slice(0, 30),
@@ -158,7 +159,6 @@ function buildPlayerDocPayload(profile, uid, existingDocData = null, { isCreate 
     customFace: clean.customFace && typeof clean.customFace === 'object' ? clean.customFace : {},
     unlockedAchievements: Array.from(new Set(clean.unlockedAchievements || [])).slice(0, 60),
     deathMessage: sanitizeDeathMessage(clean.deathMessage).slice(0, 64),
-    publicKillAnnounce: Boolean(clean.publicKillAnnounce),
     settings: clean.settings && typeof clean.settings === 'object' ? clean.settings : {},
     createdAt: isCreate ? serverTimestamp() : prev?.createdAt || serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -1071,6 +1071,28 @@ export function subscribeLeaderboard(metric = 'accountLevel', limitCount = 25, o
     (err) => {
       if (isPermissionDeniedError(err)) {
         console.warn('Leaderboard Permission Notice:', buildFirestoreErrorInfo(err, OperationType.LIST, 'leaderboard'));
+      }
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeCloudPlayerLevel(uid, onLevelUpdate, onError) {
+  if (!uid) return () => {};
+  const playerRef = doc(db, 'players', uid);
+  return onSnapshot(
+    playerRef,
+    (snapshot) => {
+      if (!snapshot.exists()) return;
+      const data = snapshot.data() || {};
+      const xp = Math.max(0, Math.floor(Number(data.xp || 0)));
+      const derivedLevel = computeLevelState(xp).level;
+      const accountLevel = Math.max(1, Math.min(200, Math.floor(Number(data.accountLevel || derivedLevel))));
+      onLevelUpdate?.({ xp, accountLevel });
+    },
+    (err) => {
+      if (isPermissionDeniedError(err)) {
+        console.warn('Player Level Sync Notice:', buildFirestoreErrorInfo(err, OperationType.GET, `players/${uid}`));
       }
       onError?.(err);
     }

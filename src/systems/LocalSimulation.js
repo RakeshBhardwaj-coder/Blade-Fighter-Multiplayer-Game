@@ -11,7 +11,7 @@ import {
   computeLoadoutBonuses,
   getKillStreakMeta,
 } from '../data/gameConfig.js';
-import { DEFAULT_DEATH_MESSAGE } from '../utils/sanitize.js';
+import { DEFAULT_DEATH_MESSAGE, sanitizeDeathMessage } from '../utils/sanitize.js';
 
 const SHIELD_DURATION = 7.0;
 const SPEED_BOOST_DURATION = 4.0;
@@ -31,6 +31,7 @@ export class LocalSimulation {
     shopUpgrades,
     deathMessage,
     publicKillAnnounce,
+    accountLevel = 1,
     localId,
     isNetworkHost = false,
     roomCode = '',
@@ -114,6 +115,7 @@ export class LocalSimulation {
         shopUpgrades: this.shopUpgrades,
         deathMessage: deathMessage || DEFAULT_DEATH_MESSAGE,
         publicKillAnnounce: Boolean(publicKillAnnounce),
+        accountLevel: Math.max(1, Math.min(200, Math.floor(Number(accountLevel) || 1))),
         x: localSpawn.x,
         y: localSpawn.y,
       });
@@ -152,6 +154,7 @@ export class LocalSimulation {
         skinId: ['molten_edge', 'glacial_fang', 'ember_serpent', 'storm_caller'][i % 4],
         deathMessage: ['Too slow!', 'Blade wins!', 'Better luck next time!', 'Skill issue!'][i % 4],
         publicKillAnnounce: false,
+        accountLevel: 2 + ((i * 7 + 3) % 24),
         x: botSpawn.x,
         y: botSpawn.y,
         botSeed: i * 11.3 + 1,
@@ -243,6 +246,7 @@ export class LocalSimulation {
       hp: startSwords,
       maxHp: Math.max(1, startSwords),
       level: 1,
+      accountLevel: Math.max(1, Math.min(200, Math.floor(Number(cfg.accountLevel) || 1))),
       xp: 0,
       xpToNext: 38,
       score: 0,
@@ -278,8 +282,8 @@ export class LocalSimulation {
       shopUpgrades: cfg.isBot ? {} : cfg.shopUpgrades || {},
       weapons: { orbit: startSwords },
       evolutions: new Set(),
-      deathMessage: cfg.deathMessage,
-      publicKillAnnounce: cfg.publicKillAnnounce,
+      deathMessage: sanitizeDeathMessage(cfg.deathMessage),
+      publicKillAnnounce: Boolean(cfg.publicKillAnnounce),
       hitCooldowns: new Map(),
       attackTimers: { shadow: 0 },
       isMoving: false,
@@ -352,6 +356,18 @@ export class LocalSimulation {
       if (cfg.characterId) existing.characterId = cfg.characterId;
       if (cfg.colorTheme !== undefined) existing.colorTheme = cfg.colorTheme;
       if (cfg.skinId) existing.skinId = cfg.skinId;
+      if (cfg.accountLevel !== undefined) {
+        existing.accountLevel = Math.max(1, Math.min(200, Math.floor(Number(cfg.accountLevel) || 1)));
+      }
+      const existingMeta = this.playerMeta.get(playerId);
+      if (existingMeta) {
+        if (typeof cfg.deathMessage === 'string' && cfg.deathMessage.trim()) {
+          existingMeta.deathMessage = sanitizeDeathMessage(cfg.deathMessage);
+        }
+        if (cfg.publicKillAnnounce !== undefined) {
+          existingMeta.publicKillAnnounce = Boolean(cfg.publicKillAnnounce);
+        }
+      }
       existing.isHost = Boolean(isHost);
       existing.isBot = false;
       return;
@@ -381,6 +397,7 @@ export class LocalSimulation {
       shopUpgrades: cfg.shopUpgrades || {},
       deathMessage: cfg.deathMessage || DEFAULT_DEATH_MESSAGE,
       publicKillAnnounce: Boolean(cfg.publicKillAnnounce),
+      accountLevel: Math.max(1, Math.min(200, Math.floor(Number(cfg.accountLevel) || 1))),
       x: spawn.x,
       y: spawn.y,
     });
@@ -395,8 +412,14 @@ export class LocalSimulation {
   updatePlayerDeathMessage(playerId, deathMessage, publicKillAnnounce) {
     const meta = this.playerMeta.get(playerId);
     if (!meta) return;
-    if (typeof deathMessage === 'string') meta.deathMessage = deathMessage;
+    if (typeof deathMessage === 'string') meta.deathMessage = sanitizeDeathMessage(deathMessage);
     if (publicKillAnnounce !== undefined) meta.publicKillAnnounce = Boolean(publicKillAnnounce);
+  }
+
+  updatePlayerAccountLevel(playerId, accountLevel) {
+    const p = this.players.get(playerId);
+    if (!p) return;
+    p.accountLevel = Math.max(1, Math.min(200, Math.floor(Number(accountLevel) || 1)));
   }
 
   updateRoomMeta({ roomCode, hostId, maxPlayers, isPrivate } = {}) {
@@ -411,7 +434,7 @@ export class LocalSimulation {
     if (isPrivate !== undefined) this.isPrivate = Boolean(isPrivate);
   }
 
-  updateDemoLoadout({ username, characterId, colorTheme, skinId, mapId } = {}) {
+  updateDemoLoadout({ username, characterId, colorTheme, skinId, mapId, accountLevel } = {}) {
     if (!this.isDemo) return;
     if (mapId) this.mapId = mapId;
     const p = this.players.get(this.localId);
@@ -422,6 +445,9 @@ export class LocalSimulation {
     if (characterId) p.characterId = characterId;
     if (colorTheme !== undefined) p.colorTheme = colorTheme;
     if (skinId) p.skinId = skinId;
+    if (accountLevel !== undefined) {
+      p.accountLevel = Math.max(1, Math.min(200, Math.floor(Number(accountLevel) || 1)));
+    }
 
     const loadout = computeLoadoutBonuses(p.characterId, p.skinId, this.shopUpgrades);
     p.swordSizeMult = loadout.swordSizeMult || 1.0;
@@ -1897,6 +1923,7 @@ export class LocalSimulation {
       totalKills: attacker.kills || 1,
       title: streak.title,
       tier: streak.tier,
+      taunt: opts.taunt || '',
       rewardScore: opts.rewardScore || 0,
       rewardCoins: opts.rewardCoins || 0,
       x: Math.round(opts.x ?? attacker.x ?? 0),
@@ -2062,6 +2089,7 @@ export class LocalSimulation {
       }
       victim.respawnTimer = Number((2 + Math.random() * 3).toFixed(2));
       let streak = null;
+      const msg = (attacker && attackerMeta?.deathMessage) || DEFAULT_DEATH_MESSAGE;
       if (attacker && attacker.id !== victim.id) {
         const rewardScore = wasKing ? 500 : 250;
         const rewardCoins = wasKing ? 45 : 20;
@@ -2092,6 +2120,7 @@ export class LocalSimulation {
           isPvp: true,
           isKing: wasKing,
           isBoss: false,
+          taunt: msg,
           rewardScore,
           rewardCoins,
           x: victim.x,
@@ -2105,7 +2134,6 @@ export class LocalSimulation {
         this._spawnOrb(i < 2 ? 'coin_large' : 'coin', victim.x + (Math.random() - 0.5) * 70, victim.y + (Math.random() - 0.5) * 70, i < 2 ? 15 : 6);
       }
 
-      const msg = attackerMeta?.deathMessage || DEFAULT_DEATH_MESSAGE;
       this.fxQueue.push({
         t: 'kill_feed',
         killerId: attacker?.id || '',
@@ -2115,6 +2143,7 @@ export class LocalSimulation {
         isKing: wasKing,
         badge: streak?.combo >= 2 || streak?.isFirstBlood || wasKing ? streak?.title : '',
         msg: attackerMeta?.publicKillAnnounce ? msg : '',
+        taunt: msg,
       });
 
       this.fxQueue.push({
@@ -2124,7 +2153,8 @@ export class LocalSimulation {
         isLocal: victim.id === this.localId,
         victimId: victim.id,
         killerId: attacker?.id || '',
-        taunt: 'Too slow!',
+        isPvp: Boolean(attacker && attacker.id !== victim.id),
+        taunt: msg,
       });
 
       if (!victim.isBot && !this.isDemo) {
@@ -3157,7 +3187,7 @@ export class LocalSimulation {
       isLocal: p.id === this.localId,
       victimId: p.id,
       killerId: enemy?.id || '',
-      taunt: 'Too slow!',
+      taunt: enemy?.isBoss ? 'Bow to the Boss!' : `Outbladed by ⚔${enemy?.swordCount || 1}!`,
     });
 
     if (!p.isBot && !this.isDemo) {
@@ -3241,6 +3271,7 @@ export class LocalSimulation {
         hp: p.hp || 0,
         maxHp: p.maxHp || 1,
         level: p.level || 1,
+        accountLevel: Math.max(1, Math.min(200, Math.floor(Number(p.accountLevel) || 1))),
         xp: Math.round(p.xp || 0),
         xpToNext: Math.round(p.xpToNext || 38),
         score: Math.round(p.score || 0),

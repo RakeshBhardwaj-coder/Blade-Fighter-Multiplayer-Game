@@ -60,13 +60,13 @@ service cloud.firestore {
         'unlockedFaces',
         'unlockedEyes',
         'unlockedEmojis',
+        'unlockedTaunts',
         'purchasedCustomization',
         'adProgress',
         'shopUpgrades',
         'customFace',
         'unlockedAchievements',
         'deathMessage',
-        'publicKillAnnounce',
         'settings',
         'createdAt',
         'updatedAt'
@@ -100,13 +100,13 @@ service cloud.firestore {
         'unlockedFaces',
         'unlockedEyes',
         'unlockedEmojis',
+        'unlockedTaunts',
         'purchasedCustomization',
         'adProgress',
         'shopUpgrades',
         'customFace',
         'unlockedAchievements',
         'deathMessage',
-        'publicKillAnnounce',
         'settings',
         'createdAt',
         'updatedAt'
@@ -140,13 +140,13 @@ service cloud.firestore {
       data.unlockedFaces is list && data.unlockedFaces.size() <= 50 &&
       data.unlockedEyes is list && data.unlockedEyes.size() <= 30 &&
       data.unlockedEmojis is list && data.unlockedEmojis.size() <= 35 &&
+      data.unlockedTaunts is list && data.unlockedTaunts.size() <= 30 &&
       data.purchasedCustomization is map &&
       data.adProgress is map &&
       data.shopUpgrades is map &&
       data.customFace is map &&
       data.unlockedAchievements is list && data.unlockedAchievements.size() <= 60 &&
       isValidShortStr(data.deathMessage, 0, 64) &&
-      data.publicKillAnnounce is bool &&
       data.settings is map;
     }
 
@@ -307,13 +307,13 @@ service cloud.firestore {
           'unlockedFaces',
           'unlockedEyes',
           'unlockedEmojis',
+          'unlockedTaunts',
           'purchasedCustomization',
           'adProgress',
           'shopUpgrades',
           'customFace',
           'unlockedAchievements',
           'deathMessage',
-          'publicKillAnnounce',
           'settings',
           'updatedAt'
         ]);

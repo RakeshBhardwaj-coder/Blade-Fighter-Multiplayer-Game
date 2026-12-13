@@ -466,7 +466,7 @@ export const SWORD_SKINS = [
     id: 'seafoam_rune',
     tier: 7,
     name: 'Seafoam Rune Edge',
-    icon: 'Sparkles',
+    icon: 'Zap',
     spriteCell: { row: 2, col: 3 },
     bladeColor: 0x5eead4,
     edgeColor: 0x2dd4bf,
@@ -556,7 +556,7 @@ export const SWORD_SKINS = [
     id: 'void_cleaver',
     tier: 13,
     name: 'Amethyst Rune',
-    icon: 'Sparkles',
+    icon: 'Award',
     spriteCell: { row: 0, col: 3 },
     bladeColor: 0xd8b4fe,
     edgeColor: 0xa855f7,
@@ -616,7 +616,7 @@ export const SWORD_SKINS = [
     id: 'astral_nova',
     tier: 17,
     name: 'Astral Nova Blade',
-    icon: 'Sparkles',
+    icon: 'Flame',
     spriteCell: { row: 3, col: 2 },
     bladeColor: 0xe9d5ff,
     edgeColor: 0x818cf8,
@@ -705,7 +705,7 @@ export const SHOP_UPGRADES = [
   {
     id: 'crit',
     name: 'Crit Power',
-    icon: 'Sparkles',
+    icon: 'Zap',
     maxLevel: 5,
     statBadge: '+6%',
     coinCosts: [220, 700, 1700, 4000, 8500],
@@ -737,12 +737,12 @@ export function computeLoadoutBonuses(characterId, skinId, shopUpgrades = {}) {
 export const WEAPON_TYPES = [
   { id: 'orbit', name: 'Orbiting Blades', short: 'Orbit', icon: 'Swords', color: '#F97316', stat: '360° Ring' },
   { id: 'fire', name: 'Fire Blades', short: 'Burn', icon: 'Flame', color: '#EF4444', stat: '+Burn DoT' },
-  { id: 'shadow', name: 'Shadow Blades', short: 'Shadow', icon: 'Sparkles', color: '#A855F7', stat: '+Crit Blink' },
+  { id: 'shadow', name: 'Shadow Blades', short: 'Shadow', icon: 'Zap', color: '#A855F7', stat: '+Crit Blink' },
 ];
 
 export const WEAPON_EVOLUTIONS = [
   { id: 'inferno_halo', name: 'Inferno Halo', requires: ['orbit', 'fire'], icon: 'Flame', color: '#FB923C', stat: '+25% DMG' },
-  { id: 'phantom_tempest', name: 'Phantom Tempest', requires: ['orbit', 'shadow'], icon: 'Sparkles', color: '#C084FC', stat: '+Crit' },
+  { id: 'phantom_tempest', name: 'Phantom Tempest', requires: ['orbit', 'shadow'], icon: 'Zap', color: '#C084FC', stat: '+Crit' },
 ];
 
 export const UPGRADE_POOL = [
@@ -817,3 +817,14 @@ export function getRankMeta(score = 0, bossKills = 0) {
 export function getGratitudeTitle(score, bossKills = 0) {
   return getRankMeta(score, bossKills).name;
 }
+
+export const TAUNT_OPTIONS = [
+  { id: 'better_luck', text: 'Better luck next time!', coinCost: 0 },
+  { id: 'too_slow', text: 'Too slow!', coinCost: 0 },
+  { id: 'blade_win', text: 'Blade Win!', coinCost: 0 },
+  { id: 'see_you', text: 'See you again!', coinCost: 150 },
+  { id: 'skill_issue', text: 'Skill issue!', coinCost: 300 },
+  { id: 'try_harder', text: 'Try harder!', coinCost: 500 },
+  { id: 'your_turn', text: 'Your turn to die!', coinCost: 750 },
+];
+

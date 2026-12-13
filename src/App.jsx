@@ -4,7 +4,6 @@ import {
   Map as MapIcon,
   Play,
   Smile,
-  Sparkles,
   Swords,
   Trophy,
   Tv,
@@ -49,6 +48,7 @@ import {
   initFirebaseAuthSession,
   loadAndMergeCloudProfile,
   scheduleCloudProfileSync,
+  subscribeCloudPlayerLevel,
 } from './firebase/playerSync.js';
 import { multiplayerClient } from './multiplayer/MultiplayerClient.js';
 import {
@@ -62,7 +62,7 @@ import {
   setCachedCustomFaceDataUrl,
 } from './systems/FaceCustomizer.js';
 import { LocalSimulation } from './systems/LocalSimulation.js';
-import { sanitizeUsername } from './utils/sanitize.js';
+import { DEFAULT_DEATH_MESSAGE, sanitizeUsername } from './utils/sanitize.js';
 
 function pickRandomMapId() {
   return ARENA_MAPS[Math.floor(Math.random() * ARENA_MAPS.length)]?.id || 'deep_moss';
@@ -100,8 +100,7 @@ export default function App() {
   const [hasAdblock, setHasAdblock] = useState(false);
   const [sdkMuted, setSdkMuted] = useState(false);
   const [inviteToast, setInviteToast] = useState('');
-  const [respawnCount, setRespawnCount] = useState(0);
-  const [adCooldownUntil, setAdCooldownUntil] = useState(0);
+  const [matchDeathCount, setMatchDeathCount] = useState(0);
   const [nameInput, setNameInput] = useState(() => createDefaultProfile().username);
   const [entryPhaseBanner, setEntryPhaseBanner] = useState(null);
   const [loadingStage, setLoadingStage] = useState('Connecting to Arena...');
@@ -146,6 +145,7 @@ export default function App() {
     }
 
     const startMap = profileRef.current.selectedMap || selectedMap || 'deep_moss';
+    const startAccountLevel = computeLevelState(profileRef.current.xp || 0).level;
     demoSimRef.current = new LocalSimulation({
       mode: 'demo',
       mapId: startMap,
@@ -154,6 +154,7 @@ export default function App() {
       colorTheme: colorThemeRef.current,
       skinId: profileRef.current.selectedSkin,
       shopUpgrades: profileRef.current.shopUpgrades,
+      accountLevel: startAccountLevel,
       onFx: (batch) => demoSceneRef.current?.handleFxBatch(batch),
     });
 
@@ -170,9 +171,37 @@ export default function App() {
       colorTheme: activeColorTheme,
       skinId: profile.selectedSkin,
       mapId: activeMenuMapId,
+      accountLevel: levelState.level,
     });
     demoSceneRef.current?.setMap?.(activeMenuMapId);
-  }, [screen, profile.username, profile.selectedCharacter, activeColorTheme, profile.selectedSkin, activeMenuMapId]);
+  }, [screen, profile.username, profile.selectedCharacter, activeColorTheme, profile.selectedSkin, activeMenuMapId, levelState.level]);
+
+  // Automatically update displayed level in gameplay & multiplayer whenever saved level updates
+  useEffect(() => {
+    const savedLevel = levelState.level;
+    demoSimRef.current?.updatePlayerAccountLevel?.(demoSimRef.current.localId, savedLevel);
+    localSimRef.current?.updatePlayerAccountLevel?.(localSimRef.current.localId, savedLevel);
+    if (screen === 'playing' && isMultiplayer) {
+      multiplayerClient.updateAccountLevel?.(savedLevel);
+    }
+  }, [levelState.level, screen, isMultiplayer]);
+
+  // Keep saved level synchronized with Firebase in real time
+  useEffect(() => {
+    const uid = authUser?.uid;
+    if (!uid) return undefined;
+    return subscribeCloudPlayerLevel(uid, ({ xp: cloudXp }) => {
+      const cur = profileRef.current;
+      if (!cur || cur.uid !== uid) return;
+      if (cloudXp > (cur.xp || 0)) {
+        const nextLevel = computeLevelState(cloudXp).level;
+        const nextProfile = { ...cur, xp: cloudXp, accountLevel: nextLevel };
+        profileRef.current = nextProfile;
+        setProfile(nextProfile);
+        savePlayerProfile(nextProfile);
+      }
+    });
+  }, [authUser?.uid]);
 
   useEffect(() => {
     if (demoSimRef.current) {
@@ -201,9 +230,12 @@ export default function App() {
       cancelRespawnCountdown();
       clearDeathDelay();
       setDeathData(null);
+      if (!payload?.isMatchEnd && payload?.canRespawn !== false) {
+        setMatchDeathCount((prev) => prev + 1);
+      }
       setKillerSpotlight({ ...payload, key: `${Date.now()}_${Math.random()}` });
       sceneRef.current?.setSpectateTarget?.(payload?.killerId || null);
-      sceneRef.current?.showKillerTaunt?.(payload?.killerId, 'Too slow!');
+      sceneRef.current?.showKillerTaunt?.(payload?.killerId, payload?.deathMessage || DEFAULT_DEATH_MESSAGE);
 
       deathRevealTimerRef.current = setTimeout(() => {
         deathRevealTimerRef.current = null;
@@ -294,6 +326,7 @@ export default function App() {
           shopUpgrades: loadedProfile.shopUpgrades,
           deathMessage: loadedProfile.deathMessage,
           publicKillAnnounce: loadedProfile.publicKillAnnounce,
+          accountLevel: computeLevelState(loadedProfile.xp || 0).level,
         });
         if (!room) {
           setInviteToast(multiplayerClient.lastError || 'Friend room is full or no longer available.');
@@ -304,6 +337,7 @@ export default function App() {
         boostRef.current = false;
         cancelRespawnCountdown();
         clearDeathDelay();
+        setMatchDeathCount(0);
         setDeathData(null);
         setPaused(false);
         setKillFeed([]);
@@ -361,6 +395,7 @@ export default function App() {
             shopUpgrades: loaded.shopUpgrades,
             deathMessage: loaded.deathMessage,
             publicKillAnnounce: loaded.publicKillAnnounce,
+            accountLevel: computeLevelState(loaded.xp || 0).level,
             mode: 'battle_arena',
             mapId: randomMap,
           });
@@ -658,6 +693,7 @@ export default function App() {
     shopUpgrades: profile.shopUpgrades,
     deathMessage: profile.deathMessage,
     publicKillAnnounce: profile.publicKillAnnounce,
+    accountLevel: computeLevelState(profileRef.current.xp || 0).level,
     mode: 'battle_arena',
     mapId,
   });
@@ -673,8 +709,7 @@ export default function App() {
       setPaused(false);
       setKillFeed([]);
       setKillConfirm(null);
-      setRespawnCount(0);
-      setAdCooldownUntil(0);
+      setMatchDeathCount(0);
 
       localSimRef.current = new LocalSimulation({
         mode: 'solo',
@@ -686,6 +721,7 @@ export default function App() {
         shopUpgrades: profile.shopUpgrades,
         deathMessage: profile.deathMessage,
         publicKillAnnounce: profile.publicKillAnnounce,
+        accountLevel: computeLevelState(profileRef.current.xp || 0).level,
         onFx: (batch) => sceneRef.current?.handleFxBatch(batch),
         onLevelUp: (payload) => {
           soundEngine.play('levelUp');
@@ -785,8 +821,7 @@ export default function App() {
       setPaused(false);
       setKillFeed([]);
       setKillConfirm(null);
-      setRespawnCount(0);
-      setAdCooldownUntil(0);
+      setMatchDeathCount(0);
       setActiveModal(null);
       setScreen('playing');
       syncRoomToSdk();
@@ -889,8 +924,7 @@ export default function App() {
     setPaused(false);
     setKillConfirm(null);
     setAdNotice('');
-    setRespawnCount(0);
-    setAdCooldownUntil(0);
+    setMatchDeathCount(0);
     setScreen('menu');
   };
 
@@ -941,8 +975,7 @@ export default function App() {
       setPaused(false);
       setKillFeed([]);
       setKillConfirm(null);
-      setRespawnCount(0);
-      setAdCooldownUntil(0);
+      setMatchDeathCount(0);
       setActiveModal('room');
       setScreen('playing');
       syncRoomToSdk();
@@ -1000,38 +1033,10 @@ export default function App() {
     }
   };
 
-  const respawnCoinCost =
-    40 + respawnCount * 35 + Math.floor((deathData?.survivalTime || hud?.matchTime || 0) / 45) * 15;
-
-  const handleRespawnOrRetry = async ({ viaAd = false } = {}) => {
-    soundEngine.play('click');
-    respawnSeqRef.current += 1;
-    const seqId = respawnSeqRef.current;
-
-    const survivalSec = Math.max(deathData?.survivalTime || 0, hud?.matchTime || 0);
-    const nextRespawns = respawnCount + 1;
-    setRespawnCount(nextRespawns);
-    if (viaAd) {
-      const waitSec = Math.min(90, nextRespawns * 25 + Math.floor(survivalSec / 60) * 15);
-      setAdCooldownUntil(Date.now() + waitSec * 1000);
-    }
+  const executeAutoRespawn = useCallback(async () => {
     clearDeathDelay();
     setDeathData(null);
     setAdNotice('');
-
-    if (localSimRef.current) {
-      localSimRef.current.paused = false;
-    }
-
-    // Run live 3, 2, 1 countdown in the game before the character respawns back in
-    for (const beat of [3, 2, 1]) {
-      if (respawnSeqRef.current !== seqId) return;
-      setRespawnCountdown(beat);
-      soundEngine.play('countdown');
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-
-    if (respawnSeqRef.current !== seqId) return;
     setRespawnCountdown(null);
     soundEngine.play('levelUp');
 
@@ -1057,30 +1062,24 @@ export default function App() {
     const randomMap = pickRandomMapId();
     setSelectedMap(randomMap);
     startLocalOnlineFallback(randomMap);
-  };
+  }, [clearDeathDelay, isMultiplayer, startLocalOnlineFallback]);
 
-  const handleWatchAdRespawn = () => {
-    if (Date.now() < adCooldownUntil) return;
+  const handleDeathOptionalAd = () => {
     soundEngine.play('click');
     triggerRewardedAd(
-      'Watch video to respawn in the same arena',
-      () => {
-        handleRespawnOrRetry({ viaAd: true });
+      '+250 Bonus Coins',
+      async () => {
+        const res = await executeVerifiedRewardClaim({
+          profile: profileRef.current,
+          rewardType: 'ad_coins_250',
+        });
+        if (applyProgressionOutcome(res, '+250 Bonus Coins!')) {
+          soundEngine.play('coin');
+        }
+        await executeAutoRespawn();
       },
-      'Reward Claimed: Back in the Arena!'
+      '+250 Coins Added!'
     );
-  };
-
-  const handleCoinRespawn = async () => {
-    if (profileRef.current.coins < respawnCoinCost) return;
-    const res = await executeVerifiedPurchase({
-      profile: profileRef.current,
-      kind: 'respawn',
-      respawnCount,
-      survivalTime: deathData?.survivalTime || hud?.matchTime || 0,
-    });
-    if (!applyProgressionOutcome(res)) return;
-    handleRespawnOrRetry({ viaAd: false });
   };
 
   const isMuted = sdkMuted || (!profile.settings.musicEnabled && !profile.settings.sfxEnabled);
@@ -1198,8 +1197,48 @@ export default function App() {
 
             {/* Main Menu Overlay: Clean Logo at Top, Unobstructed Live Arena Center, Dock at Bottom */}
             <main className="relative z-10 w-full flex-1 max-w-xl md:max-w-2xl mx-auto px-3 sm:px-5 pb-3 sm:pb-5 [@media(max-height:680px)]:pb-2.5 flex flex-col justify-between items-center text-center pointer-events-none">
-              <div className="w-full flex flex-col items-center pt-1 sm:pt-2 [@media(max-height:680px)]:pt-0.5 shrink-0">
-                <BladeFightLogo />
+              <div className="w-full flex flex-col items-center pt-1.5 sm:pt-2.5 [@media(max-height:680px)]:pt-1 shrink-0">
+                <div className="animate-cartoon-title relative inline-flex items-center justify-center rounded-[1.5rem] sm:rounded-[2rem] border-[3px] border-[#101521] bg-gradient-to-b from-[#2F4473] via-[#223257] to-[#16213B] px-5 py-2 sm:px-8 sm:py-3 [@media(max-height:660px)]:px-4 [@media(max-height:660px)]:py-1.5 shadow-[inset_0_3px_0_rgba(255,255,255,0.28),inset_0_-4px_0_rgba(9,13,22,0.55),0_7px_0_#090D16,0_14px_28px_rgba(0,0,0,0.55)] ring-2 ring-inset ring-[#FFD426]/25">
+                  {/* Top glossy comic highlight */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-6 sm:inset-x-8 top-1 h-1.5 rounded-full bg-white/15"
+                  />
+                  {/* Subtle warm center glow behind title */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-1 rounded-[1.25rem] sm:rounded-[1.75rem] bg-[radial-gradient(ellipse_at_center,rgba(255,142,43,0.18)_0%,transparent_72%)]"
+                  />
+                  {/* Left & right arcade side bumper accents */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-2 sm:-left-2.5 top-1/2 -translate-y-1/2 w-2.5 sm:w-3 h-6 sm:h-8 rounded-lg bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#EA580C] border-[2.5px] border-[#101521] shadow-[0_2px_0_#090D16]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-2 sm:-right-2.5 top-1/2 -translate-y-1/2 w-2.5 sm:w-3 h-6 sm:h-8 rounded-lg bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#EA580C] border-[2.5px] border-[#101521] shadow-[0_2px_0_#090D16]"
+                  />
+                  {/* 4 corner cartoon brass rivets */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 left-2 sm:top-2 sm:left-2.5 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-gradient-to-b from-[#FFF59D] to-[#F59E0B] border border-[#101521]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 right-2 sm:top-2 sm:right-2.5 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-gradient-to-b from-[#FFF59D] to-[#F59E0B] border border-[#101521]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-1.5 left-2 sm:bottom-2 sm:left-2.5 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-gradient-to-b from-[#FFF59D] to-[#F59E0B] border border-[#101521]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-1.5 right-2 sm:bottom-2 sm:right-2.5 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-gradient-to-b from-[#FFF59D] to-[#F59E0B] border border-[#101521]"
+                  />
+                  <div className="relative z-10">
+                    <BladeFightLogo />
+                  </div>
+                </div>
               </div>
 
               {/* Center Viewing Window: Unobstructed Live Preview Arena */}
@@ -1534,13 +1573,12 @@ export default function App() {
         <DeathScreen
           deathData={deathData}
           bestScore={profile.bestScore}
-          coins={profile.coins}
-          respawnCoinCost={respawnCoinCost}
-          adCooldownUntil={adCooldownUntil}
+          deathCount={matchDeathCount}
+          autoRespawnPaused={adLoading || Boolean(adPreview)}
           hasAdblock={hasAdblock}
           adNotice={adNotice}
-          onRespawnWithAd={handleWatchAdRespawn}
-          onRespawnWithCoins={handleCoinRespawn}
+          onAutoRespawn={executeAutoRespawn}
+          onWatchAdForCoins={handleDeathOptionalAd}
           onPlayAgain={handlePlayOnline}
           onLeaveArena={handleLeaveMatch}
         />
@@ -1621,6 +1659,29 @@ export default function App() {
               setCustomFacePreview(null);
               demoSceneRef.current?.setCustomFaceTexture?.(null, false);
               renderAndCacheCustomFaceDataUrl(nextCustomFace);
+            }
+          }}
+          onSaveTaunt={(tauntText) => {
+            const nextProfile = { ...profileRef.current, deathMessage: tauntText };
+            updateProfile(nextProfile);
+            localSimRef.current?.updatePlayerDeathMessage?.(localSimRef.current.localId, tauntText, false);
+            multiplayerClient.updateDeathMessage(tauntText, false);
+            soundEngine.play('click');
+            handleBanner(`Equipped Taunt: "${tauntText}"`);
+          }}
+          onPurchaseTaunt={async (taunt) => {
+            const prev = profileRef.current;
+            if ((prev.coins || 0) < taunt.coinCost) return;
+            const res = await executeVerifiedPurchase({
+              profile: prev,
+              kind: 'catalog_item',
+              category: 'taunt',
+              itemId: taunt.id,
+            });
+            if (applyProgressionOutcome(res, `Taunt Unlocked! +${res.xpAwarded || 0} XP`)) {
+              soundEngine.play('levelUp');
+              localSimRef.current?.updatePlayerDeathMessage?.(localSimRef.current.localId, taunt.text, false);
+              multiplayerClient.updateDeathMessage(taunt.text, false);
             }
           }}
           onClose={() => {
@@ -1730,10 +1791,6 @@ export default function App() {
               },
               ''
             );
-          }}
-          onSaveDeathMessage={(deathMessage, publicKillAnnounce) => {
-            updateProfile({ ...profile, deathMessage, publicKillAnnounce });
-            multiplayerClient.updateDeathMessage(deathMessage, publicKillAnnounce);
           }}
           onOpenShop={() => {
             setAdNotice('');
@@ -1916,9 +1973,6 @@ export default function App() {
                   <Swords className="w-12 h-12 text-[#FFFDF7] drop-shadow-[0_3px_0_#101521]" />
                 </div>
               )}
-              <div className="absolute -top-1 -right-2 w-8 h-8 rounded-full bg-[#FFD426] border-[3px] border-[#101521] shadow-[0_3px_0_#090D16] flex items-center justify-center animate-bounce">
-                <Sparkles className="w-4 h-4 text-[#2E1900]" />
-              </div>
             </div>
 
             <div className="flex flex-col items-center">

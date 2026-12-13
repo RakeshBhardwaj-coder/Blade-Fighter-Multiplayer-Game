@@ -6,18 +6,13 @@ import {
   Cloud,
   Copy,
   Crown,
-  Flame,
   History,
   Lock,
   LogIn,
   LogOut,
   Mail,
   ShieldCheck,
-  ShoppingBag,
-  Skull,
   Smile,
-  Sparkles,
-  Star,
   Swords,
   Trophy,
   User,
@@ -26,7 +21,6 @@ import {
 } from 'lucide-react';
 import {
   PROGRESSION_ACHIEVEMENTS,
-  computeCollectionBreakdown,
   computeLevelState,
 } from '../data/ProgressionSystem.js';
 import {
@@ -39,13 +33,11 @@ import {
 import { CoinTreasuryBadge, GoldCoinIcon } from './CoinUI.jsx';
 
 const ACH_ICON_MAP = {
-  Skull,
-  Swords,
   Crown,
   Trophy,
   Smile,
-  ShoppingBag,
-  Star,
+  Swords,
+  Award,
 };
 
 function formatTimeAgo(ts) {
@@ -77,7 +69,6 @@ export default function AccountModal({
   const [loadingTx, setLoadingTx] = useState(false);
 
   const levelState = useMemo(() => computeLevelState(profile?.xp || 0), [profile?.xp]);
-  const collection = useMemo(() => computeCollectionBreakdown(profile), [profile]);
   const isGuest = !authUser || Boolean(authUser.isAnonymous);
   const uid = authUser?.uid || profile?.uid || 'local-guest';
 
@@ -179,10 +170,10 @@ export default function AccountModal({
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-lg sm:text-2xl font-bold text-[#FFFDF7] leading-tight truncate comic-stroke-sm">
-                Warrior Profile
+                Your Profile
               </h2>
               <p className="text-xs text-slate-300 font-bold truncate">
-                Level, Cloud Save &amp; Collection Progress
+                Level, Stats &amp; Cloud Progress
               </p>
             </div>
           </div>
@@ -232,27 +223,29 @@ export default function AccountModal({
           {tab === 'profile' && (
             <>
               {/* Dynamic Level Progress Hero Card */}
-              <div className="cartoon-card !bg-gradient-to-br !from-[#2A3B62] !to-[#1A2540] rounded-3xl p-4 sm:p-5 space-y-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="cartoon-btn-sm w-14 h-14 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] flex flex-col items-center justify-center text-[#2E1900] shrink-0">
-                      <span className="text-[9px] font-black uppercase leading-none">LV</span>
-                      <span className="font-mono-num text-2xl font-black leading-none">{levelState.level}</span>
+              <div className="cartoon-card !bg-gradient-to-br !from-[#2B3E68] !to-[#1A2642] rounded-3xl p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="cartoon-btn-sm w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] flex flex-col items-center justify-center text-[#2E1900] shrink-0">
+                      <span className="text-[9px] font-black uppercase tracking-wider leading-none">LV</span>
+                      <span className="font-mono-num text-2xl sm:text-3xl font-black leading-none">{levelState.level}</span>
                     </div>
-                    <div className="min-w-0">
-                      <div className="font-display text-lg sm:text-xl font-bold text-[#FFFDF7] truncate comic-stroke-sm">
-                        {profile?.username || 'Warrior'}
+                    <div className="min-w-0 space-y-1">
+                      <div className="font-display text-xl sm:text-2xl font-bold text-[#FFFDF7] truncate comic-stroke-sm leading-tight">
+                        {profile?.username || 'Player'}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-300">
-                        <span className="inline-flex items-center gap-1 text-[#34D399]">
-                          <Cloud className="w-3.5 h-3.5" />
-                          {cloudStatus === 'synced'
-                            ? isGuest
-                              ? 'Guest Cloud Sync Active'
-                              : 'Account Synced'
-                            : cloudStatus === 'permission_denied'
-                            ? 'Publish Firestore Rules to Sync'
-                            : 'Local Backup Active'}
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#143025] border border-[#34D399]/40 text-[#34D399]">
+                          <Cloud className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {cloudStatus === 'synced'
+                              ? isGuest
+                                ? 'Guest Cloud Sync Active'
+                                : 'Account Synced'
+                              : cloudStatus === 'permission_denied'
+                              ? 'Publish Firestore Rules'
+                              : 'Local Backup Active'}
+                          </span>
                         </span>
                       </div>
                     </div>
@@ -262,25 +255,24 @@ export default function AccountModal({
                     type="button"
                     onClick={handleCopyUid}
                     title="Copy Player ID"
-                    className="cartoon-well px-2.5 py-1.5 rounded-xl text-[11px] font-mono-num font-bold text-slate-200 hover:border-[#FFD426] flex items-center gap-1.5 cursor-pointer shrink-0"
+                    className="cartoon-well px-3 py-1.5 rounded-xl text-[11px] font-mono-num font-bold text-slate-200 hover:border-[#FFD426] flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
                     <span>ID: {String(uid).slice(0, 8)}</span>
-                    {copiedUid ? <Check className="w-3 h-3 text-[#34D399]" /> : <Copy className="w-3 h-3" />}
+                    {copiedUid ? <Check className="w-3.5 h-3.5 text-[#34D399]" /> : <Copy className="w-3.5 h-3.5" />}
                   </button>
                 </div>
 
                 {/* XP Progress Bar */}
-                <div className="space-y-1.5">
+                <div className="cartoon-well rounded-2xl p-3 space-y-2">
                   <div className="flex items-center justify-between text-xs font-extrabold">
-                    <span className="text-[#FFD426] flex items-center gap-1">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Level {levelState.level} Progress</span>
+                    <span className="text-[#FFD426]">
+                      Level {levelState.level} Progress
                     </span>
-                    <span className="font-mono-num text-slate-200">
+                    <span className="font-mono-num text-slate-100">
                       {levelState.xpIntoLevel.toLocaleString()} / {levelState.xpNeededForNext.toLocaleString()} XP
                     </span>
                   </div>
-                  <div className="cartoon-well w-full h-4 rounded-full p-0.5 overflow-hidden">
+                  <div className="w-full h-3.5 rounded-full bg-[#0C111C] border border-[#101521] p-0.5 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-[#34D399] via-[#FFD426] to-[#FF8A1E] transition-all duration-300"
                       style={{ width: `${Math.max(4, levelState.progressPct)}%` }}
@@ -288,40 +280,24 @@ export default function AccountModal({
                   </div>
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
                     <span>Total XP: {levelState.totalXp.toLocaleString()}</span>
-                    <span>{levelState.xpRemaining.toLocaleString()} XP to Lv. {levelState.level + 1}</span>
+                    <span className="text-[#38BDF8]">{levelState.xpRemaining.toLocaleString()} XP to Lv. {levelState.level + 1}</span>
                   </div>
                 </div>
               </div>
 
-              {/* Player Stats & Collection Value Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="cartoon-card rounded-2xl p-3 text-center">
-                  <Skull className="w-5 h-5 text-rose-400 mx-auto mb-1" />
-                  <div className="font-mono-num text-lg font-black text-[#FFFDF7]">
+              {/* Player Profile Stats: Level & Total Kills only */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="cartoon-card rounded-2xl p-4 text-center flex flex-col items-center justify-center">
+                  <div className="font-mono-num text-2xl sm:text-3xl font-black text-[#FFD426]">
+                    {levelState.level}
+                  </div>
+                  <div className="text-xs font-bold text-slate-300 mt-0.5">Level</div>
+                </div>
+                <div className="cartoon-card rounded-2xl p-4 text-center flex flex-col items-center justify-center">
+                  <div className="font-mono-num text-2xl sm:text-3xl font-black text-[#FFFDF7]">
                     {Number(profile?.totalKills || 0).toLocaleString()}
                   </div>
-                  <div className="text-[11px] font-bold text-slate-300">Total Kills</div>
-                </div>
-                <div className="cartoon-card rounded-2xl p-3 text-center">
-                  <Trophy className="w-5 h-5 text-[#FFD426] mx-auto mb-1" />
-                  <div className="font-mono-num text-lg font-black text-[#FFFDF7]">
-                    {Number(profile?.bestScore || 0).toLocaleString()}
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-300">Best Score</div>
-                </div>
-                <div className="cartoon-card rounded-2xl p-3 text-center">
-                  <ShoppingBag className="w-5 h-5 text-[#34D399] mx-auto mb-1" />
-                  <div className="font-mono-num text-lg font-black text-[#FFD426]">
-                    {collection.totalCollectionValue.toLocaleString()}
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-300">Collection Value</div>
-                </div>
-                <div className="cartoon-card rounded-2xl p-3 text-center">
-                  <Flame className="w-5 h-5 text-[#FF8A1E] mx-auto mb-1" />
-                  <div className="font-mono-num text-lg font-black text-[#FFFDF7]">
-                    {collection.totalItemsOwned}/{collection.totalItemsMax}
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-300">Items ({collection.collectionPct}%)</div>
+                  <div className="text-xs font-bold text-slate-300 mt-0.5">Total Kills</div>
                 </div>
               </div>
 
@@ -354,13 +330,13 @@ export default function AccountModal({
                   </div>
                 ) : (
                   <>
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div>
                         <h3 className="font-display text-base font-bold text-[#FFFDF7] comic-stroke-sm">
-                          Save Forever Across Devices
+                          Save Progress Across Devices
                         </h3>
                         <p className="text-xs text-slate-300 font-bold">
-                          Sign in with your Google Account (same account used for Google Play) or Email — keep all coins, faces, and levels!
+                          Sign in with your Google Account or Email to keep your coins, faces, and level synced permanently.
                         </p>
                       </div>
                       <button
@@ -414,7 +390,7 @@ export default function AccountModal({
                             maxLength={16}
                             value={usernameDraft}
                             onChange={(e) => setUsernameDraft(e.target.value)}
-                            placeholder="Warrior Name"
+                            placeholder="Player Name"
                             className="cartoon-well sm:col-span-2 px-3 py-2 rounded-xl text-xs font-bold text-[#FFFDF7] outline-none focus:border-[#FFD426]"
                           />
                         )}

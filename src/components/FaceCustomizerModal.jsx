@@ -4,6 +4,8 @@ import {
   Check,
   Eye,
   Lock,
+  MessageSquareQuote,
+  Play,
   RotateCcw,
   ShoppingBag,
   Shuffle,
@@ -14,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CoinTreasuryBadge, GoldCoinIcon } from './CoinUI.jsx';
 import { computePurchaseProgressionXp } from '../data/ProgressionSystem.js';
+import { TAUNT_OPTIONS } from '../data/gameConfig.js';
 import {
   DEFAULT_CUSTOM_FACE_CONFIG,
   EYE_SHEET_SPEC,
@@ -42,6 +45,8 @@ export default function FaceCustomizerModal({
   onPurchaseCustomization,
   onWatchAdForCoins,
   onSaveCustomFace,
+  onSaveTaunt,
+  onPurchaseTaunt,
   onClose,
 }) {
   const unlockedFaces = useMemo(
@@ -56,6 +61,11 @@ export default function FaceCustomizerModal({
     () => Array.from(new Set([...STARTER_UNLOCKED_EMOJIS, ...(profile?.unlockedEmojis || [])])),
     [profile?.unlockedEmojis]
   );
+  const unlockedTaunts = useMemo(
+    () => Array.from(new Set(['better_luck', 'too_slow', 'blade_win', ...(profile?.unlockedTaunts || [])])),
+    [profile?.unlockedTaunts]
+  );
+  const [selectedTaunt, setSelectedTaunt] = useState(() => profile?.deathMessage || 'Better luck next time!');
 
   const [draft, setDraft] = useState(() => {
     const saved = { ...DEFAULT_CUSTOM_FACE_CONFIG, ...(profile?.customFace || {}) };
@@ -427,6 +437,7 @@ export default function FaceCustomizerModal({
                   { id: 'faces', icon: User, label: 'Face', selectedPrice: selectedFacePrice, unlocked: isFaceUnlocked },
                   { id: 'eyes', icon: Eye, label: 'Eyes', selectedPrice: selectedEyePrice, unlocked: isEyeUnlocked },
                   { id: 'mouths', icon: Smile, label: 'Emoji', selectedPrice: selectedEmojiPrice, unlocked: isEmojiUnlocked },
+                  { id: 'taunts', icon: MessageSquareQuote, label: 'Taunts', selectedPrice: 0, unlocked: true },
                 ].map((t) => {
                   const Icon = t.icon;
                   return (
@@ -454,9 +465,66 @@ export default function FaceCustomizerModal({
                 })}
               </div>
 
-              {/* Visual Sprite Grid */}
+              {/* Visual Sprite Grid / Taunts List */}
               <div className="cartoon-well rounded-2xl p-2.5 max-h-[300px] sm:max-h-[340px] md:max-h-[min(430px,52dvh)] overflow-y-auto custom-scroll">
-                {loading || !activeSheet ? (
+                {activeTab === 'taunts' ? (
+                  <div className="space-y-2.5">
+                    {TAUNT_OPTIONS.map((taunt) => {
+                      const isUnlocked = unlockedTaunts.includes(taunt.id) || taunt.coinCost === 0;
+                      const isEquipped = selectedTaunt === taunt.text;
+                      const canAfford = (profile?.coins || 0) >= taunt.coinCost;
+
+                      return (
+                        <div
+                          key={taunt.id}
+                          className={`cartoon-card rounded-2xl p-3 sm:p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition ${
+                            isEquipped ? '!bg-[#31436A] !border-[#FFD426]' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="cartoon-btn-sm w-9 h-9 rounded-xl bg-[#2A3B5E] text-[#FF8A1E] flex items-center justify-center shrink-0">
+                              <MessageSquareQuote className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="font-sans font-bold text-sm sm:text-base text-[#FFFDF7] break-words">
+                                "{taunt.text}"
+                              </div>
+                            </div>
+                          </div>
+
+                          {isUnlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedTaunt(taunt.text);
+                                onSaveTaunt?.(taunt.text);
+                              }}
+                              className={`cartoon-btn-sm w-full sm:w-auto px-4 py-2 rounded-xl text-xs font-display font-bold cursor-pointer flex items-center justify-center gap-1.5 shrink-0 ${
+                                isEquipped
+                                  ? 'bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]'
+                                  : 'bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7]'
+                              }`}
+                            >
+                              {isEquipped ? <Check className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                              <span>{isEquipped ? 'Equipped' : 'Equip'}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onPurchaseTaunt?.(taunt)}
+                              disabled={!canAfford}
+                              className="cartoon-btn-sm w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900] text-xs font-mono-num font-black disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
+                            >
+                              <Lock className="w-3.5 h-3.5 shrink-0" />
+                              <GoldCoinIcon className="w-4 h-4 shrink-0" />
+                              <span>Buy · {taunt.coinCost.toLocaleString()} Coins</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : loading || !activeSheet ? (
                   <div className="py-16 flex items-center justify-center">
                     <div className="w-7 h-7 rounded-full border-2 border-[#FF8A1E] border-t-transparent animate-spin" />
                   </div>

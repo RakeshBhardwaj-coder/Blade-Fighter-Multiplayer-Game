@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Clock, Crown, LogOut, Play, Skull, Trophy, Tv } from 'lucide-react';
 import { GoldCoinIcon } from './CoinUI.jsx';
 import { CHARACTERS } from '../data/gameConfig.js';
 import { getCharacterFacePreviewUrl } from '../systems/CartoonArt.js';
+import { DEFAULT_DEATH_MESSAGE } from '../utils/sanitize.js';
 
 function formatTime(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -13,37 +14,55 @@ function formatTime(sec) {
 export default function DeathScreen({
   deathData,
   bestScore,
-  coins = 0,
-  respawnCoinCost = 40,
-  adCooldownUntil = 0,
+  deathCount = 1,
+  autoRespawnPaused = false,
   hasAdblock = false,
   adNotice = '',
-  onRespawnWithAd,
-  onRespawnWithCoins,
+  onAutoRespawn,
+  onWatchAdForCoins,
   onPlayAgain,
   onLeaveArena,
 }) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [secondsLeft, setSecondsLeft] = useState(5);
+  const respawnFiredRef = useRef(false);
+  const onAutoRespawnRef = useRef(onAutoRespawn);
+  onAutoRespawnRef.current = onAutoRespawn;
 
+  const isMatchEnd = Boolean(deathData?.isMatchEnd);
+  const isVictory = Boolean(deathData?.isVictory);
+  const respawnLocked = !isMatchEnd && deathData?.canRespawn === false;
+  const shouldAutoRespawn = Boolean(deathData && !isMatchEnd && !respawnLocked);
+
+  // Reset 5-second automatic respawn countdown on each new death
   useEffect(() => {
-    setNowMs(Date.now());
-    if (!adCooldownUntil || adCooldownUntil <= Date.now()) return undefined;
-    const id = setInterval(() => setNowMs(Date.now()), 500);
-    return () => clearInterval(id);
-  }, [adCooldownUntil]);
+    respawnFiredRef.current = false;
+    setSecondsLeft(5);
+  }, [deathData]);
+
+  // Run 5 -> 0 automatic respawn countdown (pauses only while an optional rewarded ad is open)
+  useEffect(() => {
+    if (!shouldAutoRespawn || autoRespawnPaused) return undefined;
+    if (secondsLeft <= 0) {
+      if (!respawnFiredRef.current) {
+        respawnFiredRef.current = true;
+        onAutoRespawnRef.current?.();
+      }
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setSecondsLeft((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [shouldAutoRespawn, autoRespawnPaused, secondsLeft]);
 
   if (!deathData) return null;
-
-  const isMatchEnd = Boolean(deathData.isMatchEnd);
-  const isVictory = Boolean(deathData.isVictory);
-  const respawnLocked = !isMatchEnd && deathData.canRespawn === false;
 
   const featuredCharId = isMatchEnd ? deathData.winnerCharacterId : deathData.killerCharacterId;
   const featuredChar = CHARACTERS.find((c) => c.id === featuredCharId) || CHARACTERS[0];
   const isNewRecord = (deathData.score || 0) > (bestScore || 0);
-  const canCoinRespawn = coins >= respawnCoinCost;
-  const adCooldownSec = Math.max(0, Math.ceil((adCooldownUntil - nowMs) / 1000));
-  const adDisabled = hasAdblock || adCooldownSec > 0;
+
+  // Offer optional rewarded ad only after every 2nd death (never on every death)
+  const showOptionalAd = shouldAutoRespawn && deathCount >= 2 && deathCount % 2 === 0 && !hasAdblock;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#090D16]/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -60,9 +79,7 @@ export default function DeathScreen({
         {isMatchEnd ? (
           <div
             className={`cartoon-btn-sm relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-display font-bold text-xs uppercase tracking-wider mb-4 [@media(max-height:680px)]:mb-2.5 ${
-              isVictory
-                ? 'bg-[#FFD426] text-[#2E1900]'
-                : 'bg-[#38BDF8] text-[#082032]'
+              isVictory ? 'bg-[#FFD426] text-[#2E1900]' : 'bg-[#38BDF8] text-[#082032]'
             }`}
           >
             <Crown className={`w-4 h-4 ${isVictory ? 'animate-bounce' : ''}`} />
@@ -71,7 +88,7 @@ export default function DeathScreen({
         ) : (
           <div className="cartoon-btn-sm relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#EF4444] text-[#FFFDF7] font-display font-bold text-xs uppercase tracking-wider mb-4 [@media(max-height:680px)]:mb-2.5 comic-stroke-sm">
             <Skull className="w-4 h-4 animate-pulse" />
-            <span>{respawnLocked ? 'Eliminated · Final 30s' : 'Combat Defeated'}</span>
+            <span>{respawnLocked ? 'Eliminated · Final 30s' : 'Defeated'}</span>
           </div>
         )}
 
@@ -91,7 +108,7 @@ export default function DeathScreen({
 
           <div className="cartoon-well rounded-2xl px-4 py-2.5 [@media(max-height:680px)]:py-2">
             <p className="font-sans text-sm font-semibold text-[#FFD426]">
-              "{deathData.deathMessage || (isVictory ? 'Undisputed Arena Champion!' : 'Too slow!')}"
+              "{deathData.deathMessage || (isVictory ? 'Undisputed Arena Champion!' : DEFAULT_DEATH_MESSAGE)}"
             </p>
           </div>
         </div>
@@ -146,11 +163,9 @@ export default function DeathScreen({
           </div>
         </div>
 
-        {(hasAdblock || adNotice) && !isMatchEnd && !respawnLocked && (
+        {adNotice && !isMatchEnd && !respawnLocked && (
           <div className="cartoon-card !bg-[#4A3012] mb-4 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-amber-200">
-            {hasAdblock
-              ? 'Rewarded ads are unavailable while AdBlocker is enabled. Use Coins or Leave Arena.'
-              : adNotice}
+            {adNotice}
           </div>
         )}
 
@@ -160,7 +175,7 @@ export default function DeathScreen({
           </div>
         )}
 
-        {/* Action Buttons */}
+        {/* Action / Auto-Respawn Area */}
         {isMatchEnd || respawnLocked ? (
           <div className="flex flex-col gap-3">
             {onPlayAgain && (
@@ -182,40 +197,46 @@ export default function DeathScreen({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {/* Primary Coin Respawn Button */}
-            <button
-              onClick={onRespawnWithCoins}
-              disabled={!canCoinRespawn}
-              className="cartoon-btn w-full h-14 rounded-2xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] disabled:opacity-40 disabled:cursor-not-allowed text-[#2E1900] font-display font-bold text-base flex items-center justify-center gap-2.5 cursor-pointer"
-            >
-              <GoldCoinIcon className="w-7 h-7" />
-              <div className="flex flex-col text-left">
-                <span className="leading-tight">Instant Respawn</span>
-                <span className="text-[11px] font-extrabold font-mono-num">
-                  {respawnCoinCost} Coins · Balance {coins.toLocaleString()}
+            {/* Automatic 5-Second Respawn Countdown (No Manual Button Required) */}
+            <div className="cartoon-card !bg-gradient-to-b !from-[#1A3B31] !to-[#112620] !border-[#34D399] rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3">
+              <div className="text-left min-w-0">
+                <div className="font-display text-base font-bold text-[#FFFDF7] comic-stroke-sm">
+                  {autoRespawnPaused ? 'Bonus Ad Active' : 'Respawning Automatically'}
+                </div>
+                <div className="text-xs font-bold text-[#A7F3D0]">
+                  {autoRespawnPaused
+                    ? 'You will respawn right after your reward'
+                    : 'Get ready to jump back into battle'}
+                </div>
+              </div>
+              <div className="w-13 h-13 rounded-2xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] border-[3px] border-[#101521] shadow-[0_3px_0_#0A0E17] flex items-center justify-center shrink-0">
+                <span className="font-mono-num text-2xl font-black text-[#2E1900]">
+                  {secondsLeft}s
                 </span>
               </div>
-            </button>
-
-            {/* Secondary Buttons Row */}
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={onRespawnWithAd}
-                disabled={adDisabled}
-                className="cartoon-btn-sm w-full h-12 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] disabled:opacity-40 disabled:cursor-not-allowed text-[#FFFDF7] font-display font-bold text-xs sm:text-sm px-2 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                {adCooldownSec > 0 ? <Clock className="w-4 h-4 shrink-0" /> : <Tv className="w-4 h-4 shrink-0" />}
-                <span>{adCooldownSec > 0 ? `Ad Ready (${adCooldownSec}s)` : 'Watch Ad Respawn'}</span>
-              </button>
-
-              <button
-                onClick={onLeaveArena}
-                className="cartoon-btn-sm w-full h-12 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-slate-200 hover:text-white font-display font-bold text-xs sm:text-sm px-2 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <LogOut className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>Leave Arena</span>
-              </button>
             </div>
+
+            {/* Optional Rewarded Ad Offered Every 2 Deaths for Extra Coins */}
+            {showOptionalAd && onWatchAdForCoins && (
+              <button
+                type="button"
+                onClick={onWatchAdForCoins}
+                className="cartoon-btn w-full py-3 px-4 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Tv className="w-4 h-4 shrink-0" />
+                <GoldCoinIcon className="w-5 h-5 shrink-0" />
+                <span>Optional: Watch Ad for +250 Coins</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onLeaveArena}
+              className="cartoon-btn-sm w-full h-11 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-slate-200 hover:text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 shrink-0 text-rose-400" />
+              <span>Leave Arena</span>
+            </button>
           </div>
         )}
       </div>

@@ -103,6 +103,9 @@
         "unlockedEmojis": {
           "type": "array"
         },
+        "unlockedTaunts": {
+          "type": "array"
+        },
         "purchasedCustomization": {
           "type": "object"
         },

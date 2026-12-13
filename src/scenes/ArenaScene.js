@@ -12,6 +12,7 @@ import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { DamageTextPool, NitroEffectPool, ParticlePool } from '../systems/ObjectPool.js';
 import { getBotRandomFaceCanvases, getCachedCustomFaceDataUrl } from '../systems/FaceCustomizer.js';
 import { generateGameTextures } from '../systems/TextureGenerator.js';
+import { DEFAULT_DEATH_MESSAGE } from '../utils/sanitize.js';
 
 const TWO_PI = Math.PI * 2;
 const HALF_PI = Math.PI * 0.5;
@@ -55,7 +56,8 @@ export class ArenaScene extends Phaser.Scene {
     this.botFacePoolCount = 0;
     this._customFaceToken = 0;
     this._customFaceEnabled = true;
-    this.killerTaunt = null;
+    this.killerTaunts = new Map();
+    this._mobileScales = { faceBoost: 1, swordBoost: 1, orbitBoost: 1, orbBoost: 1 };
   }
 
   setSpectateTarget(id) {
@@ -281,10 +283,10 @@ export class ArenaScene extends Phaser.Scene {
         this.scale.off('resize', this._onScaleResize);
         this._onScaleResize = null;
       }
-      if (this.killerTaunt?.container) {
-        this.killerTaunt.container.destroy();
-        this.killerTaunt = null;
-      }
+      this.killerTaunts.forEach((t) => {
+        if (t?.container) t.container.destroy();
+      });
+      this.killerTaunts.clear();
       if (this._onWinKeyDown) window.removeEventListener('keydown', this._onWinKeyDown);
       if (this._onWinKeyUp) window.removeEventListener('keyup', this._onWinKeyUp);
       if (this._onWinBlur) window.removeEventListener('blur', this._onWinBlur);
@@ -302,12 +304,32 @@ export class ArenaScene extends Phaser.Scene {
   _computeBaseScreenZoom(cssWidth, cssHeight) {
     const w = Math.max(1, cssWidth || window.innerWidth || 800);
     const h = Math.max(1, cssHeight || window.innerHeight || 600);
-    // Smooth continuous curve from mobile (375px) -> portrait/landscape tablet (600px–1024px) -> desktop (1180px+)
-    const tW = Math.max(0, Math.min(1, (w - 480) / (1024 - 480)));
-    const refW = 740 + tW * (1160 - 740);
-    const tH = Math.max(0, Math.min(1, (h - 480) / (760 - 480)));
-    const refH = 680 + tH * (760 - 680);
-    return Math.max(0.48, Math.min(1.0, Math.min(w / refW, h / refH)));
+    // Keep PC / large desktop sizing completely unchanged
+    if (w >= 1024 && h >= 640) {
+      return Math.max(0.48, Math.min(1.0, Math.min(w / 1160, h / 760)));
+    }
+    // On mobile & compact tablets, zoom closer so faces, swords, and fighters stay bold & readable
+    const tW = Math.max(0, Math.min(1, (w - 360) / (1024 - 360)));
+    const refW = 490 + tW * (1160 - 490);
+    const tH = Math.max(0, Math.min(1, (h - 360) / (760 - 360)));
+    const refH = 480 + tH * (760 - 480);
+    return Math.max(0.72, Math.min(1.0, Math.min(w / refW, h / refH)));
+  }
+
+  _computeMobileScales(cssWidth, cssHeight) {
+    const w = Math.max(1, cssWidth || window.innerWidth || 800);
+    const h = Math.max(1, cssHeight || window.innerHeight || 600);
+    if (w >= 1024 && h >= 640) {
+      return { faceBoost: 1, swordBoost: 1, orbitBoost: 1, orbBoost: 1 };
+    }
+    const minDim = Math.min(w, h);
+    const mobileT = 1 - Math.max(0, Math.min(1, (minDim - 420) / (820 - 420)));
+    return {
+      faceBoost: 1 + mobileT * 0.24,
+      swordBoost: 1 + mobileT * 0.26,
+      orbitBoost: 1 + mobileT * 0.14,
+      orbBoost: 1 + mobileT * 0.18,
+    };
   }
 
   _isBoostPressed() {
@@ -521,6 +543,8 @@ export class ArenaScene extends Phaser.Scene {
         }
       } else if (fx.t === 'player_death') {
         const isLocalVictim = Boolean(fx.isLocal || (localId && fx.victimId === localId));
+        const isLocalKiller = Boolean(localId && fx.killerId && fx.killerId === localId);
+        const tauntText = fx.taunt || DEFAULT_DEATH_MESSAGE;
         this.transientRings.push({ x: fx.x, y: fx.y, r: 85, color: 0xffffff, life: 0.36, maxLife: 0.36 });
         this.transientRings.push({ x: fx.x, y: fx.y, r: 185, color: 0xef4444, life: 0.52, maxLife: 0.52 });
         this.particlePool.burst(fx.x, fx.y, 0xef4444, 28, 320, reduced);
@@ -530,10 +554,15 @@ export class ArenaScene extends Phaser.Scene {
           this.shakeTrauma = Math.min(0.85, this.shakeTrauma + 0.65);
           this.killZoomPunch = 1.32;
           soundEngine.play('playerDeath');
-          this.showKillerTaunt(fx.killerId, fx.taunt || 'Too slow!');
-        } else if (audible) {
-          this.shakeTrauma = Math.min(0.55, this.shakeTrauma + 0.28);
-          soundEngine.play('playerHit');
+          this.showKillerTaunt(fx.killerId, tauntText);
+        } else {
+          if (!isDemo && fx.killerId && fx.taunt && (isLocalKiller || audible)) {
+            this.showKillerTaunt(fx.killerId, tauntText);
+          }
+          if (audible) {
+            this.shakeTrauma = Math.min(0.55, this.shakeTrauma + 0.28);
+            soundEngine.play('playerHit');
+          }
         }
       } else if (fx.t === 'sfx') {
         if (!isDemo && (!fx.playerId || fx.playerId === localId)) soundEngine.play(fx.name);
@@ -583,7 +612,9 @@ export class ArenaScene extends Phaser.Scene {
     const dpr = this._getDpr();
     const cssW = cam.width / dpr;
     const cssH = cam.height / dpr;
+    const isDesktop = cssW >= 1024 && cssH >= 640;
     const isLandscapeCompact = cssH < 520;
+    this._mobileScales = this._computeMobileScales(cssW, cssH);
     const baseScreenZoom = this._computeBaseScreenZoom(cssW, cssH);
     const cssZoom = Math.max(0.4, cam.zoom / dpr);
     const landscapeCap = isLandscapeCompact ? 0.92 : 1.0;
@@ -624,7 +655,7 @@ export class ArenaScene extends Phaser.Scene {
 
       const pScale = lp?.alive ? Math.max(1, lp.scale || 1) : 1;
       const sizeZoomOut = Math.max(0.46, 1 / (1 + (pScale - 1) * 0.58));
-      const demoZoomBias = isDemo ? 0.96 : 1;
+      const demoZoomBias = isDemo && isDesktop ? 0.96 : 1;
       const targetZoom = Math.max(0.38, baseScreenZoom * sizeZoomOut * this.nitroZoomKick * this.killZoomPunch * demoZoomBias) * dpr;
       if (Math.abs(cam.zoom - targetZoom) > 0.0015) {
         const zoomLerp = 1 - Math.exp(-5.5 * dt);
@@ -685,7 +716,7 @@ export class ArenaScene extends Phaser.Scene {
     // Throttled HUD state emission
     const lpHud = state.players?.get(localId);
     const outZoneActive = Boolean(lpHud?.alive && (lpHud?.outsideZoneTimer || 0) > 0.01);
-    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.alive}|${outZoneActive}` : '';
+    const hudKey = lpHud ? `${lpHud.swordCount}|${lpHud.level}|${lpHud.accountLevel || 1}|${lpHud.alive}|${outZoneActive}` : '';
     const emitInterval = isDemo ? 240 : outZoneActive ? 85 : 150;
     if (lpHud && (_time - this.lastHudEmit > emitInterval || hudKey !== this._lastHudKey)) {
       this.lastHudEmit = _time;
@@ -699,6 +730,7 @@ export class ArenaScene extends Phaser.Scene {
             name: pl.name || 'Warrior',
             kills: pl.kills || 0,
             level: pl.level || 1,
+            accountLevel: Math.max(1, Math.floor(Number(pl.accountLevel) || 1)),
             alive: Boolean(pl.alive),
             isLocal: pid === localId,
             isKing: Boolean(pl.isKing),
@@ -725,6 +757,7 @@ export class ArenaScene extends Phaser.Scene {
           characterId: lp.characterId || 'crimson_knight',
           colorTheme: resolvedLocalThemeId,
           level: lp.level,
+          accountLevel: Math.max(1, Math.floor(Number(lp.accountLevel) || 1)),
           xp: lp.xp,
           xpToNext: lp.xpToNext,
           score: lp.score,
@@ -822,14 +855,15 @@ export class ArenaScene extends Phaser.Scene {
       soundEngine.play('swordBreak');
     }
 
+    const { orbBoost } = this._mobileScales;
     this.scatterAnims.push({
       sprite: lostSprite,
       sx: wx,
       sy: wy,
       tx: target.tx,
       ty: target.ty,
-      startScale: sw.scaleX || 0.22,
-      targetScale: 0.52,
+      startScale: sw.scaleX || 0.22 * orbBoost,
+      targetScale: 0.52 * orbBoost,
       elapsed: 0,
       duration: 0.42 + Math.random() * 0.08,
       arcH: 34 + Math.random() * 26,
@@ -843,6 +877,7 @@ export class ArenaScene extends Phaser.Scene {
   _updateScatterAnims(dt) {
     const reduced = Boolean(this.bridge?.isReducedParticles?.());
     const now = performance.now();
+    const { orbBoost } = this._mobileScales;
 
     // Flush any pending scatter targets that were not claimed by detached blades
     if (this.pendingScatterTargets && this.pendingScatterTargets.length > 0) {
@@ -852,15 +887,15 @@ export class ArenaScene extends Phaser.Scene {
           this.pendingScatterTargets.splice(j, 1);
           const sprite = this.add.image(tgt.ox, tgt.oy, tgt.skinKey || 'orb_sword');
           sprite.setDepth(68);
-          sprite.setScale(0.52);
+          sprite.setScale(0.52 * orbBoost);
           this.scatterAnims.push({
             sprite,
             sx: tgt.ox,
             sy: tgt.oy,
             tx: tgt.tx,
             ty: tgt.ty,
-            startScale: 0.52,
-            targetScale: 0.52,
+            startScale: 0.52 * orbBoost,
+            targetScale: 0.52 * orbBoost,
             elapsed: 0,
             duration: 0.38 + Math.random() * 0.06,
             arcH: 36 + Math.random() * 28,
@@ -915,6 +950,8 @@ export class ArenaScene extends Phaser.Scene {
     const idleSettleLerp = 1 - Math.exp(-10 * dt);
     const now = timeMs || performance.now();
 
+    const { faceBoost, swordBoost, orbitBoost } = this._mobileScales;
+
     state.players?.forEach((p, id) => {
       let view = this.playerViews.get(id);
       if (!view) {
@@ -934,12 +971,12 @@ export class ArenaScene extends Phaser.Scene {
         const botFaceIdx = p.isBot && !isLocalSpawn ? Math.floor(Math.random() * 28) : -1;
         const charTexKey = this._resolvePlayerTextureKey(p, id, localId, botFaceIdx);
         const body = this.add.image(0, 0, charTexKey);
-        body.setScale((p.scale || 1) * 0.5);
+        body.setScale((p.scale || 1) * 0.5 * faceBoost);
         const isKing = Boolean(p.isKing);
         const isFriend = !isLocalSpawn && !p.isBot;
         const textRes = this._getTextResolution();
         const nameColor = isLocalSpawn ? '#FDE047' : isKing ? '#FBBF24' : isFriend ? '#34D399' : '#F8FAFC';
-        const nameTxt = this.add.text(0, -56, p.name || 'Warrior', {
+        const nameTxt = this.add.text(0, -72, p.name || 'Warrior', {
           fontFamily: 'Fredoka, Nunito, sans-serif',
           fontSize: '16px',
           fontStyle: 'bold',
@@ -949,18 +986,20 @@ export class ArenaScene extends Phaser.Scene {
           resolution: textRes,
           shadow: { offsetX: 0, offsetY: 2, color: '#090D16', blur: 3, stroke: true, fill: true },
         }).setOrigin(0.5);
-        const crown = this.add.image(0, -78, 'boss_crown');
+        const crown = this.add.image(0, -94, 'boss_crown');
         crown.setScale(0.92);
         crown.setVisible(isKing);
+        const initialAccountLevel = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
         const badgeColor = isLocalSpawn ? '#FDE047' : isKing ? '#FBBF24' : isFriend ? '#67E8F9' : '#38BDF8';
-        const lvlBadge = this.add.text(0, 42, `Lv.${p.level || 1}`, {
+        const lvlBadge = this.add.text(0, -53, `Level ${initialAccountLevel}`, {
           fontFamily: 'Fredoka, Nunito, sans-serif',
-          fontSize: '14px',
+          fontSize: '13.5px',
           fontStyle: 'bold',
           color: badgeColor,
           stroke: '#0B101B',
           strokeThickness: 4.5,
           resolution: textRes,
+          shadow: { offsetX: 0, offsetY: 1, color: '#090D16', blur: 2, stroke: true, fill: true },
         }).setOrigin(0.5);
 
         const shieldRing = this.add.image(0, 0, 'fx_shield_ring');
@@ -985,12 +1024,12 @@ export class ArenaScene extends Phaser.Scene {
           crown,
           nameTxt,
           lvlBadge,
-          lvlBaseY: 42,
+          lvlBaseY: -53,
           lvlPhase: Math.random() * TWO_PI,
           swords: [],
           orbitAngle: p.orbitAngle || 0,
           stamp,
-          lastLevel: p.level,
+          lastLevel: initialAccountLevel,
           lastSwordCount: p.swordCount,
           lastBadgeColor: badgeColor,
           lastSkinKey: '',
@@ -1150,12 +1189,14 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       const pScale = p.scale || 1;
-      const sRange = p.swordRange || 46;
+      const bodyScale = pScale * faceBoost;
+      const sRange = (p.swordRange || 46) * orbitBoost;
       const zoomTextScale = this._zoomTextScale;
-      const labelMult = Math.max(1, 1 + (pScale - 1) * 0.72);
-      if (Math.abs(view.lastScale - pScale) > 0.002) {
+      const labelMult = Math.max(1, 1 + (pScale - 1) * 0.72) * faceBoost;
+      if (Math.abs((view.lastBodyScale ?? view.lastScale ?? -1) - bodyScale) > 0.002) {
         view.lastScale = pScale;
-        view.body.setScale(pScale * 0.5);
+        view.lastBodyScale = bodyScale;
+        view.body.setScale(bodyScale * 0.5);
       }
       if (
         Math.abs((view.lastLabelMult ?? -1) - labelMult) > 0.002 ||
@@ -1165,15 +1206,17 @@ export class ArenaScene extends Phaser.Scene {
         view.lastLabelMult = labelMult;
         view.lastZoomTextScale = zoomTextScale;
         view.lastSwordRange = sRange;
-        const topClear = Math.max(52 * labelMult, sRange * 0.78 + 20);
-        const botClear = Math.max(42 * labelMult, sRange * 0.65 + 14);
-        view.nameTxt.setY(-topClear - (zoomTextScale - 1) * 14);
-        view.crown?.setY(-topClear - 22 - (zoomTextScale - 1) * 20);
-        view.lvlBaseY = botClear + (zoomTextScale - 1) * 12;
+        const topClear = Math.max(52 * labelMult, sRange * 0.78 + 20 * faceBoost);
+        const levelY = -topClear - (zoomTextScale - 1) * 12;
+        const nameY = levelY - 19 * zoomTextScale;
+        const crownY = nameY - 22 * zoomTextScale;
+        view.lvlBaseY = levelY;
+        view.lvlBadge.setY(levelY);
+        view.nameTxt.setY(nameY);
+        view.crown?.setY(crownY);
         view.nameTxt.setScale(zoomTextScale);
         view.lvlBadge.setScale(zoomTextScale);
       }
-      view.lvlBadge.y = (view.lvlBaseY ?? 42) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
 
       const isProtected = (p.spawnProtectTimer || 0) > 0 || p.invulnTimer > 0.35;
       const targetAlpha = isProtected ? 0.68 + 0.18 * Math.sin(now * 0.02) : 1;
@@ -1221,17 +1264,18 @@ export class ArenaScene extends Phaser.Scene {
       if (view.hitFlashTimer > 0) {
         view.hitFlashTimer = Math.max(0, view.hitFlashTimer - dt);
         view.body.setTint(0xfca5a5);
-        view.body.setScale(pScale * 0.5 * (1 + (view.hitFlashTimer / 0.14) * 0.18));
+        view.body.setScale(bodyScale * 0.5 * (1 + (view.hitFlashTimer / 0.14) * 0.18));
         view.hadHitFlash = true;
       } else if (view.hadHitFlash) {
         view.hadHitFlash = false;
         view.body.clearTint();
-        view.body.setScale(pScale * 0.5);
+        view.body.setScale(bodyScale * 0.5);
       }
 
-      if (view.lastLevel !== p.level) {
-        view.lastLevel = p.level;
-        view.lvlBadge.setText(`Lv.${p.level || 1}`);
+      const displayLevel = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
+      if (view.lastLevel !== displayLevel) {
+        view.lastLevel = displayLevel;
+        view.lvlBadge.setText(`Level ${displayLevel}`);
       }
       const nextBadgeColor = isLocal ? '#FDE047' : isKing ? '#FBBF24' : isFriend ? '#67E8F9' : '#38BDF8';
       if (view.lastBadgeColor !== nextBadgeColor) {
@@ -1271,7 +1315,7 @@ export class ArenaScene extends Phaser.Scene {
         if (shields > 0) {
           view.shieldRing.setVisible(true);
           const pulse = 0.96 + 0.055 * Math.sin(now * 0.009);
-          view.shieldRing.setScale(pScale * (0.62 + shields * 0.04) * pulse);
+          view.shieldRing.setScale(bodyScale * (0.62 + shields * 0.04) * pulse);
           const warnBlink = shTimer > 0 && shTimer <= 1.8 ? 0.48 + 0.46 * Math.sin(now * 0.025) : 0.92;
           view.shieldRing.setAlpha(warnBlink);
           view.shieldRing.rotation += 1.65 * dt;
@@ -1284,7 +1328,7 @@ export class ArenaScene extends Phaser.Scene {
           view.speedAura.setVisible(true);
           const pPulse = 0.94 + 0.08 * Math.sin(now * 0.024);
           const spBlink = (p.speedBoostTimer || 0) <= 1.2 ? 0.48 + 0.42 * Math.sin(now * 0.028) : 0.9;
-          view.speedAura.setScale(pScale * 0.72 * pPulse);
+          view.speedAura.setScale(bodyScale * 0.72 * pPulse);
           view.speedAura.setAlpha(spBlink);
           view.speedAura.rotation -= 5.8 * dt;
         } else if (view.speedAura.visible) {
@@ -1348,13 +1392,13 @@ export class ArenaScene extends Phaser.Scene {
         const flickerY = 0.85 + 0.22 * Math.cos(now * 0.055);
 
         view.nitroAura.setVisible(true);
-        view.nitroAura.setScale(pScale * (0.9 + 0.16 * b) * pulse);
+        view.nitroAura.setScale(bodyScale * (0.9 + 0.16 * b) * pulse);
         view.nitroAura.setAlpha(0.66 * b);
 
         view.nitroFlame.setVisible(true);
-        view.nitroFlame.setPosition(-view.lastMoveDirX * 12 * pScale, -view.lastMoveDirY * 12 * pScale);
+        view.nitroFlame.setPosition(-view.lastMoveDirX * 12 * bodyScale, -view.lastMoveDirY * 12 * bodyScale);
         view.nitroFlame.setRotation(moveAng + HALF_PI);
-        view.nitroFlame.setScale(pScale * (0.72 + 0.2 * b) * flickerX, pScale * (0.62 + 0.62 * b) * flickerY);
+        view.nitroFlame.setScale(bodyScale * (0.72 + 0.2 * b) * flickerX, bodyScale * (0.62 + 0.62 * b) * flickerY);
         view.nitroFlame.setAlpha(0.95 * b);
       } else {
         if (view.nitroAura.visible) view.nitroAura.setVisible(false);
@@ -1409,7 +1453,7 @@ export class ArenaScene extends Phaser.Scene {
             view.container.x,
             view.container.y,
             view.charTexKey,
-            pScale * 0.5,
+            bodyScale * 0.5,
             isPotion && !isNitro ? 0x34d399 : vfxTheme.primaryHex,
             0.28
           );
@@ -1452,12 +1496,12 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       if (sCount > 0) {
-        const range = p.swordRange || 46;
+        const range = (p.swordRange || 46) * orbitBoost;
         const pLvl = Math.max(1, p.level || 1);
         const growthTier = Math.floor(pLvl / 5);
         const skinMeta = SWORD_SKINS.find((sk) => sk.id === (p.skinId || 'molten_edge'));
         const swordSizeMult = Math.max(1, p.swordSizeMult || skinMeta?.bonuses?.sizeMult || 1);
-        const sScale = (0.245 + Math.min(0.055, sCount * 0.0022)) * swordSizeMult * (1 + Math.min(7, growthTier) * 0.16);
+        const sScale = (0.245 + Math.min(0.055, sCount * 0.0022)) * swordSizeMult * (1 + Math.min(7, growthTier) * 0.16) * swordBoost;
         for (let i = 0; i < sCount; i++) {
           const sw = view.swords[i];
           if (skinChanged) sw.setTexture(skinKey);
@@ -1491,6 +1535,8 @@ export class ArenaScene extends Phaser.Scene {
     const now = timeMs || performance.now();
     let activeBoss = null;
 
+    const { faceBoost, swordBoost, orbitBoost } = this._mobileScales;
+
     state.enemies?.forEach((e, id) => {
       if (e.isBoss) activeBoss = e;
 
@@ -1501,7 +1547,7 @@ export class ArenaScene extends Phaser.Scene {
         const botFaceIdx = Math.floor(Math.random() * 28);
         const tex = this._resolveEnemyTextureKey(e, botFaceIdx);
         const body = this.add.image(0, 0, tex);
-        body.setScale((e.scale || 1) * 0.5);
+        body.setScale((e.scale || 1) * 0.5 * faceBoost);
 
         const eSwords = Math.max(0, e.swordCount ?? 1);
         const badgeColor = eSwords < localSwordCount ? '#4ADE80' : eSwords === localSwordCount ? '#FBBF24' : '#FB7185';
@@ -1604,11 +1650,13 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       const eScale = e.scale || 1;
+      const eBodyScale = eScale * faceBoost;
       const eZoomTextScale = this._zoomTextScale;
-      const eLabelMult = Math.max(1, 1 + (eScale - 1) * 0.72);
-      if (Math.abs(view.lastScale - eScale) > 0.002) {
+      const eLabelMult = Math.max(1, 1 + (eScale - 1) * 0.72) * faceBoost;
+      if (Math.abs((view.lastBodyScale ?? view.lastScale ?? -1) - eBodyScale) > 0.002) {
         view.lastScale = eScale;
-        view.body.setScale(eScale * 0.5);
+        view.lastBodyScale = eBodyScale;
+        view.body.setScale(eBodyScale * 0.5);
       }
       if (
         Math.abs((view.lastLabelMult ?? -1) - eLabelMult) > 0.002 ||
@@ -1657,13 +1705,13 @@ export class ArenaScene extends Phaser.Scene {
       if (view.hitFlashTimer > 0) {
         view.hitFlashTimer = Math.max(0, view.hitFlashTimer - dt);
         view.body.setTint(0xfef08a);
-        view.body.setScale(eScale * 0.5 * (1 + (view.hitFlashTimer / 0.13) * 0.2));
+        view.body.setScale(eBodyScale * 0.5 * (1 + (view.hitFlashTimer / 0.13) * 0.2));
         view.hadHitFlash = true;
       } else if (view.hadHitFlash) {
         view.hadHitFlash = false;
         if (burning) view.body.setTint(0xf97316);
         else view.body.clearTint();
-        view.body.setScale(eScale * 0.5);
+        view.body.setScale(eBodyScale * 0.5);
       }
       if (view.lastSwordCount !== eSwords) {
         view.lastSwordCount = eSwords;
@@ -1709,8 +1757,8 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       if (eSwords > 0) {
-        const range = e.swordRange || 48;
-        const sScale = (e.isBoss ? 0.34 : 0.24) + Math.min(0.08, eSwords * 0.0045);
+        const range = (e.swordRange || 48) * orbitBoost;
+        const sScale = ((e.isBoss ? 0.34 : 0.24) + Math.min(0.08, eSwords * 0.0045)) * swordBoost;
         for (let i = 0; i < eSwords; i++) {
           const sw = view.swords[i];
           if (skinChanged) sw.setTexture(skinKey);
@@ -1744,6 +1792,7 @@ export class ArenaScene extends Phaser.Scene {
     const swordPulseBase = timeMs * 0.007;
     const hasScatterSpots = this.recentScatterSpots.length > 0;
     const now = hasScatterSpots ? performance.now() : 0;
+    const { orbBoost, swordBoost } = this._mobileScales;
 
     state.orbs?.forEach((o, id) => {
       let item = this.orbViews.get(id);
@@ -1761,7 +1810,7 @@ export class ArenaScene extends Phaser.Scene {
         const img = this.add.image(o.x, o.y, tex);
         const isPowerup = o.kind === 'shield' || o.kind === 'speed_potion';
         img.setDepth(isPowerup ? 26 : o.kind === 'sword' ? 24 : 20);
-        img.setScale(isPowerup ? 0.54 : o.kind === 'sword' ? 0.56 : 0.453);
+        img.setScale(isPowerup ? 0.54 * orbBoost : o.kind === 'sword' ? 0.56 * swordBoost : 0.453 * orbBoost);
         item = { img, stamp, kind: o.kind };
         this.orbViews.set(id, item);
       }
@@ -1789,13 +1838,13 @@ export class ArenaScene extends Phaser.Scene {
       item.img.x = o.x;
       item.img.y = o.y + Math.sin(bobBase + phase) * 3;
       if (item.kind === 'sword') {
-        item.img.setScale(0.54 + Math.sin(swordPulseBase + phase) * 0.04);
+        item.img.setScale((0.54 + Math.sin(swordPulseBase + phase) * 0.04) * swordBoost);
         item.img.rotation = Math.sin(bobBase + phase * 0.8) * 0.07;
       } else if (item.kind === 'shield' || item.kind === 'speed_potion') {
-        item.img.setScale(0.56 + Math.sin(swordPulseBase + phase) * 0.035);
+        item.img.setScale((0.56 + Math.sin(swordPulseBase + phase) * 0.035) * orbBoost);
         item.img.rotation = item.kind === 'speed_potion' ? Math.sin(bobBase * 0.8 + o.x * 0.01) * 0.06 : 0;
       } else {
-        item.img.setScale(0.453 + Math.sin(swordPulseBase + phase * 1.5) * 0.028);
+        item.img.setScale((0.453 + Math.sin(swordPulseBase + phase * 1.5) * 0.028) * orbBoost);
       }
     });
 
@@ -1907,6 +1956,7 @@ export class ArenaScene extends Phaser.Scene {
     this.fxGraphics.clear();
 
     // Sleek sword battle aura + blade sweep trails for active warriors
+    const { faceBoost, swordBoost, orbitBoost } = this._mobileScales;
     if (hasSwordTrails) {
       state.players?.forEach((p, pid) => {
         if (!p.alive || (p.swordCount || 0) <= 0) return;
@@ -1918,14 +1968,14 @@ export class ArenaScene extends Phaser.Scene {
         const trailCol = skinMeta?.edgeColor || 0xf97316;
         const sizeMult = Math.max(1, p.swordSizeMult || skinMeta?.bonuses?.sizeMult || 1);
         const movingFast = Math.abs(p.vx || 0) > 15 || Math.abs(p.vy || 0) > 15;
-        const range = p.swordRange || 46;
+        const range = (p.swordRange || 46) * orbitBoost;
         const pLvl = Math.max(1, p.level || 1);
         const growthTier = Math.floor(pLvl / 5);
-        const sScale = (0.245 + Math.min(0.055, (p.swordCount || 0) * 0.0022)) * sizeMult * (1 + Math.min(7, growthTier) * 0.16);
+        const sScale = (0.245 + Math.min(0.055, (p.swordCount || 0) * 0.0022)) * sizeMult * (1 + Math.min(7, growthTier) * 0.16) * swordBoost;
         const tipR = range + 115 * sScale;
         const trailAlpha = movingFast ? 0.34 : 0.16;
 
-        this.fxGraphics.lineStyle(2.2 * sizeMult, trailCol, trailAlpha);
+        this.fxGraphics.lineStyle(2.2 * sizeMult * swordBoost, trailCol, trailAlpha);
         const maxArcs = Math.min(view.swords.length, 10);
         const step = Math.max(1, Math.floor(view.swords.length / maxArcs));
         for (let i = 0; i < view.swords.length; i += step) {
@@ -1946,7 +1996,7 @@ export class ArenaScene extends Phaser.Scene {
         if (!view || !view.container.visible) return;
         const cx = view.container.x;
         const cy = view.container.y;
-        const sc = p.scale || 1;
+        const sc = (p.scale || 1) * faceBoost;
         const shPct = p.shieldCount > 0 && p.shieldTimer > 0 ? Math.max(0, Math.min(1, p.shieldTimer / 7.0)) : 0;
         const spPct = p.speedBoostTimer > 0 ? Math.max(0, Math.min(1, p.speedBoostTimer / 4.0)) : 0;
         const protectPct = (p.spawnProtectTimer || 0) > 0 ? Math.max(0, Math.min(1, p.spawnProtectTimer / 2.0)) : 0;
@@ -2214,13 +2264,26 @@ export class ArenaScene extends Phaser.Scene {
     const cssH = (cam?.height || window.innerHeight || 600) / dpr;
     const isShort = cssH < 540;
     const isTablet = cssW >= 640 && cssH >= 540;
-    const padRadiusCss = isShort ? 44 : isTablet ? 56 : 50;
-    // Ergonomic bottom-right placement mirrored to bottom-left Nitro control
+    const padRadiusCss = isShort ? 44 : isTablet ? 54 : 48;
+
+    // Mirror left-side Nitro horizontal margin cleanly on the right side
     const marginXCss = padRadiusCss + (isShort ? 26 : isTablet ? 32 : 24);
-    const marginYCss = padRadiusCss + (isShort ? 22 : isTablet ? 30 : 26);
+    const anchorXCss = cssW - marginXCss;
+
+    // Lock vertical centerline directly to the bottom-left Nitro button level
+    let anchorYCss = cssH - (isShort ? 58 : cssW >= 768 ? 85 : cssW >= 640 ? 77 : 66);
+    if (typeof document !== 'undefined') {
+      const nitroEl = document.querySelector('[data-nitro-btn="true"]');
+      const rect = nitroEl?.getBoundingClientRect?.();
+      if (rect && rect.height > 0) {
+        const nitroCenterCssY = rect.top + rect.height * 0.5;
+        anchorYCss = Math.max(padRadiusCss + 16, Math.min(cssH - padRadiusCss - 10, nitroCenterCssY));
+      }
+    }
+
     return {
-      anchorX: (cssW - marginXCss) * dpr,
-      anchorY: (cssH - marginYCss) * dpr,
+      anchorX: anchorXCss * dpr,
+      anchorY: anchorYCss * dpr,
       padRadius: padRadiusCss * dpr,
       dpr,
     };
@@ -2243,19 +2306,28 @@ export class ArenaScene extends Phaser.Scene {
     this.joyCleared = false;
     this.joyGraphics.clear();
 
+    // Neutralize camera zoom so the bottom-right thumbpad renders in exact CSS pixels locked to Nitro's Y level
+    const camZoom = Math.max(0.1, cam?.zoom || 1);
+    const halfW = (cam?.width || window.innerWidth * dpr) * 0.5;
+    const halfH = (cam?.height || window.innerHeight * dpr) * 0.5;
+    this.joyGraphics.setPosition(halfW, halfH);
+    this.joyGraphics.setScale(1 / camZoom);
+
     const { anchorX, anchorY, padRadius } = this._getRightThumbAnchor(cam);
     const knobRadius = Math.max(18 * dpr, padRadius * 0.38);
     const maxThrow = Math.max(24 * dpr, padRadius - 10 * dpr);
 
     if (this.joystick.active) {
-      const { originX, originY, dx, dy } = this.joystick;
+      const ox = this.joystick.originX - halfW;
+      const oy = this.joystick.originY - halfH;
+      const { dx, dy } = this.joystick;
       this.joyGraphics.fillStyle(0x0b0f17, 0.24);
-      this.joyGraphics.fillCircle(originX, originY, padRadius);
+      this.joyGraphics.fillCircle(ox, oy, padRadius);
       this.joyGraphics.lineStyle(2.4 * dpr, 0xff8a1e, 0.72);
-      this.joyGraphics.strokeCircle(originX, originY, padRadius);
+      this.joyGraphics.strokeCircle(ox, oy, padRadius);
 
-      const knobX = originX + dx * maxThrow;
-      const knobY = originY + dy * maxThrow;
+      const knobX = ox + dx * maxThrow;
+      const knobY = oy + dy * maxThrow;
       this.joyGraphics.fillStyle(0xff8a1e, 0.78);
       this.joyGraphics.fillCircle(knobX, knobY, knobRadius);
       this.joyGraphics.lineStyle(2 * dpr, 0xfffdf7, 0.68);
@@ -2263,24 +2335,26 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
 
-    // Idle translucent bottom-right thumb movement scroller for phone & tablet screens
-    this.joyGraphics.fillStyle(0x0b0f17, 0.18);
-    this.joyGraphics.fillCircle(anchorX, anchorY, padRadius);
-    this.joyGraphics.lineStyle(2 * dpr, 0xffffff, 0.36);
-    this.joyGraphics.strokeCircle(anchorX, anchorY, padRadius);
+    // Idle translucent bottom-right thumb movement scroller aligned horizontally with bottom-left Nitro
+    const ax = anchorX - halfW;
+    const ay = anchorY - halfH;
+    this.joyGraphics.fillStyle(0x0b0f17, 0.2);
+    this.joyGraphics.fillCircle(ax, ay, padRadius);
+    this.joyGraphics.lineStyle(2 * dpr, 0xffffff, 0.4);
+    this.joyGraphics.strokeCircle(ax, ay, padRadius);
 
     const tickR = padRadius - 11 * dpr;
     const tickSize = 2.6 * dpr;
-    this.joyGraphics.fillStyle(0xffffff, 0.45);
-    this.joyGraphics.fillCircle(anchorX, anchorY - tickR, tickSize);
-    this.joyGraphics.fillCircle(anchorX, anchorY + tickR, tickSize);
-    this.joyGraphics.fillCircle(anchorX - tickR, anchorY, tickSize);
-    this.joyGraphics.fillCircle(anchorX + tickR, anchorY, tickSize);
+    this.joyGraphics.fillStyle(0xffffff, 0.48);
+    this.joyGraphics.fillCircle(ax, ay - tickR, tickSize);
+    this.joyGraphics.fillCircle(ax, ay + tickR, tickSize);
+    this.joyGraphics.fillCircle(ax - tickR, ay, tickSize);
+    this.joyGraphics.fillCircle(ax + tickR, ay, tickSize);
 
-    this.joyGraphics.fillStyle(0xff8a1e, 0.36);
-    this.joyGraphics.fillCircle(anchorX, anchorY, knobRadius);
-    this.joyGraphics.lineStyle(1.8 * dpr, 0xfdba74, 0.58);
-    this.joyGraphics.strokeCircle(anchorX, anchorY, knobRadius);
+    this.joyGraphics.fillStyle(0xff8a1e, 0.4);
+    this.joyGraphics.fillCircle(ax, ay, knobRadius);
+    this.joyGraphics.lineStyle(1.8 * dpr, 0xfdba74, 0.64);
+    this.joyGraphics.strokeCircle(ax, ay, knobRadius);
   }
 
   _updateAmbientMotes(dt, wv) {
@@ -2375,11 +2449,19 @@ export class ArenaScene extends Phaser.Scene {
     g.strokeCircle(0, 0, ARENA_RADIUS);
   }
 
-  showKillerTaunt(killerId, text = 'Too slow!') {
+  showKillerTaunt(killerId, text = DEFAULT_DEATH_MESSAGE) {
     if (!this.sys || this.sys.isDestroyed) return;
-    if (this.killerTaunt?.container) {
-      this.killerTaunt.container.destroy();
-      this.killerTaunt = null;
+    const key = killerId || '_default';
+    const tauntText = String(text || DEFAULT_DEATH_MESSAGE).trim() || DEFAULT_DEATH_MESSAGE;
+    const existing = this.killerTaunts.get(key);
+    if (existing) {
+      if (existing.text === tauntText && existing.elapsed < 0.45) {
+        return;
+      }
+      if (existing.container) {
+        existing.container.destroy();
+      }
+      this.killerTaunts.delete(key);
     }
 
     const killerView = killerId
@@ -2391,8 +2473,22 @@ export class ArenaScene extends Phaser.Scene {
     const container = this.add.container(startX, startY - 90);
     container.setDepth(155);
 
-    const bubbleW = 132;
-    const bubbleH = 44;
+    const label = this.add
+      .text(0, -1, tauntText, {
+        fontFamily: 'Fredoka, Nunito, sans-serif',
+        fontSize: '18px',
+        fontStyle: 'bold',
+        color: '#EF4444',
+        stroke: '#101521',
+        strokeThickness: 4,
+        align: 'center',
+        wordWrap: { width: 220, useAdvancedWrap: true },
+        resolution: this._getTextResolution(),
+      })
+      .setOrigin(0.5);
+
+    const bubbleW = Math.max(128, Math.min(260, Math.ceil(label.width) + 34));
+    const bubbleH = Math.max(44, Math.ceil(label.height) + 20);
     const bg = this.add.graphics();
 
     // Comic drop shadow
@@ -2413,61 +2509,56 @@ export class ArenaScene extends Phaser.Scene {
     bg.fillStyle(0xfef08a, 0.65);
     bg.fillRoundedRect(-bubbleW / 2 + 6, -bubbleH / 2 + 3, bubbleW - 12, 8, 6);
 
-    const label = this.add
-      .text(0, -1, text || 'Too slow!', {
-        fontFamily: 'Fredoka, Nunito, sans-serif',
-        fontSize: '20px',
-        fontStyle: 'bold',
-        color: '#EF4444',
-        stroke: '#101521',
-        strokeThickness: 4,
-        resolution: this._getTextResolution(),
-      })
-      .setOrigin(0.5);
-
     container.add([bg, label]);
     container.setScale(0.25);
 
-    this.killerTaunt = {
+    this.killerTaunts.set(key, {
       container,
       killerId: killerId || null,
+      text: tauntText,
       fallbackX: startX,
       fallbackY: startY,
       elapsed: 0,
       duration: 2.35,
-    };
+    });
   }
 
   _updateKillerTaunt(dt) {
-    const t = this.killerTaunt;
-    if (!t || !t.container) return;
-    t.elapsed += dt;
-    if (t.elapsed >= t.duration) {
-      t.container.destroy();
-      this.killerTaunt = null;
-      return;
-    }
-
-    const view = t.killerId
-      ? this.playerViews.get(t.killerId) || this.enemyViews.get(t.killerId)
-      : null;
-    if (view?.container?.visible) {
-      t.fallbackX = view.container.x;
-      t.fallbackY = view.container.y;
-    }
-
-    const scaleMult = view?.lastScale || 1;
-    const headOffset = 88 * Math.max(1, scaleMult * 0.85) + Math.sin(t.elapsed * 9) * 3;
-    t.container.setPosition(t.fallbackX, t.fallbackY - headOffset);
-
-    // Pop-in spring then gentle hold & quick fade-out
-    const popT = Math.min(1, t.elapsed / 0.22);
-    const spring = popT < 1 ? 0.25 + Math.sin(popT * Math.PI * 0.72) * 0.95 : 1;
+    if (this.killerTaunts.size === 0) return;
     const zoomScale = Math.max(0.85, Math.min(1.45, this._zoomTextScale || 1));
-    t.container.setScale(spring * zoomScale);
 
-    const fadeStart = t.duration - 0.35;
-    t.container.setAlpha(t.elapsed > fadeStart ? Math.max(0, (t.duration - t.elapsed) / 0.35) : 1);
+    for (const [key, t] of this.killerTaunts.entries()) {
+      if (!t || !t.container) {
+        this.killerTaunts.delete(key);
+        continue;
+      }
+      t.elapsed += dt;
+      if (t.elapsed >= t.duration) {
+        t.container.destroy();
+        this.killerTaunts.delete(key);
+        continue;
+      }
+
+      const view = t.killerId
+        ? this.playerViews.get(t.killerId) || this.enemyViews.get(t.killerId)
+        : null;
+      if (view?.container?.visible) {
+        t.fallbackX = view.container.x;
+        t.fallbackY = view.container.y;
+      }
+
+      const scaleMult = view?.lastScale || 1;
+      const headOffset = 88 * Math.max(1, scaleMult * 0.85) + Math.sin(t.elapsed * 9) * 3;
+      t.container.setPosition(t.fallbackX, t.fallbackY - headOffset);
+
+      // Pop-in spring then gentle hold & quick fade-out
+      const popT = Math.min(1, t.elapsed / 0.22);
+      const spring = popT < 1 ? 0.25 + Math.sin(popT * Math.PI * 0.72) * 0.95 : 1;
+      t.container.setScale(spring * zoomScale);
+
+      const fadeStart = t.duration - 0.35;
+      t.container.setAlpha(t.elapsed > fadeStart ? Math.max(0, (t.duration - t.elapsed) / 0.35) : 1);
+    }
   }
 
   setMap(mapId) {

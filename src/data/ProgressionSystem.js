@@ -4,6 +4,7 @@ import {
   CHARACTERS,
   SHOP_UPGRADES,
   SWORD_SKINS,
+  TAUNT_OPTIONS,
 } from './gameConfig.js';
 import {
   EYE_SHEET_SPEC,
@@ -21,8 +22,8 @@ import {
 export const PROGRESSION_ACHIEVEMENTS = [
   ...ACHIEVEMENTS,
   { id: 'collector_starter', name: 'Collector', icon: 'Smile', target: 500, metric: 'collectionValue', rewardCoins: 150, rewardXp: 100 },
-  { id: 'collector_vault', name: 'Archivist', icon: 'ShoppingBag', target: 3000, metric: 'collectionValue', rewardCoins: 500, rewardXp: 350 },
-  { id: 'level_5', name: 'Rising Star', icon: 'Star', target: 5, metric: 'accountLevel', rewardCoins: 250, rewardXp: 150 },
+  { id: 'collector_vault', name: 'Archivist', icon: 'Award', target: 3000, metric: 'collectionValue', rewardCoins: 500, rewardXp: 350 },
+  { id: 'level_5', name: 'Rising Blade', icon: 'Award', target: 5, metric: 'accountLevel', rewardCoins: 250, rewardXp: 150 },
   { id: 'level_12', name: 'Grandmaster', icon: 'Crown', target: 12, metric: 'accountLevel', rewardCoins: 750, rewardXp: 450 },
 ];
 
@@ -195,6 +196,11 @@ export function getCanonicalCatalogItem(category, itemId, currentUpgradeLevel = 
     const ch = CHARACTERS.find((c) => c.id === itemId);
     if (!ch) return null;
     return { category, itemId: ch.id, name: ch.name, coinCost: ch.unlockCoins || 0, adCost: ch.unlockAds || 1, xpReward: computePurchaseProgressionXp(ch.unlockCoins || 0) };
+  }
+  if (category === 'taunt') {
+    const tauntObj = TAUNT_OPTIONS.find((t) => t.id === itemId);
+    if (!tauntObj) return null;
+    return { category, itemId: tauntObj.id, name: tauntObj.text, coinCost: tauntObj.coinCost, xpReward: computePurchaseProgressionXp(tauntObj.coinCost) };
   }
   if (category === 'upgrade') {
     const upg = SHOP_UPGRADES.find((u) => u.id === itemId);

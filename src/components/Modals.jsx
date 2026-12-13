@@ -20,7 +20,6 @@ import {
   ShoppingBag,
   Skull,
   Snowflake,
-  Sparkles,
   Swords,
   Trash2,
   Trophy,
@@ -67,7 +66,6 @@ const ICON_MAP = {
   Shield,
   Skull,
   Snowflake,
-  Sparkles,
   Swords,
   Trophy,
   Zap,
@@ -227,7 +225,7 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
                     <span className="font-mono-num text-[11px] font-extrabold text-[#FFFDF7]">{char.bonuses.speed}</span>
                   </div>
                   <div className="cartoon-well rounded-xl py-1.5 px-1 flex flex-col items-center">
-                    <Sparkles className="w-3.5 h-3.5 text-purple-400 mb-0.5" />
+                    <Award className="w-3.5 h-3.5 text-purple-400 mb-0.5" />
                     <span className="font-mono-num text-[11px] font-extrabold text-[#FFFDF7]">{critPct}%</span>
                   </div>
                 </div>
@@ -433,7 +431,6 @@ export function ArmoryAndTauntModal({
         {[
           { id: 'skins', label: 'Skins', icon: Swords },
           { id: 'weapons', label: 'Styles', icon: Flame },
-          { id: 'taunt', label: 'Taunt', icon: MessageSquareQuote },
         ].map((t) => {
           const Icon = t.icon;
           return (
@@ -580,7 +577,7 @@ export function ArmoryAndTauntModal({
           </div>
           <div className="pt-2 border-t-2 border-[#101521]">
             <h3 className="font-display text-sm font-bold text-[#FFD426] mb-2.5 flex items-center gap-1.5 comic-stroke-sm">
-              <Sparkles className="w-4 h-4" />
+              <Zap className="w-4 h-4" />
               <span>Evolutions</span>
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -598,7 +595,7 @@ export function ArmoryAndTauntModal({
                       <div className="flex items-center gap-1 text-[11px] text-[#FFD426] font-extrabold">
                         <Swords className="w-3 h-3" />
                         <span>+</span>
-                        <GameIcon name={ev.requires.includes('fire') ? 'Flame' : 'Sparkles'} className="w-3 h-3" />
+                        <GameIcon name={ev.requires.includes('fire') ? 'Flame' : 'Zap'} className="w-3 h-3" />
                       </div>
                     </div>
                   </div>
@@ -607,77 +604,6 @@ export function ArmoryAndTauntModal({
                   </span>
                 </div>
               ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tab === 'taunt' && (
-        <div className="space-y-4">
-          <div className="cartoon-card rounded-2xl p-4">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2 text-sm font-display font-bold text-[#FFFDF7]">
-                <MessageSquareQuote className="w-4 h-4 text-[#FF8A1E]" />
-                <span>Kill Taunt</span>
-              </div>
-              <span className="text-[11px] font-mono-num font-bold text-slate-300">{draftMsg.length}/50</span>
-            </div>
-
-            <input
-              type="text"
-              maxLength={50}
-              value={draftMsg}
-              onChange={(e) => setDraftMsg(e.target.value.slice(0, 50))}
-              placeholder="Taunt..."
-              className="cartoon-well w-full px-3.5 py-2.5 rounded-2xl focus:border-[#FFD426] outline-none text-sm font-bold text-[#FFFDF7] mb-3"
-            />
-
-            <div className="flex flex-wrap gap-1.5 mb-4">
-              {PRESET_DEATH_MESSAGES.map((preset) => (
-                <button
-                  key={preset}
-                  onClick={() => setDraftMsg(preset)}
-                  className={`px-2.5 py-1 rounded-xl text-xs font-bold border-2 cursor-pointer transition ${
-                    draftMsg === preset
-                      ? 'bg-[#FF8A1E] border-[#101521] text-[#FFFDF7]'
-                      : 'bg-[#141C2E] border-[#101521] text-slate-200 hover:bg-[#1E2942]'
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-
-            <label className="flex items-center gap-2 text-xs font-bold text-slate-200 mb-4 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={publicAnnounce}
-                onChange={(e) => setPublicAnnounce(e.target.checked)}
-                className="accent-[#FF8A1E] w-4 h-4"
-              />
-              <Globe className="w-3.5 h-3.5 text-[#FF8A1E]" />
-              <span>Public Kill Feed</span>
-            </label>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleSaveTaunt}
-                className="cartoon-btn-sm px-4 py-2 rounded-2xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7] text-xs font-display font-bold cursor-pointer flex items-center gap-1.5"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>{savedNotice ? 'Saved!' : 'Save'}</span>
-              </button>
-              <button
-                onClick={() => {
-                  setDraftMsg(DEFAULT_DEATH_MESSAGE);
-                  setPublicAnnounce(false);
-                  onSaveDeathMessage(DEFAULT_DEATH_MESSAGE, false);
-                }}
-                className="cartoon-btn-sm px-3 py-2 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] text-xs font-bold cursor-pointer flex items-center gap-1"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Reset</span>
-              </button>
             </div>
           </div>
         </div>
@@ -854,14 +780,14 @@ export function ShopModal({
 }
 
 const LEADERBOARD_TABS = [
-  { id: 'accountLevel', label: 'Level', short: 'Lv.', icon: Sparkles },
-  { id: 'totalKills', label: 'Kills', short: 'Kills', icon: Skull },
+  { id: 'totalKills', label: 'Player Skill', short: 'Skill', icon: Swords },
+  { id: 'accountLevel', label: 'Level', short: 'Level', icon: Award },
   { id: 'bestScore', label: 'Best Score', short: 'Score', icon: Trophy },
   { id: 'collectionValue', label: 'Collection', short: 'Vault', icon: ShoppingBag },
 ];
 
 export function LeaderboardModal({ profile, onClose }) {
-  const [metric, setMetric] = useState('accountLevel');
+  const [metric, setMetric] = useState('totalKills');
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isLiveCloud, setIsLiveCloud] = useState(false);
@@ -897,11 +823,14 @@ export function LeaderboardModal({ profile, onClose }) {
   const userLevelState = computeLevelState(profile?.xp || 0);
   const userRankIdx = entries.findIndex((e) => e.isCurrentUser || (profile?.uid && e.uid === profile.uid));
   const userEntry = userRankIdx >= 0 ? entries[userRankIdx] : null;
+  const userKills = Math.max(userEntry?.totalKills ?? 0, profile?.totalKills ?? 0);
+  const userBestScore = Math.max(userEntry?.bestScore ?? 0, profile?.bestScore ?? 0);
+  const userCollection = Math.max(userEntry?.collectionValue ?? 0, profile?.collectionValue ?? 0);
 
   const getMetricDisplay = (e) => {
     if (!e) return '0';
     if (metric === 'accountLevel') return `Lv.${e.accountLevel ?? 1}`;
-    if (metric === 'totalKills') return formatCoins(e.totalKills ?? 0);
+    if (metric === 'totalKills') return `${formatCoins(e.totalKills ?? 0)}`;
     if (metric === 'bestScore') return formatCoins(e.bestScore ?? 0);
     if (metric === 'collectionValue') return formatCoins(e.collectionValue ?? 0);
     return formatCoins(e[metric] ?? 0);
@@ -909,9 +838,9 @@ export function LeaderboardModal({ profile, onClose }) {
 
   const getFeaturedUserValue = () => {
     if (metric === 'accountLevel') return `Lv.${userLevelState.level}`;
-    if (metric === 'totalKills') return formatCoins(Math.max(userEntry?.totalKills ?? 0, profile?.totalKills ?? 0));
-    if (metric === 'bestScore') return formatCoins(Math.max(userEntry?.bestScore ?? 0, profile?.bestScore ?? 0));
-    return formatCoins(Math.max(userEntry?.collectionValue ?? 0, profile?.collectionValue ?? 0));
+    if (metric === 'totalKills') return formatCoins(userKills);
+    if (metric === 'bestScore') return formatCoins(userBestScore);
+    return formatCoins(userCollection);
   };
 
   const topThree = entries.slice(0, 3);
@@ -920,36 +849,39 @@ export function LeaderboardModal({ profile, onClose }) {
   const podiumConfigs = [
     {
       rank: 1,
+      rankLabel: '1ST',
       entry: topThree[0] || null,
       orderClass: 'order-1 sm:order-2 sm:-mt-3',
       cardClass:
-        'bg-gradient-to-b from-[#614711] via-[#412E0A] to-[#261B06] border-[3px] border-[#FFD426] shadow-[inset_0_2px_0_rgba(255,255,255,0.28),0_6px_0_#0A0E17]',
+        'bg-gradient-to-b from-[#6B4E12] via-[#45310B] to-[#261B06] border-[3px] border-[#FFD426] shadow-[inset_0_2px_0_rgba(255,255,255,0.32),0_6px_0_#0A0E17,0_0_22px_rgba(255,212,38,0.28)]',
       badgeClass: 'bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900]',
       trophyClass: 'text-[#FFD426]',
       IconComp: Crown,
-      minH: 'min-h-[154px] sm:min-h-[172px]',
+      minH: 'sm:min-h-[214px]',
     },
     {
       rank: 2,
+      rankLabel: '2ND',
       entry: topThree[1] || null,
       orderClass: 'order-2 sm:order-1',
       cardClass:
-        'bg-gradient-to-b from-[#3E5072] via-[#2A3852] to-[#1B2437] border-[2.5px] border-[#CBD5E1] shadow-[inset_0_2px_0_rgba(255,255,255,0.22),0_5px_0_#0A0E17]',
-      badgeClass: 'bg-gradient-to-b from-[#F1F5F9] to-[#94A3B8] text-[#0F172A]',
+        'bg-gradient-to-b from-[#43577A] via-[#2C3A56] to-[#1B2437] border-[2.5px] border-[#E2E8F0] shadow-[inset_0_2px_0_rgba(255,255,255,0.24),0_5px_0_#0A0E17,0_0_14px_rgba(226,232,240,0.16)]',
+      badgeClass: 'bg-gradient-to-b from-[#F8FAFC] to-[#94A3B8] text-[#0F172A]',
       trophyClass: 'text-[#E2E8F0]',
       IconComp: Trophy,
-      minH: 'min-h-[140px] sm:min-h-[150px]',
+      minH: 'sm:min-h-[196px]',
     },
     {
       rank: 3,
+      rankLabel: '3RD',
       entry: topThree[2] || null,
       orderClass: 'order-3 sm:order-3',
       cardClass:
-        'bg-gradient-to-b from-[#5A341C] via-[#3D2212] to-[#26140A] border-[2.5px] border-[#EA580C] shadow-[inset_0_2px_0_rgba(255,255,255,0.2),0_5px_0_#0A0E17]',
+        'bg-gradient-to-b from-[#643A1F] via-[#412413] to-[#26140A] border-[2.5px] border-[#FB923C] shadow-[inset_0_2px_0_rgba(255,255,255,0.2),0_5px_0_#0A0E17,0_0_14px_rgba(251,146,60,0.18)]',
       badgeClass: 'bg-gradient-to-b from-[#FDBA74] to-[#C2410C] text-[#270E02]',
       trophyClass: 'text-[#FDBA74]',
       IconComp: Medal,
-      minH: 'min-h-[132px] sm:min-h-[142px]',
+      minH: 'sm:min-h-[186px]',
     },
   ];
 
@@ -961,10 +893,10 @@ export function LeaderboardModal({ profile, onClose }) {
       subtitle={isLiveCloud ? 'Live Real-Time Player Rankings' : 'Local Rankings'}
       icon={Trophy}
       onClose={onClose}
-      maxW="max-w-xl"
+      maxW="max-w-2xl"
     >
       {/* Dynamic Metric Filter Tabs */}
-      <div className="cartoon-well grid grid-cols-4 gap-1 p-1 rounded-2xl mb-4">
+      <div className="cartoon-well grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-2xl mb-4">
         {LEADERBOARD_TABS.map((t) => {
           const Icon = t.icon;
           return (
@@ -972,7 +904,7 @@ export function LeaderboardModal({ profile, onClose }) {
               key={t.id}
               type="button"
               onClick={() => setMetric(t.id)}
-              className={`py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-display font-bold transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+              className={`py-2 px-2 rounded-xl text-[11px] sm:text-xs font-display font-bold transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 metric === t.id
                   ? 'cartoon-btn-sm bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]'
                   : 'text-slate-300 hover:text-white'
@@ -985,25 +917,44 @@ export function LeaderboardModal({ profile, onClose }) {
         })}
       </div>
 
-      {/* Current Player Rank & Featured Stat Banner */}
-      <div className="cartoon-card !bg-gradient-to-r !from-[#311F47] !to-[#221936] rounded-3xl px-4 sm:px-5 py-3.5 mb-5 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="cartoon-btn-sm w-12 h-12 rounded-2xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] flex items-center justify-center text-[#FFFDF7] shrink-0">
-            <ActiveTabIcon className="w-6 h-6" />
+      {/* Current Player Rank & 4-Stat Summary Banner */}
+      <div className="cartoon-card !bg-gradient-to-r !from-[#311F47] !to-[#221936] rounded-3xl px-4 sm:px-5 py-3.5 mb-5 space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="cartoon-btn-sm w-11 h-11 rounded-2xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] flex items-center justify-center text-[#FFFDF7] shrink-0">
+              <ActiveTabIcon className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
+                {LEADERBOARD_TABS.find((t) => t.id === metric)?.label || 'Rank'}
+              </div>
+              <div className="text-sm font-bold text-[#FFD426] truncate">
+                {userRankIdx >= 0 ? `Rank #${userRankIdx + 1} · ${profile?.username || 'You'}` : profile?.username || 'You'}
+              </div>
+            </div>
           </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
-              <span>{LEADERBOARD_TABS.find((t) => t.id === metric)?.label || 'Rank'}</span>
-              <span>·</span>
-              <span>Lv.{userLevelState.level}</span>
-            </div>
-            <div className="text-sm font-bold text-[#FFD426] truncate">
-              {userRankIdx >= 0 ? `Rank #${userRankIdx + 1} · ${profile?.username || 'You'}` : profile?.username || 'You'}
-            </div>
+          <div className="font-mono-num text-2xl sm:text-3xl font-black text-[#FFFDF7] comic-stroke-sm shrink-0">
+            {getFeaturedUserValue()}
           </div>
         </div>
-        <div className="font-mono-num text-2xl sm:text-3xl font-black text-[#FFFDF7] comic-stroke-sm shrink-0">
-          {getFeaturedUserValue()}
+
+        <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-white/10 text-center">
+          <div className="cartoon-well rounded-xl py-1.5 px-1">
+            <div className="text-[10px] font-bold text-slate-300 truncate">Player Skill</div>
+            <div className="font-mono-num text-xs font-black text-[#FFFDF7] truncate">{formatCoins(userKills)}</div>
+          </div>
+          <div className="cartoon-well rounded-xl py-1.5 px-1">
+            <div className="text-[10px] font-bold text-slate-300 truncate">Level</div>
+            <div className="font-mono-num text-xs font-black text-[#38BDF8] truncate">Lv.{userLevelState.level}</div>
+          </div>
+          <div className="cartoon-well rounded-xl py-1.5 px-1">
+            <div className="text-[10px] font-bold text-slate-300 truncate">Best Score</div>
+            <div className="font-mono-num text-xs font-black text-[#FF8A1E] truncate">{formatCoins(userBestScore)}</div>
+          </div>
+          <div className="cartoon-well rounded-xl py-1.5 px-1">
+            <div className="text-[10px] font-bold text-slate-300 truncate">Collection</div>
+            <div className="font-mono-num text-xs font-black text-[#FFD426] truncate">{formatCoins(userCollection)}</div>
+          </div>
         </div>
       </div>
 
@@ -1016,57 +967,83 @@ export function LeaderboardModal({ profile, onClose }) {
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Special Top 3 Champions Podium */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 items-end pt-2">
-            {podiumConfigs.map(({ rank, entry, orderClass, cardClass, badgeClass, trophyClass, IconComp, minH }) => {
-              if (!entry) return <div key={rank} className={orderClass} />;
+          {/* Highlighted Top 3 Champions Podium */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 items-end pt-1">
+            {podiumConfigs.map(({ rank, rankLabel, entry, orderClass, cardClass, badgeClass, trophyClass, IconComp, minH }) => {
+              if (!entry) return <div key={rank} className={`hidden sm:block ${orderClass}`} />;
               const isYou = Boolean(entry.isCurrentUser || (profile?.uid && entry.uid === profile.uid));
               const label = isYou ? `${entry.name} (You)` : entry.name;
               return (
                 <div
                   key={`${rank}_${entry.uid || entry.name}`}
-                  className={`${orderClass} ${cardClass} ${minH} rounded-3xl p-2.5 sm:p-3.5 flex flex-col items-center justify-between text-center transition ${
+                  className={`${orderClass} ${cardClass} ${minH} rounded-3xl p-3 flex flex-col items-center justify-between gap-2 text-center transition ${
                     isYou ? 'ring-2 ring-[#34D399]' : ''
                   }`}
                 >
-                  <div className="flex flex-col items-center gap-1 w-full">
-                    <div className="flex items-center justify-center gap-1">
+                  <div className="flex flex-col items-center gap-1.5 w-full">
+                    <div className="flex items-center justify-between w-full">
                       <span
-                        className={`px-2 py-0.5 rounded-lg border-2 border-[#101521] font-mono-num text-[11px] font-black shadow-[0_2px_0_#0A0E17] ${badgeClass}`}
+                        className={`px-2.5 py-0.5 rounded-lg border-2 border-[#101521] font-mono-num text-[11px] font-black shadow-[0_2px_0_#0A0E17] ${badgeClass}`}
                       >
-                        #{rank}
+                        #{rank} {rankLabel}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-md bg-[#101521]/80 font-mono-num text-[10px] font-extrabold text-[#38BDF8]">
+                      <span className="px-2 py-0.5 rounded-lg bg-[#101521]/85 font-mono-num text-[11px] font-extrabold text-[#38BDF8]">
                         Lv.{entry.accountLevel ?? 1}
                       </span>
                     </div>
-                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-2xl bg-[#101521]/55 border-2 border-[#101521] flex items-center justify-center mt-0.5">
-                      <IconComp className={`w-5 h-5 sm:w-6 sm:h-6 ${trophyClass}`} />
-                    </div>
-                    <div
-                      className={`font-display text-xs sm:text-sm font-bold truncate w-full px-1 comic-stroke-sm ${
-                        isYou ? 'text-[#34D399]' : 'text-[#FFFDF7]'
-                      }`}
-                    >
-                      {label}
-                    </div>
-                    <div className="text-[10px] font-bold text-slate-300 truncate w-full">
-                      {entry.rankTitle || 'Warrior'} · {entry.totalKills ?? 0} Kills
+
+                    <div className="flex items-center justify-center gap-2 w-full mt-0.5">
+                      <div className="w-9 h-9 rounded-2xl bg-[#101521]/65 border-2 border-[#101521] flex items-center justify-center shrink-0">
+                        <IconComp className={`w-5 h-5 ${trophyClass}`} />
+                      </div>
+                      <div className="min-w-0 text-left flex-1">
+                        <div
+                          className={`font-display text-sm font-bold truncate comic-stroke-sm ${
+                            isYou ? 'text-[#34D399]' : 'text-[#FFFDF7]'
+                          }`}
+                        >
+                          {label}
+                        </div>
+                        <div className="text-[10px] font-extrabold text-amber-200/90 truncate">
+                          {entry.rankTitle || 'Recruit'}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="cartoon-well w-full rounded-xl py-1.5 px-2 mt-2 flex items-center justify-center gap-1">
-                    <ActiveTabIcon className="w-3.5 h-3.5 text-[#FFD426] shrink-0" />
-                    <span className="font-mono-num text-xs sm:text-sm font-black text-[#FFFDF7]">
-                      {getMetricDisplay(entry)}
-                    </span>
+                  {/* All 4 Leaderboard Stats */}
+                  <div className="w-full grid grid-cols-2 gap-1.5 text-left">
+                    <div className="cartoon-well rounded-xl px-2 py-1">
+                      <div className="text-[9px] font-bold text-slate-400">Player Skill</div>
+                      <div className="font-mono-num text-xs font-black text-[#FFFDF7] truncate">
+                        {formatCoins(entry.totalKills ?? 0)}
+                      </div>
+                    </div>
+                    <div className="cartoon-well rounded-xl px-2 py-1">
+                      <div className="text-[9px] font-bold text-slate-400">Level</div>
+                      <div className="font-mono-num text-xs font-black text-[#38BDF8] truncate">
+                        Lv.{entry.accountLevel ?? 1}
+                      </div>
+                    </div>
+                    <div className="cartoon-well rounded-xl px-2 py-1">
+                      <div className="text-[9px] font-bold text-slate-400">Best Score</div>
+                      <div className="font-mono-num text-xs font-black text-[#FF8A1E] truncate">
+                        {formatCoins(entry.bestScore ?? 0)}
+                      </div>
+                    </div>
+                    <div className="cartoon-well rounded-xl px-2 py-1">
+                      <div className="text-[9px] font-bold text-slate-400">Collection</div>
+                      <div className="font-mono-num text-xs font-black text-[#FFD426] truncate">
+                        {formatCoins(entry.collectionValue ?? 0)}
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* Remaining Ranked Warriors (#4+) */}
+          {/* Remaining Ranked Players (#4+) */}
           {restEntries.length > 0 && (
             <div className="space-y-2 pt-1">
               {restEntries.map((e, idx) => {
@@ -1076,33 +1053,50 @@ export function LeaderboardModal({ profile, onClose }) {
                 return (
                   <div
                     key={`${e.uid || e.name}_${rank}`}
-                    className={`cartoon-card flex items-center justify-between px-4 py-2.5 rounded-2xl ${
+                    className={`cartoon-card flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl ${
                       isYou ? '!bg-[#1E3B35] !border-[#34D399]' : ''
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-mono-num text-sm font-black text-slate-300 w-7 shrink-0">
-                        #{rank}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded-lg bg-[#141C2E] border border-[#101521] font-mono-num text-[10px] font-black text-[#38BDF8] shrink-0">
-                        Lv.{e.accountLevel ?? 1}
-                      </span>
-                      <div className="min-w-0">
-                        <div
-                          className={`text-sm font-bold truncate ${
-                            isYou ? 'text-[#34D399]' : 'text-[#FFFDF7]'
-                          }`}
-                        >
-                          {label}
-                        </div>
-                        <div className="text-[10px] font-bold text-slate-400 truncate">
-                          {e.totalKills ?? 0} Kills · Best {formatCoins(e.bestScore ?? 0)}
+                    <div className="flex items-center justify-between sm:justify-start gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono-num text-sm font-black text-slate-300 w-7 shrink-0">
+                          #{rank}
+                        </span>
+                        <div className="min-w-0">
+                          <div
+                            className={`text-sm font-bold truncate ${
+                              isYou ? 'text-[#34D399]' : 'text-[#FFFDF7]'
+                            }`}
+                          >
+                            {label}
+                          </div>
+                          <div className="text-[10px] font-bold text-slate-400 truncate">
+                            {e.rankTitle || 'Recruit'}
+                          </div>
                         </div>
                       </div>
+                      <div className="sm:hidden font-mono-num text-sm font-black text-[#FFD426] shrink-0">
+                        {getMetricDisplay(e)}
+                      </div>
                     </div>
-                    <div className="font-mono-num text-sm sm:text-base font-black text-[#FFFDF7] shrink-0 flex items-center gap-1.5">
-                      <ActiveTabIcon className="w-4 h-4 text-[#FFD426]" />
-                      <span>{getMetricDisplay(e)}</span>
+
+                    <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-center shrink-0">
+                      <div className="cartoon-well rounded-lg px-2 py-1">
+                        <div className="text-[9px] font-bold text-slate-400">Skill</div>
+                        <div className="font-mono-num text-[11px] font-black text-[#FFFDF7]">{formatCoins(e.totalKills ?? 0)}</div>
+                      </div>
+                      <div className="cartoon-well rounded-lg px-2 py-1">
+                        <div className="text-[9px] font-bold text-slate-400">Level</div>
+                        <div className="font-mono-num text-[11px] font-black text-[#38BDF8]">Lv.{e.accountLevel ?? 1}</div>
+                      </div>
+                      <div className="cartoon-well rounded-lg px-2 py-1">
+                        <div className="text-[9px] font-bold text-slate-400">Best</div>
+                        <div className="font-mono-num text-[11px] font-black text-[#FF8A1E]">{formatCoins(e.bestScore ?? 0)}</div>
+                      </div>
+                      <div className="cartoon-well rounded-lg px-2 py-1">
+                        <div className="text-[9px] font-bold text-slate-400">Collection</div>
+                        <div className="font-mono-num text-[11px] font-black text-[#FFD426]">{formatCoins(e.collectionValue ?? 0)}</div>
+                      </div>
                     </div>
                   </div>
                 );
