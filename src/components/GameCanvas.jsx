@@ -101,7 +101,28 @@ const GameCanvas = memo(function GameCanvas({
     game.registry.set('bridge', bridge);
     game.scene.add('ArenaScene', ArenaScene, true, { bridge });
 
+    const syncCanvasSize = () => {
+      const el = containerRef.current;
+      if (!el || !gameRef.current?.scale) return;
+      const w = Math.max(1, el.clientWidth || window.innerWidth);
+      const h = Math.max(1, el.clientHeight || window.innerHeight);
+      try {
+        gameRef.current.scale.resize(w, h);
+      } catch {}
+    };
+
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      ro = new ResizeObserver(syncCanvasSize);
+      ro.observe(containerRef.current);
+    }
+    window.addEventListener('resize', syncCanvasSize);
+    window.addEventListener('orientationchange', syncCanvasSize);
+
     return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', syncCanvasSize);
+      window.removeEventListener('orientationchange', syncCanvasSize);
       sceneRef.current = null;
       try {
         game.destroy(true);
@@ -122,7 +143,7 @@ const GameCanvas = memo(function GameCanvas({
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className={`relative h-full ${aspectClass} bg-[#0B0F17] overflow-hidden select-none`}
+      className={`relative z-0 isolate h-full ${aspectClass} bg-[#0B0F17] overflow-hidden select-none`}
     >
       <div ref={containerRef} className="w-full h-full touch-none" />
     </div>

@@ -13,6 +13,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { soundEngine } from './audio/SoundEngine.js';
+import BladeFightLogo from './components/BladeFightLogo.jsx';
 import { CoinTreasuryBadge, GoldCoinIcon } from './components/CoinUI.jsx';
 import DeathScreen from './components/DeathScreen.jsx';
 import FaceCustomizerModal from './components/FaceCustomizerModal.jsx';
@@ -38,7 +39,10 @@ import {
 import { recordLeaderboardResult } from './data/LocalLeaderboard.js';
 import { applyMatchRewards, createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
 import { multiplayerClient } from './multiplayer/MultiplayerClient.js';
-import { getCartoonArenaPreviewUrl, getCartoonSwordPreviewUrl } from './systems/CartoonArt.js';
+import {
+  getCartoonArenaPreviewUrl,
+  getCartoonSwordPreviewUrl,
+} from './systems/CartoonArt.js';
 import {
   getCachedCustomFaceDataUrl,
   renderAndCacheCustomFaceDataUrl,
@@ -91,6 +95,7 @@ export default function App() {
   const [loadingStage, setLoadingStage] = useState('Connecting to Arena...');
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [countdownLabel, setCountdownLabel] = useState(null);
+  const [respawnCountdown, setRespawnCountdown] = useState(null);
 
   const localSimRef = useRef(null);
   const sceneRef = useRef(null);
@@ -99,6 +104,7 @@ export default function App() {
   const bannerTimerRef = useRef(null);
   const killConfirmTimerRef = useRef(null);
   const deathRevealTimerRef = useRef(null);
+  const respawnSeqRef = useRef(0);
   const announcedPhaseRef = useRef('safe');
   const boostRef = useRef(false);
   const hudRef = useRef(hud);
@@ -159,6 +165,11 @@ export default function App() {
 
 
 
+  const cancelRespawnCountdown = useCallback(() => {
+    respawnSeqRef.current += 1;
+    setRespawnCountdown(null);
+  }, []);
+
   const clearDeathDelay = useCallback(() => {
     if (deathRevealTimerRef.current) {
       clearTimeout(deathRevealTimerRef.current);
@@ -170,6 +181,7 @@ export default function App() {
 
   const triggerDelayedGameOver = useCallback(
     (payload, { isLocal = false } = {}) => {
+      cancelRespawnCountdown();
       clearDeathDelay();
       setDeathData(null);
       setKillerSpotlight({ ...payload, key: `${Date.now()}_${Math.random()}` });
@@ -186,7 +198,7 @@ export default function App() {
         setDeathData(payload);
       }, 2000);
     },
-    [clearDeathDelay]
+    [cancelRespawnCountdown, clearDeathDelay]
   );
 
   const updateProfile = useCallback((nextProfile) => {
@@ -245,6 +257,7 @@ export default function App() {
         }
         localSimRef.current = null;
         boostRef.current = false;
+        cancelRespawnCountdown();
         clearDeathDelay();
         setDeathData(null);
         setPaused(false);
@@ -263,7 +276,7 @@ export default function App() {
         return false;
       }
     },
-    [syncRoomToSdk, clearDeathDelay]
+    [syncRoomToSdk, cancelRespawnCountdown, clearDeathDelay]
   );
 
   // Init CrazyGames SDK, Profile, Invite Link Auto-Join, Instant Multiplayer, and Runtime JoinRoom/Auth Listeners
@@ -404,6 +417,7 @@ export default function App() {
     (payload) => {
       soundEngine.play('victory');
       crazyGames.gameplayStop();
+      cancelRespawnCountdown();
       clearDeathDelay();
       const isVictory = Boolean(payload?.isVictory);
       const winnerName = payload?.winnerName || 'Blade Champion';
@@ -449,7 +463,7 @@ export default function App() {
         isCurrentUser: true,
       });
     },
-    [clearDeathDelay, updateProfile]
+    [cancelRespawnCountdown, clearDeathDelay, updateProfile]
   );
 
   // Subtle zone shrink (3:00) & final 30s announcements
@@ -473,6 +487,7 @@ export default function App() {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
       if (killConfirmTimerRef.current) clearTimeout(killConfirmTimerRef.current);
       if (deathRevealTimerRef.current) clearTimeout(deathRevealTimerRef.current);
+      respawnSeqRef.current += 1;
     };
   }, []);
 
@@ -564,6 +579,7 @@ export default function App() {
     (mapId, overrideName) => {
       multiplayerClient.leave();
       setIsMultiplayer(false);
+      cancelRespawnCountdown();
       clearDeathDelay();
       setDeathData(null);
       setPaused(false);
@@ -624,7 +640,7 @@ export default function App() {
       setScreen('playing');
       crazyGames.gameplayStart();
     },
-    [profile, activeColorTheme, handleBanner, updateProfile, clearDeathDelay, triggerDelayedGameOver, handleMatchEnded]
+    [profile, activeColorTheme, handleBanner, updateProfile, cancelRespawnCountdown, clearDeathDelay, triggerDelayedGameOver, handleMatchEnded]
   );
 
   // Single-click Online Play (joins open online room or creates one filled with fake online players)
@@ -632,6 +648,7 @@ export default function App() {
     if (joiningOnline) return;
     soundEngine.unlock();
     soundEngine.play('roomJoin');
+    cancelRespawnCountdown();
     setLoadingProgress(0);
     setCountdownLabel(null);
     setLoadingStage('Finding Match...');
@@ -793,6 +810,7 @@ export default function App() {
       });
     }
     boostRef.current = false;
+    cancelRespawnCountdown();
     clearDeathDelay();
     crazyGames.gameplayStop();
     crazyGames.leftRoom();
@@ -846,6 +864,7 @@ export default function App() {
       if (!room) return false;
       localSimRef.current = null;
       boostRef.current = false;
+      cancelRespawnCountdown();
       clearDeathDelay();
       setIsMultiplayer(true);
       setSelectedMap(room.state?.mapId || chosenMap);
@@ -917,6 +936,9 @@ export default function App() {
 
   const handleRespawnOrRetry = async ({ viaAd = false } = {}) => {
     soundEngine.play('click');
+    respawnSeqRef.current += 1;
+    const seqId = respawnSeqRef.current;
+
     const survivalSec = Math.max(deathData?.survivalTime || 0, hud?.matchTime || 0);
     const nextRespawns = respawnCount + 1;
     setRespawnCount(nextRespawns);
@@ -927,6 +949,23 @@ export default function App() {
     clearDeathDelay();
     setDeathData(null);
     setAdNotice('');
+
+    if (localSimRef.current) {
+      localSimRef.current.paused = false;
+    }
+
+    // Run live 3, 2, 1 countdown in the game before the character respawns back in
+    for (const beat of [3, 2, 1]) {
+      if (respawnSeqRef.current !== seqId) return;
+      setRespawnCountdown(beat);
+      soundEngine.play('countdown');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+
+    if (respawnSeqRef.current !== seqId) return;
+    setRespawnCountdown(null);
+    soundEngine.play('levelUp');
+
     if (isMultiplayer) {
       if (multiplayerClient.room) {
         multiplayerClient.respawn();
@@ -978,9 +1017,9 @@ export default function App() {
     <div className="relative w-full h-full bg-[#101826] text-[#FFFDF7] overflow-hidden select-none">
       {/* Main Menu with Live Interactive Arena Preview */}
       {screen === 'menu' && (
-        <div className="relative w-full h-full flex flex-col justify-between overflow-hidden">
+        <div className="relative w-full h-full overflow-hidden">
           {/* Live Phaser Game Running in Background */}
-          <div className="fixed inset-0 z-0 pointer-events-none">
+          <div className="fixed inset-0 z-0 isolate pointer-events-none">
             <GameCanvas
               key="menu_demo"
               mode="demo"
@@ -994,110 +1033,95 @@ export default function App() {
               onSceneReady={handleDemoSceneReady}
             />
             {/* Soft comic edge vignette keeping center live cartoon arena crisp */}
-            <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_46%,rgba(16,24,38,0.02)_0%,rgba(16,24,38,0.22)_66%,rgba(9,13,22,0.82)_100%)]" />
+            <div className="pointer-events-none fixed inset-0 z-[1] bg-[radial-gradient(circle_at_50%_46%,rgba(16,24,38,0.02)_0%,rgba(16,24,38,0.22)_66%,rgba(9,13,22,0.82)_100%)]" />
           </div>
 
-          {/* Top Left Coins + Top Right Audio & Leaderboard Quick Controls */}
-          <div className="relative z-20 w-full flex items-center justify-between px-3 sm:px-5 pt-2.5 sm:pt-3.5 shrink-0">
-            <CoinTreasuryBadge
-              coins={profile.coins}
-              size="md"
-              showPlus
-              onClick={() => {
-                soundEngine.unlock();
-                soundEngine.play('click');
-                setActiveModal('shop');
-              }}
-            />
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
+          {/* Scrollable Foreground Menu UI Layer so no buttons ever vanish on compact/mobile viewports */}
+          <div className="relative z-20 isolate w-full h-full overflow-y-auto overflow-x-hidden flex flex-col justify-between">
+            {/* Top Left Coins + Top Right Audio & Leaderboard Quick Controls */}
+            <div className="relative z-20 w-full flex items-center justify-between px-3 sm:px-5 pt-2.5 sm:pt-3.5 shrink-0">
+              <CoinTreasuryBadge
+                coins={profile.coins}
+                size="md"
+                showPlus
                 onClick={() => {
                   soundEngine.unlock();
                   soundEngine.play('click');
-                  setActiveModal('leaderboard');
+                  setActiveModal('shop');
                 }}
-                aria-label="Leaderboard"
-                title="Leaderboard"
-                className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFD426] flex items-center justify-center cursor-pointer"
-              >
-                <Trophy className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.unlock();
-                  const nextMute = profile.settings.musicEnabled || profile.settings.sfxEnabled;
-                  updateProfile({
-                    ...profile,
-                    settings: { ...profile.settings, musicEnabled: !nextMute, sfxEnabled: !nextMute },
-                  });
-                }}
-                aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-                title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-                className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFFDF7] flex items-center justify-center cursor-pointer"
-              >
-                {isMuted ? <VolumeX className="w-5 h-5 text-rose-400" /> : <Volume2 className="w-5 h-5 text-[#FF8A1E]" />}
-              </button>
+              />
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.play('click');
+                    setActiveModal('leaderboard');
+                  }}
+                  aria-label="Leaderboard"
+                  title="Leaderboard"
+                  className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFD426] flex items-center justify-center cursor-pointer"
+                >
+                  <Trophy className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    const nextMute = profile.settings.musicEnabled || profile.settings.sfxEnabled;
+                    updateProfile({
+                      ...profile,
+                      settings: { ...profile.settings, musicEnabled: !nextMute, sfxEnabled: !nextMute },
+                    });
+                  }}
+                  aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+                  title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+                  className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFFDF7] flex items-center justify-center cursor-pointer"
+                >
+                  {isMuted ? <VolumeX className="w-5 h-5 text-rose-400" /> : <Volume2 className="w-5 h-5 text-[#FF8A1E]" />}
+                </button>
+              </div>
             </div>
-          </div>
 
-          {/* Main Menu Overlay: Cartoon Comic Title at Top, Open Live Arena in Center, Cartoon Dock at Bottom */}
-          <main className="relative z-10 w-full flex-1 min-h-0 max-w-xl mx-auto px-3 pb-3 sm:pb-5 flex flex-col justify-between items-center text-center pointer-events-none">
-            <div className="w-full flex flex-col items-center pt-1 sm:pt-2 shrink-0 animate-cartoon-title">
-              <h1 className="font-display font-bold tracking-tight leading-none text-4xl sm:text-6xl text-balance comic-stroke">
-                <span className="text-[#FFFDF7]">Blade</span>
-                <span className="text-[#FF8A1E]">Fight</span>
-                <span className="text-[#FFD426]">.io</span>
-              </h1>
-            </div>
+            {/* Main Menu Overlay: Clean Logo at Top, Unobstructed Live Arena Center, Dock at Bottom */}
+            <main className="relative z-10 w-full flex-1 min-h-0 max-w-xl mx-auto px-3 pb-3 sm:pb-5 flex flex-col justify-between items-center text-center pointer-events-none">
+              <div className="w-full flex flex-col items-center pt-1 sm:pt-2 shrink-0">
+                <BladeFightLogo />
+              </div>
 
-            {/* Center Viewing Window: Unobstructed Live Preview Arena */}
-            <div className="flex-1 min-h-[140px] w-full pointer-events-none" aria-hidden="true" />
+              {/* Center Viewing Window: Unobstructed Live Preview Arena */}
+              <div className="flex-1 min-h-[28px] sm:min-h-[96px] w-full pointer-events-none" aria-hidden="true" />
 
-            {/* Bottom Cartoon Control Dock */}
-            <div className="cartoon-panel animate-cartoon-dock w-full max-w-md rounded-3xl p-3 sm:p-3.5 space-y-2.5 shrink-0 pointer-events-auto">
-              {/* Visual Icon Selectors Row: Face, Arena, Sword */}
-              {(() => {
-                const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
-                const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
-                const currentMap = ARENA_MAPS.find((m) => m.id === activeMenuMapId) || ARENA_MAPS[0];
-                const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
-                const arenaPreviewUrl = getCartoonArenaPreviewUrl(currentMap.id);
-                const swordPreviewUrl = getCartoonSwordPreviewUrl(currentSkin.id);
+              {/* Bottom Control Dock */}
+              <div className="cartoon-panel animate-cartoon-dock w-full max-w-md rounded-3xl p-2.5 sm:p-3.5 space-y-2 sm:space-y-2.5 shrink-0 pointer-events-auto">
+                {/* Visual Icon Selectors Row: Face, Arena, Sword */}
+                {(() => {
+                  const currentMap = ARENA_MAPS.find((m) => m.id === activeMenuMapId) || ARENA_MAPS[0];
+                  const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
+                  const arenaPreviewUrl = getCartoonArenaPreviewUrl(currentMap.id);
+                  const swordPreviewUrl = getCartoonSwordPreviewUrl(currentSkin.id);
 
-                return (
-                  <div className="w-full grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.unlock();
-                        soundEngine.play('click');
-                        setActiveModal('face');
-                      }}
-                      title={`Face: ${faceEnabled ? 'Custom Face' : activeChar.name}`}
-                      aria-label="Choose Face"
-                      className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
-                    >
-                      <span className="w-11 h-11 rounded-full overflow-hidden border-[2.5px] border-[#101521] bg-[#141C2E] flex items-center justify-center shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0">
-                        {faceEnabled ? (
-                          <img src={customFacePreview} alt="Face" className="w-9 h-9 object-contain" />
-                        ) : activeChar.portrait ? (
-                          <img
-                            src={activeChar.portrait}
-                            alt={activeChar.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Smile className="w-5 h-5 text-[#FF8A1E]" />
-                        )}
-                      </span>
-                      <span className="font-display text-xs font-bold text-[#FFFDF7] comic-stroke-sm whitespace-nowrap leading-none">
-                        Face
-                      </span>
-                    </button>
+                  return (
+                    <div className="w-full grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.unlock();
+                          soundEngine.play('click');
+                          setActiveModal('face');
+                        }}
+                        title="Customize Face"
+                        aria-label="Choose Face"
+                        className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
+                      >
+                        <span className="w-11 h-11 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] flex items-center justify-center shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0">
+                          <Smile className="w-6 h-6 text-[#FFFDF7]" />
+                        </span>
+                        <span className="font-sans text-xs font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
+                          Face
+                        </span>
+                      </button>
 
                     <button
                       type="button"
@@ -1120,7 +1144,7 @@ export default function App() {
                       >
                         <MapIcon className="relative w-4 h-4 text-[#FFFDF7] drop-shadow-[0_2px_0_#101521]" />
                       </span>
-                      <span className="font-display text-xs font-bold text-[#FFFDF7] comic-stroke-sm whitespace-nowrap leading-none">
+                      <span className="font-sans text-xs font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
                         Arena
                       </span>
                     </button>
@@ -1147,7 +1171,7 @@ export default function App() {
                           <Swords className="w-5 h-5 text-[#FFD426]" />
                         )}
                       </span>
-                      <span className="font-display text-xs font-bold text-[#FFFDF7] comic-stroke-sm whitespace-nowrap leading-none">
+                      <span className="font-sans text-xs font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
                         Sword
                       </span>
                     </button>
@@ -1313,41 +1337,40 @@ export default function App() {
                     '+250 Coins Added!'
                   );
                 }}
-                className="cartoon-btn-sm w-full h-10 px-3 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] disabled:opacity-45 disabled:cursor-not-allowed text-[#2E1900] font-display text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                className="cartoon-btn-sm w-full h-10 px-3 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] disabled:opacity-45 disabled:cursor-not-allowed text-[#2E1900] font-display text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Tv className="w-4 h-4 shrink-0" />
-                <span>{hasAdblock ? 'AdBlocker ON' : 'Watch Ad'}</span>
-                {!hasAdblock && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#2E1900]/15 font-mono-num text-xs font-black">
-                    <GoldCoinIcon className="w-3.5 h-3.5" />
-                    <span>+250</span>
-                  </span>
-                )}
+                {!hasAdblock && <GoldCoinIcon className="w-4 h-4 shrink-0" />}
+                <span>{hasAdblock ? 'AdBlocker ON' : 'Watch Ad & Earn 250 Coins'}</span>
               </button>
             </div>
           </main>
+          </div>
         </div>
       )}
 
       {/* Active Gameplay Canvas + HUD */}
       {screen === 'playing' && (
         <>
-          <GameCanvas
-            mode="battle_arena"
-            mapId={selectedMap}
-            localSimRef={localSimRef}
-            boostRef={boostRef}
-            colorThemeRef={colorThemeRef}
-            customFaceEnabled={Boolean(profile.customFace?.enabled)}
-            reducedParticles={profile.settings.reducedParticles}
-            orientationPref={profile.settings.orientationPref}
-            onHudUpdate={setHud}
-            onKillFeed={handleKillFeed}
-            onKillConfirm={handleKillConfirm}
-            onBanner={handleBanner}
-            onTogglePause={handleTogglePause}
-            onSceneReady={handleSceneReady}
-          />
+          <div className="fixed inset-0 z-0 isolate">
+            <GameCanvas
+              key="battle_arena"
+              mode="battle_arena"
+              mapId={selectedMap}
+              localSimRef={localSimRef}
+              boostRef={boostRef}
+              colorThemeRef={colorThemeRef}
+              customFaceEnabled={Boolean(profile.customFace?.enabled)}
+              reducedParticles={profile.settings.reducedParticles}
+              orientationPref={profile.settings.orientationPref}
+              onHudUpdate={setHud}
+              onKillFeed={handleKillFeed}
+              onKillConfirm={handleKillConfirm}
+              onBanner={handleBanner}
+              onTogglePause={handleTogglePause}
+              onSceneReady={handleSceneReady}
+            />
+          </div>
           <InGameHUD
             hud={hud}
             killFeed={killFeed}
@@ -1357,6 +1380,7 @@ export default function App() {
             paused={paused}
             muted={isMuted}
             canInvite={true}
+            respawnCountdown={respawnCountdown}
             onCopyInvite={handleCopyInvite}
             onOpenRoomModal={() => setActiveModal('room')}
             onBoostChange={handleBoostChange}
@@ -1421,78 +1445,70 @@ export default function App() {
               demoSimRef.current?.updateDemoLoadout({ colorTheme: detectedTheme });
             }
           }}
-          onUnlockFaceWithCoins={(faceIndex, cost) => {
+          onPurchaseCustomization={({ faceIndex, eyeIndex, emojiIndex, totalCost, customFaceCfg }, previewDataUrl) => {
             const prev = profileRef.current;
-            if ((prev.coins || 0) < cost) return;
-            soundEngine.play('coin');
-            const unlockedFaces = Array.from(new Set([...(prev.unlockedFaces || []), faceIndex]));
+            if ((prev.coins || 0) < totalCost) return;
+            soundEngine.play('levelUp');
+
+            const unlockedFaces =
+              faceIndex !== null && faceIndex !== undefined
+                ? Array.from(new Set([...(prev.unlockedFaces || []), faceIndex]))
+                : prev.unlockedFaces || [];
+            const unlockedEyes =
+              eyeIndex !== null && eyeIndex !== undefined
+                ? Array.from(new Set([...(prev.unlockedEyes || []), eyeIndex]))
+                : prev.unlockedEyes || [];
+            const unlockedEmojis =
+              emojiIndex !== null && emojiIndex !== undefined
+                ? Array.from(new Set([...(prev.unlockedEmojis || []), emojiIndex]))
+                : prev.unlockedEmojis || [];
+
+            const prevPurchased = prev.purchasedCustomization || { faces: [], eyes: [], emojis: [] };
+            const purchasedCustomization = {
+              faces:
+                faceIndex !== null && faceIndex !== undefined
+                  ? Array.from(new Set([...(prevPurchased.faces || []), faceIndex]))
+                  : prevPurchased.faces || [],
+              eyes:
+                eyeIndex !== null && eyeIndex !== undefined
+                  ? Array.from(new Set([...(prevPurchased.eyes || []), eyeIndex]))
+                  : prevPurchased.eyes || [],
+              emojis:
+                emojiIndex !== null && emojiIndex !== undefined
+                  ? Array.from(new Set([...(prevPurchased.emojis || []), emojiIndex]))
+                  : prevPurchased.emojis || [],
+            };
+
             const nextProfile = {
               ...prev,
-              coins: prev.coins - cost,
+              coins: prev.coins - totalCost,
               unlockedFaces,
+              unlockedEyes,
+              unlockedEmojis,
+              purchasedCustomization,
+              customFace: customFaceCfg || prev.customFace,
             };
             profileRef.current = nextProfile;
             updateProfile(nextProfile);
+
+            if (customFaceCfg?.enabled && previewDataUrl) {
+              setCachedCustomFaceDataUrl(previewDataUrl);
+              customFacePreviewRef.current = previewDataUrl;
+              setCustomFacePreview(previewDataUrl);
+              demoSceneRef.current?.setCustomFaceTexture?.(previewDataUrl, true);
+            }
           }}
-          onUnlockFaceWithAd={(faceIndex, meta) => {
-            const needed = Math.max(1, meta?.unlockAds || 1);
-            const cur = Number(profileRef.current.adProgress?.[`face_${faceIndex}`] || 0);
-            const nextCount = cur + 1;
-            const unlockedNow = nextCount >= needed;
+          onWatchAdForCoins={() => {
             triggerRewardedAd(
-              `Unlock Face (${nextCount}/${needed})`,
+              '+250 Free Coins',
               () => {
-                const prev = profileRef.current;
-                const nextProgress = { ...(prev.adProgress || {}) };
-                if (unlockedNow) {
-                  delete nextProgress[`face_${faceIndex}`];
-                } else {
-                  nextProgress[`face_${faceIndex}`] = nextCount;
-                }
-                const unlockedFaces = unlockedNow
-                  ? Array.from(new Set([...(prev.unlockedFaces || []), faceIndex]))
-                  : prev.unlockedFaces || [];
-                const nextProfile = {
-                  ...prev,
-                  adProgress: nextProgress,
-                  unlockedFaces,
-                };
-                profileRef.current = nextProfile;
-                updateProfile(nextProfile);
-                soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
+                updateProfile({
+                  ...profileRef.current,
+                  coins: (profileRef.current.coins || 0) + 250,
+                });
+                soundEngine.play('coin');
               },
-              unlockedNow ? 'Unlocked Face!' : `Face: ${nextCount}/${needed} Ads`
-            );
-          }}
-          onRandomFaceWithCoins={(rolledFaceIdx, cost) => {
-            const prev = profileRef.current;
-            if ((prev.coins || 0) < cost) return;
-            soundEngine.play('coin');
-            const unlockedFaces = Array.from(new Set([...(prev.unlockedFaces || []), rolledFaceIdx]));
-            const nextProfile = {
-              ...prev,
-              coins: prev.coins - cost,
-              unlockedFaces,
-            };
-            profileRef.current = nextProfile;
-            updateProfile(nextProfile);
-          }}
-          onRandomFaceWithAd={(rolledFaceIdx, onGranted) => {
-            triggerRewardedAd(
-              'Random Face',
-              () => {
-                const prev = profileRef.current;
-                const unlockedFaces = Array.from(new Set([...(prev.unlockedFaces || []), rolledFaceIdx]));
-                const nextProfile = {
-                  ...prev,
-                  unlockedFaces,
-                };
-                profileRef.current = nextProfile;
-                updateProfile(nextProfile);
-                soundEngine.play('levelUp');
-                onGranted?.();
-              },
-              'Unlocked Random Face!'
+              '+250 Coins Added!'
             );
           }}
           onSaveCustomFace={(nextCustomFace, previewDataUrl) => {
@@ -1814,11 +1830,9 @@ export default function App() {
               </div>
             </div>
 
-            <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#FFFDF7] comic-stroke leading-tight">
-                BladeFight<span className="text-[#FFD426]">.io</span>
-              </h2>
-              <p className="mt-1 font-display text-sm sm:text-base font-bold text-[#34D399] comic-stroke-sm">
+            <div className="flex flex-col items-center">
+              <BladeFightLogo size="sm" />
+              <p className="mt-2 font-sans text-sm font-semibold text-[#34D399]">
                 {loadingStage}
               </p>
             </div>

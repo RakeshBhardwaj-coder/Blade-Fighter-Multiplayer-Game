@@ -103,22 +103,180 @@ export const FACE_TINT_OPTIONS = [
   { id: 'gold', label: 'Gold', hex: '#FACC15' },
 ];
 
-export const STARTER_UNLOCKED_FACES = [0, 1, 2];
+export const STARTER_UNLOCKED_FACES = [0];
+export const STARTER_UNLOCKED_EYES = [11];
+export const STARTER_UNLOCKED_EMOJIS = [0];
 export const RANDOM_FACE_COIN_COST = 50;
+
+// Individual coin prices for every Face (35 items: 0..34, sorted by design complexity & rarity)
+export const FACE_COIN_PRICES = [
+  0,    // 0: Circle (Starter)
+  25,   // 1: Oval
+  35,   // 2: Rounded Square
+  45,   // 3: Squircle
+  55,   // 4: Bean
+  65,   // 5: Egg
+  80,   // 6: Heart
+  95,   // 7: Star
+  110,  // 8: Cloud
+  125,  // 9: Fluffy
+  140,  // 10: Pentagon
+  155,  // 11: Hexagon
+  170,  // 12: Octagon
+  190,  // 13: Shield
+  210,  // 14: Mouse
+  230,  // 15: Cat
+  250,  // 16: Fox
+  275,  // 17: Bunny
+  300,  // 18: Panda
+  325,  // 19: Puppy
+  350,  // 20: Piggy
+  380,  // 21: Cow
+  410,  // 22: Tiger
+  445,  // 23: Lion
+  480,  // 24: Monkey
+  520,  // 25: Wolf
+  560,  // 26: Chick
+  600,  // 27: Penguin
+  650,  // 28: Alien
+  700,  // 29: Blue Horn
+  760,  // 30: Fuzz Beast
+  820,  // 31: Slime Drop
+  900,  // 32: Robo Helm
+  1000, // 33: Hood Mage
+  1200, // 34: Royal King
+];
+
+// Individual coin prices for every Eye design (20 items: 0..19, index 11 is starter)
+export const EYE_COIN_PRICES = [
+  45,  // 0
+  60,  // 1
+  75,  // 2
+  90,  // 3
+  105, // 4
+  120, // 5
+  135, // 6
+  150, // 7
+  170, // 8
+  190, // 9
+  210, // 10
+  0,   // 11 (Starter)
+  235, // 12
+  260, // 13
+  290, // 14
+  320, // 15
+  360, // 16
+  400, // 17
+  450, // 18
+  520, // 19
+];
+
+// Individual coin prices for every Emoji / Facial Expression (25 items: 0..24, index 0 is starter)
+export const EMOJI_COIN_PRICES = [
+  0,   // 0 (Starter)
+  35,  // 1
+  50,  // 2
+  65,  // 3
+  80,  // 4
+  95,  // 5
+  110, // 6
+  125, // 7
+  145, // 8
+  165, // 9
+  185, // 10
+  205, // 11
+  225, // 12
+  250, // 13
+  275, // 14
+  300, // 15
+  330, // 16
+  360, // 17
+  395, // 18
+  430, // 19
+  470, // 20
+  510, // 21
+  560, // 22
+  620, // 23
+  700, // 24
+];
+
+export function getFaceCoinPrice(faceIndex) {
+  const idx = Math.max(0, Math.min(FACE_SHEET_SPEC.count - 1, Number(faceIndex) || 0));
+  if (STARTER_UNLOCKED_FACES.includes(idx)) return 0;
+  return FACE_COIN_PRICES[idx] ?? 50 + idx * 25;
+}
+
+export function getEyeCoinPrice(eyeIndex) {
+  const idx = Math.max(0, Math.min(EYE_SHEET_SPEC.count - 1, Number(eyeIndex) || 0));
+  if (STARTER_UNLOCKED_EYES.includes(idx)) return 0;
+  return EYE_COIN_PRICES[idx] ?? 60 + idx * 20;
+}
+
+export function getEmojiCoinPrice(emojiIndex) {
+  const idx = Math.max(0, Math.min(MOUTH_SHEET_SPEC.count - 1, Number(emojiIndex) || 0));
+  if (STARTER_UNLOCKED_EMOJIS.includes(idx)) return 0;
+  return EMOJI_COIN_PRICES[idx] ?? 40 + idx * 20;
+}
 
 export function getFaceUnlockMeta(faceIndex) {
   const idx = Math.max(0, Math.min(FACE_SHEET_SPEC.count - 1, Number(faceIndex) || 0));
-  if (STARTER_UNLOCKED_FACES.includes(idx)) {
-    return { index: idx, isFree: true, unlockCoins: 0, unlockAds: 0 };
-  }
-  const tier = Math.floor((idx - 3) / 7); // 0..4 across the 5 rows
-  const coinPrices = [100, 180, 260, 360, 500];
+  const unlockCoins = getFaceCoinPrice(idx);
   return {
     index: idx,
-    isFree: false,
-    unlockCoins: coinPrices[Math.min(coinPrices.length - 1, tier)] || 200,
-    unlockAds: tier >= 4 ? 2 : 1,
+    isFree: unlockCoins === 0,
+    unlockCoins,
+    unlockAds: unlockCoins === 0 ? 0 : 1,
   };
+}
+
+export function getEyeUnlockMeta(eyeIndex) {
+  const idx = Math.max(0, Math.min(EYE_SHEET_SPEC.count - 1, Number(eyeIndex) || 0));
+  const unlockCoins = getEyeCoinPrice(idx);
+  return {
+    index: idx,
+    isFree: unlockCoins === 0,
+    unlockCoins,
+    unlockAds: unlockCoins === 0 ? 0 : 1,
+  };
+}
+
+export function getEmojiUnlockMeta(emojiIndex) {
+  const idx = Math.max(0, Math.min(MOUTH_SHEET_SPEC.count - 1, Number(emojiIndex) || 0));
+  const unlockCoins = getEmojiCoinPrice(idx);
+  return {
+    index: idx,
+    isFree: unlockCoins === 0,
+    unlockCoins,
+    unlockAds: unlockCoins === 0 ? 0 : 1,
+  };
+}
+
+export function calculateTotalCustomizationValue(profile) {
+  const purchased = profile?.purchasedCustomization;
+  const faceIds =
+    purchased && Array.isArray(purchased.faces)
+      ? Array.from(new Set(purchased.faces))
+      : (Array.isArray(profile?.unlockedFaces) ? profile.unlockedFaces : []).filter(
+          (id) => !STARTER_UNLOCKED_FACES.includes(id)
+        );
+  const eyeIds =
+    purchased && Array.isArray(purchased.eyes)
+      ? Array.from(new Set(purchased.eyes))
+      : (Array.isArray(profile?.unlockedEyes) ? profile.unlockedEyes : []).filter(
+          (id) => !STARTER_UNLOCKED_EYES.includes(id)
+        );
+  const emojiIds =
+    purchased && Array.isArray(purchased.emojis)
+      ? Array.from(new Set(purchased.emojis))
+      : (Array.isArray(profile?.unlockedEmojis) ? profile.unlockedEmojis : []).filter(
+          (id) => !STARTER_UNLOCKED_EMOJIS.includes(id)
+        );
+
+  const faceTotal = faceIds.reduce((sum, id) => sum + getFaceCoinPrice(id), 0);
+  const eyeTotal = eyeIds.reduce((sum, id) => sum + getEyeCoinPrice(id), 0);
+  const emojiTotal = emojiIds.reduce((sum, id) => sum + getEmojiCoinPrice(id), 0);
+
+  return faceTotal + eyeTotal + emojiTotal;
 }
 
 export const CUSTOM_FACE_IMAGE_STORAGE_KEY = 'blade_fight_custom_face_png_v1';

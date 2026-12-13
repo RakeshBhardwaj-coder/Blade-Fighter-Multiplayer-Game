@@ -1,6 +1,11 @@
 import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
 import { ACHIEVEMENTS, ARENA_MAPS, CHARACTERS, SWORD_SKINS } from './gameConfig.js';
-import { DEFAULT_CUSTOM_FACE_CONFIG, STARTER_UNLOCKED_FACES } from '../systems/FaceCustomizer.js';
+import {
+  DEFAULT_CUSTOM_FACE_CONFIG,
+  STARTER_UNLOCKED_EMOJIS,
+  STARTER_UNLOCKED_EYES,
+  STARTER_UNLOCKED_FACES,
+} from '../systems/FaceCustomizer.js';
 import { DEFAULT_DEATH_MESSAGE, sanitizeDeathMessage, sanitizeUsername } from '../utils/sanitize.js';
 
 const PROFILE_STORAGE_KEY = 'blade_fight_profile_v1';
@@ -21,7 +26,7 @@ export function createDefaultProfile() {
   const base = {
     username: `Blade${Math.floor(100 + Math.random() * 899)}`,
     customName: false,
-    coins: 200,
+    coins: 250,
     xp: 0,
     accountLevel: 1,
     bestScore: 0,
@@ -39,6 +44,9 @@ export function createDefaultProfile() {
     unlockedSkins: ['molten_edge'],
     unlockedMaps: [DEFAULT_MAP_ID],
     unlockedFaces: [...STARTER_UNLOCKED_FACES],
+    unlockedEyes: [...STARTER_UNLOCKED_EYES],
+    unlockedEmojis: [...STARTER_UNLOCKED_EMOJIS],
+    purchasedCustomization: { faces: [], eyes: [], emojis: [] },
     adProgress: {},
     shopUpgrades: { forge: 0, blades: 0, boots: 0, crit: 0 },
     customFace: { ...DEFAULT_CUSTOM_FACE_CONFIG },
@@ -78,6 +86,29 @@ export function createDefaultProfile() {
                   : []),
               ])
             ),
+            unlockedEyes: Array.from(
+              new Set([
+                ...STARTER_UNLOCKED_EYES,
+                ...(Array.isArray(parsed.unlockedEyes) ? parsed.unlockedEyes : []),
+                ...(parsed.customFace?.enabled && typeof parsed.customFace.eyeIndex === 'number'
+                  ? [parsed.customFace.eyeIndex]
+                  : []),
+              ])
+            ),
+            unlockedEmojis: Array.from(
+              new Set([
+                ...STARTER_UNLOCKED_EMOJIS,
+                ...(Array.isArray(parsed.unlockedEmojis) ? parsed.unlockedEmojis : []),
+                ...(parsed.customFace?.enabled && typeof parsed.customFace.mouthIndex === 'number'
+                  ? [parsed.customFace.mouthIndex]
+                  : []),
+              ])
+            ),
+            purchasedCustomization: {
+              faces: Array.isArray(parsed.purchasedCustomization?.faces) ? parsed.purchasedCustomization.faces : [],
+              eyes: Array.isArray(parsed.purchasedCustomization?.eyes) ? parsed.purchasedCustomization.eyes : [],
+              emojis: Array.isArray(parsed.purchasedCustomization?.emojis) ? parsed.purchasedCustomization.emojis : [],
+            },
             username: parsed.username ? sanitizeUsername(parsed.username) : base.username,
             customName: Boolean(parsed.customName),
             shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },
@@ -115,6 +146,46 @@ export async function loadPlayerProfile() {
               : []),
           ])
         ),
+        unlockedEyes: Array.from(
+          new Set([
+            ...STARTER_UNLOCKED_EYES,
+            ...base.unlockedEyes,
+            ...(Array.isArray(parsed.unlockedEyes) ? parsed.unlockedEyes : []),
+            ...(parsed.customFace?.enabled && typeof parsed.customFace.eyeIndex === 'number'
+              ? [parsed.customFace.eyeIndex]
+              : []),
+          ])
+        ),
+        unlockedEmojis: Array.from(
+          new Set([
+            ...STARTER_UNLOCKED_EMOJIS,
+            ...base.unlockedEmojis,
+            ...(Array.isArray(parsed.unlockedEmojis) ? parsed.unlockedEmojis : []),
+            ...(parsed.customFace?.enabled && typeof parsed.customFace.mouthIndex === 'number'
+              ? [parsed.customFace.mouthIndex]
+              : []),
+          ])
+        ),
+        purchasedCustomization: {
+          faces: Array.from(
+            new Set([
+              ...(base.purchasedCustomization?.faces || []),
+              ...(Array.isArray(parsed.purchasedCustomization?.faces) ? parsed.purchasedCustomization.faces : []),
+            ])
+          ),
+          eyes: Array.from(
+            new Set([
+              ...(base.purchasedCustomization?.eyes || []),
+              ...(Array.isArray(parsed.purchasedCustomization?.eyes) ? parsed.purchasedCustomization.eyes : []),
+            ])
+          ),
+          emojis: Array.from(
+            new Set([
+              ...(base.purchasedCustomization?.emojis || []),
+              ...(Array.isArray(parsed.purchasedCustomization?.emojis) ? parsed.purchasedCustomization.emojis : []),
+            ])
+          ),
+        },
         unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
         selectedMap: resolveValidMapId(parsed.selectedMap || base.selectedMap),
         shopUpgrades: { ...base.shopUpgrades, ...(parsed.shopUpgrades || {}) },

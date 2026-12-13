@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Clock, Crown, LogOut, Play, Shield, Skull, Swords, Trophy, Tv } from 'lucide-react';
+import { Clock, Crown, LogOut, Play, Skull, Trophy, Tv } from 'lucide-react';
 import { GoldCoinIcon } from './CoinUI.jsx';
 import { CHARACTERS } from '../data/gameConfig.js';
+import { getCharacterFacePreviewUrl } from '../systems/CartoonArt.js';
 
 function formatTime(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -76,46 +77,20 @@ export default function DeathScreen({
 
         {/* Spotlight Card */}
         <div className="cartoon-card rounded-3xl p-4 mb-4 text-center">
-          <div
-            className={`text-[11px] font-extrabold uppercase tracking-wider mb-2.5 flex items-center justify-center gap-1.5 ${
-              isVictory ? 'text-[#FFD426]' : isMatchEnd ? 'text-[#38BDF8]' : 'text-rose-300'
-            }`}
-          >
-            {isMatchEnd ? <Trophy className="w-3.5 h-3.5" /> : <Swords className="w-3.5 h-3.5" />}
-            <span>
-              {isVictory
-                ? 'You Survived All Rivals!'
-                : isMatchEnd
-                ? `Champion: ${deathData.winnerName || 'Blade Champion'}`
-                : `Slain By ${deathData.killerName}`}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-center gap-3.5 mb-3.5">
-            {featuredChar.portrait ? (
-              <img
-                src={featuredChar.portrait}
-                alt={featuredChar.name}
-                referrerPolicy="no-referrer"
-                className="w-16 h-16 rounded-2xl object-cover border-[3px] border-[#101521] shadow-[0_3px_0_#0A0E17]"
-              />
-            ) : (
-              <div className="w-16 h-16 rounded-2xl bg-[#141C2E] border-[3px] border-[#101521] flex items-center justify-center shadow-[0_3px_0_#0A0E17]">
-                <Shield className="w-7 h-7 text-rose-400" />
-              </div>
-            )}
-            <div className="text-left">
-              <div className="font-display font-bold text-xl text-[#FFFDF7] tracking-wide comic-stroke-sm">
-                {isMatchEnd ? deathData.winnerName || 'Blade Champion' : deathData.killerName}
-              </div>
-              <div className={`text-xs font-extrabold ${isVictory ? 'text-[#FFD426]' : isMatchEnd ? 'text-sky-300' : 'text-rose-300'}`}>
-                {isMatchEnd ? 'Last Warrior Standing' : 'Blademaster Rival'}
-              </div>
+          <div className="flex items-center justify-center gap-3.5 mb-3">
+            <img
+              src={featuredChar.portrait || getCharacterFacePreviewUrl(featuredChar.id)}
+              alt={featuredChar.name}
+              referrerPolicy="no-referrer"
+              className="w-16 h-16 rounded-full object-cover border-[3px] border-[#101521] bg-[#141C2E] shadow-[0_3px_0_#0A0E17] shrink-0"
+            />
+            <div className="font-sans font-bold text-xl text-[#FFFDF7] text-left">
+              {isMatchEnd ? deathData.winnerName || 'Blade Champion' : deathData.killerName}
             </div>
           </div>
 
-          <div className="cartoon-well rounded-2xl px-4 py-3">
-            <p className="font-display text-sm sm:text-base font-bold text-[#FFD426] italic comic-stroke-sm">
+          <div className="cartoon-well rounded-2xl px-4 py-2.5">
+            <p className="font-sans text-sm font-semibold text-[#FFD426]">
               "{deathData.deathMessage || (isVictory ? 'Undisputed Arena Champion!' : 'Too slow!')}"
             </p>
           </div>

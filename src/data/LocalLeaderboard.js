@@ -65,9 +65,9 @@ export function recordLeaderboardResult({ name, score = 0, survivalTime = 0, kil
   return next;
 }
 
-export function getLeaderboardEntries(metric = 'bestScore', limit = 20, profile = null) {
-  const validMetrics = new Set(['bestScore', 'bestTime', 'totalKills', 'bossesDefeated']);
-  const sortKey = validMetrics.has(metric) ? metric : 'bestScore';
+export function getLeaderboardEntries(metric = 'totalKills', limit = 20, profile = null) {
+  const validMetrics = new Set(['totalKills', 'bestScore', 'bestTime', 'bossesDefeated']);
+  const sortKey = validMetrics.has(metric) ? metric : 'totalKills';
   const list = readEntries().map((e) => ({ ...e }));
 
   if (profile) {

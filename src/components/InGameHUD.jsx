@@ -7,6 +7,7 @@ import {
   ZONE_SHRINK_AT_REMAINING_SECONDS,
   resolvePlayerColorTheme,
 } from '../data/gameConfig.js';
+import { getCharacterFacePreviewUrl } from '../systems/CartoonArt.js';
 
 function formatTime(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -29,6 +30,7 @@ export default function InGameHUD({
   onTogglePause,
   onToggleMute,
   onLeaveMatch,
+  respawnCountdown = null,
 }) {
   const xpPct = Math.max(0, Math.min(100, ((hud?.xp || 0) / Math.max(1, hud?.xpToNext || 1)) * 100));
   const swordCount = Math.max(0, hud?.swordCount ?? 2);
@@ -45,84 +47,30 @@ export default function InGameHUD({
   const outsideZoneRemaining = Math.max(0, hud?.outsideZoneRemaining ?? 0);
   const outsideZoneElapsed = Math.max(0, hud?.outsideZoneTimer ?? 0);
   const isOutsideZone = Boolean(hud?.alive && outsideZoneElapsed > 0.01);
+  const spawnProtectRemaining = Math.max(0, hud?.spawnProtectTimer ?? 0);
+  const isSpawnProtected = Boolean(hud?.alive && spawnProtectRemaining > 0.05);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-2.5 sm:p-4 [@media(max-height:520px)]:p-2">
-      {/* Top-Center: Compact Cartoon Match Countdown Timer */}
-      <div className="pointer-events-none fixed top-2.5 sm:top-4 [@media(max-height:520px)]:top-1.5 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5">
-        <div
-          className={`cartoon-card rounded-2xl px-3 sm:px-4 py-1.5 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-1 flex items-center gap-1.5 sm:gap-2.5 transition-colors ${
-            isFinalShowdown
-              ? '!bg-[#5C1A29] !border-rose-400'
-              : isShrinking
-              ? '!bg-[#4A3012] !border-amber-400'
-              : ''
-          }`}
-        >
-          <Clock
-            className={`w-4 h-4 shrink-0 ${
-              isFinalShowdown ? 'text-rose-300' : isShrinking ? 'text-amber-300' : 'text-sky-300'
-            }`}
-          />
-          <span
-            className={`font-display font-bold text-sm sm:text-base [@media(max-height:520px)]:text-xs tracking-wide comic-stroke-sm ${
-              isFinalShowdown ? 'text-rose-200' : isShrinking ? 'text-amber-200' : 'text-[#FFFDF7]'
-            }`}
-          >
-            {formatTime(remainingSec)}
-          </span>
-          <span className="text-slate-600 hidden sm:inline font-black">|</span>
-          {isFinalShowdown ? (
-            <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-rose-200 whitespace-nowrap">
-              1 Winner · {aliveCount}
-            </span>
-          ) : isShrinking ? (
-            <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-amber-200 whitespace-nowrap">
-              Shrinking
-            </span>
-          ) : (
-            <span className="hidden sm:inline [@media(max-height:520px)]:hidden text-[10px] font-extrabold uppercase tracking-wider text-slate-300 whitespace-nowrap">
-              Shrink {formatTime(shrinkInSec)}
-            </span>
-          )}
-        </div>
-
-        {/* 5-Second Safe Zone Return Grace Countdown */}
-        {isOutsideZone && (
-          <div className="cartoon-card !bg-[#4A2511] rounded-2xl px-3.5 py-1.5 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-1 flex flex-col gap-1 min-w-[186px]">
-            <div className="flex items-center justify-between gap-2 text-[10px] sm:text-xs font-extrabold text-amber-200">
-              <span className="uppercase tracking-wider">Return to Safe Zone</span>
-              <span className="font-mono-num text-[#FFFDF7]">{outsideZoneRemaining.toFixed(1)}s</span>
-            </div>
-            <div className="cartoon-well h-2 w-full rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-[#FFD426] to-[#FF6B1A] transition-[width] duration-75"
-                style={{ width: `${Math.max(0, Math.min(100, (outsideZoneRemaining / 5) * 100))}%` }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Top HUD Bar */}
-      <div className="flex items-start justify-between gap-2 sm:gap-3">
-        {/* Top-left: Blades & Level Progress */}
-        <div className="flex flex-col gap-1.5 sm:gap-2">
+    <div className="pointer-events-none fixed inset-0 z-30 isolate flex flex-col justify-between p-2 sm:p-4 [@media(max-height:520px)]:p-1.5">
+      {/* Top HUD Bar: Non-overlapping 3-zone responsive layout */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-1.5 sm:gap-3 w-full">
+        {/* Top-left: Blades & Compact Mobile Kills/Coins */}
+        <div className="flex flex-col gap-1.5 justify-self-start">
           <div
-            className={`cartoon-card w-28 sm:w-44 [@media(max-height:520px)]:w-28 rounded-2xl p-2 sm:p-2.5 [@media(max-height:520px)]:p-1.5 ${
+            className={`cartoon-card w-24 sm:w-44 [@media(max-height:520px)]:w-24 rounded-2xl p-1.5 sm:p-2.5 [@media(max-height:520px)]:p-1.5 ${
               lowBlades ? '!bg-[#4C2217]' : ''
             }`}
           >
             <div className="flex items-center justify-between text-xs mb-1">
-              <span className="font-bold flex items-center gap-1.5 text-[#FFD426] comic-stroke-sm">
-                <Swords className="w-4 h-4 shrink-0" />
-                <span className="font-display font-bold text-sm sm:text-base [@media(max-height:520px)]:text-xs">{swordCount}</span>
+              <span className="font-bold flex items-center gap-1 text-[#FFD426] comic-stroke-sm">
+                <Swords className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="font-display font-bold text-xs sm:text-base [@media(max-height:520px)]:text-xs">{swordCount}</span>
               </span>
-              <span className={`text-[10px] font-extrabold uppercase tracking-wide ${lowBlades ? 'text-rose-300' : 'text-slate-300'}`}>
+              <span className={`text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide ${lowBlades ? 'text-rose-300' : 'text-slate-300'}`}>
                 {lowBlades ? 'Low!' : 'Blades'}
               </span>
             </div>
-            <div className="cartoon-well h-2 w-full rounded-full overflow-hidden">
+            <div className="cartoon-well h-1.5 sm:h-2 w-full rounded-full overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-[#FF9F1C] to-[#FFD426] transition-[width] duration-150"
                 style={{ width: `${xpPct}%` }}
@@ -130,13 +78,25 @@ export default function InGameHUD({
             </div>
           </div>
 
+          {/* Mobile Compact Kills & Coins (shown below Blades on < sm screens) */}
+          <div className="cartoon-card flex sm:hidden items-center justify-between gap-2 w-24 rounded-xl px-2 py-1 text-[10px] font-extrabold">
+            <span className="flex items-center gap-1 text-[#FFFDF7] font-mono-num">
+              <Skull className="w-3 h-3 text-rose-400 shrink-0" />
+              <span>{hud?.kills ?? 0}</span>
+            </span>
+            <span className="flex items-center gap-1 text-[#FEF08A] font-mono-num">
+              <GoldCoinIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>{(hud?.coins ?? 0).toLocaleString()}</span>
+            </span>
+          </div>
+
           {/* Active Buffs (Compact) */}
           {(((hud?.shieldCount ?? 0) > 0 && (hud?.shieldTimer ?? 0) > 0) || (hud?.speedBoostTimer ?? 0) > 0) && (
-            <div className="cartoon-card w-32 sm:w-44 [@media(max-height:520px)]:w-32 rounded-2xl p-1.5 sm:p-2 flex flex-col gap-1 text-[11px] sm:text-xs">
+            <div className="cartoon-card w-28 sm:w-44 [@media(max-height:520px)]:w-28 rounded-2xl p-1.5 sm:p-2 flex flex-col gap-1 text-[10px] sm:text-xs">
               {(hud?.shieldCount ?? 0) > 0 && (hud?.shieldTimer ?? 0) > 0 && (
                 <div className="flex items-center justify-between font-bold" style={{ color: vfxTheme.brightCss }}>
                   <span className="flex items-center gap-1">
-                    <Shield className="w-3.5 h-3.5" style={{ color: vfxTheme.cssHex }} />
+                    <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5" style={{ color: vfxTheme.cssHex }} />
                     <span>Shield ({hud.shieldCount})</span>
                   </span>
                   <span className="font-mono-num">{(hud.shieldTimer || 0).toFixed(0)}s</span>
@@ -145,7 +105,7 @@ export default function InGameHUD({
               {(hud?.speedBoostTimer ?? 0) > 0 && (
                 <div className="flex items-center justify-between text-emerald-300 font-bold">
                   <span className="flex items-center gap-1">
-                    <Zap className="w-3.5 h-3.5" />
+                    <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                     <span>Speed</span>
                   </span>
                   <span className="font-mono-num">{(hud.speedBoostTimer || 0).toFixed(0)}s</span>
@@ -155,8 +115,71 @@ export default function InGameHUD({
           )}
         </div>
 
-        {/* Top-right: Kills, Coins, Friends, Pause */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+        {/* Top-Center: Compact Cartoon Match Countdown Timer + Safe Zone / Spawn Shield */}
+        <div className="flex flex-col items-center gap-1.5 justify-self-center">
+          <div
+            className={`cartoon-card rounded-2xl px-2.5 sm:px-4 py-1 sm:py-1.5 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-1 flex items-center gap-1.5 sm:gap-2.5 transition-colors ${
+              isFinalShowdown
+                ? '!bg-[#5C1A29] !border-rose-400'
+                : isShrinking
+                ? '!bg-[#4A3012] !border-amber-400'
+                : ''
+            }`}
+          >
+            <Clock
+              className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
+                isFinalShowdown ? 'text-rose-300' : isShrinking ? 'text-amber-300' : 'text-sky-300'
+              }`}
+            />
+            <span
+              className={`font-display font-bold text-xs sm:text-base [@media(max-height:520px)]:text-xs tracking-wide comic-stroke-sm ${
+                isFinalShowdown ? 'text-rose-200' : isShrinking ? 'text-amber-200' : 'text-[#FFFDF7]'
+              }`}
+            >
+              {formatTime(remainingSec)}
+            </span>
+            <span className="text-slate-600 hidden sm:inline font-black">|</span>
+            {isFinalShowdown ? (
+              <span className="hidden sm:inline text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-rose-200 whitespace-nowrap">
+                1 Winner · {aliveCount}
+              </span>
+            ) : isShrinking ? (
+              <span className="hidden sm:inline text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-amber-200 whitespace-nowrap">
+                Shrinking
+              </span>
+            ) : (
+              <span className="hidden sm:inline [@media(max-height:520px)]:hidden text-[10px] font-extrabold uppercase tracking-wider text-slate-300 whitespace-nowrap">
+                Shrink {formatTime(shrinkInSec)}
+              </span>
+            )}
+          </div>
+
+          {isOutsideZone && (
+            <div className="cartoon-card !bg-[#4A2511] rounded-2xl px-3 py-1 flex flex-col gap-1 min-w-[156px] sm:min-w-[186px]">
+              <div className="flex items-center justify-between gap-2 text-[10px] sm:text-xs font-extrabold text-amber-200">
+                <span className="uppercase tracking-wider">Return to Zone</span>
+                <span className="font-mono-num text-[#FFFDF7]">{outsideZoneRemaining.toFixed(1)}s</span>
+              </div>
+              <div className="cartoon-well h-1.5 sm:h-2 w-full rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-[#FFD426] to-[#FF6B1A] transition-[width] duration-75"
+                  style={{ width: `${Math.max(0, Math.min(100, (outsideZoneRemaining / 5) * 100))}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {isSpawnProtected && !respawnCountdown && (
+            <div className="cartoon-card !bg-[#11314A] !border-[#38BDF8] rounded-2xl px-3 py-1 flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold text-sky-200">
+              <Shield className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+              <span>Invulnerable</span>
+              <span className="font-mono-num text-[#FFFDF7]">{spawnProtectRemaining.toFixed(1)}s</span>
+            </div>
+          )}
+        </div>
+
+        {/* Top-right: Kills, Coins, Friends, Mute, Pause */}
+        <div className="flex items-center gap-1 sm:gap-2 pointer-events-auto justify-self-end">
           <div className="cartoon-card hidden sm:flex [@media(max-height:520px)]:py-1 [@media(max-height:520px)]:px-2.5 items-center gap-2.5 rounded-2xl px-3.5 py-1.5 text-xs font-extrabold">
             <span className="flex items-center gap-1 text-[#FFFDF7] font-mono-num">
               <Skull className="w-4 h-4 text-rose-400" />
@@ -171,11 +194,12 @@ export default function InGameHUD({
 
           {canInvite && (
             <button
+              type="button"
               onClick={onOpenRoomModal || onCopyInvite}
               aria-label="Room & Invite"
-              className="cartoon-btn-sm h-9 sm:h-10 [@media(max-height:520px)]:h-8 px-2.5 sm:px-3.5 [@media(max-height:520px)]:px-2 rounded-2xl bg-[#273859] hover:bg-[#324770] text-[#FFFDF7] flex items-center gap-1.5 text-xs font-extrabold cursor-pointer"
+              className="cartoon-btn-sm h-8 sm:h-10 [@media(max-height:520px)]:h-8 px-2 sm:px-3.5 [@media(max-height:520px)]:px-2 rounded-xl sm:rounded-2xl bg-[#273859] hover:bg-[#324770] text-[#FFFDF7] flex items-center gap-1.5 text-xs font-extrabold cursor-pointer"
             >
-              <UserPlus className="w-4 h-4 [@media(max-height:520px)]:w-3.5 [@media(max-height:520px)]:h-3.5 text-[#34D399] shrink-0" />
+              <UserPlus className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#34D399] shrink-0" />
               <span className="hidden sm:inline [@media(max-height:520px)]:hidden">
                 {hud?.roomCode ? `Room: ${hud.roomCode}` : 'Invite'}
               </span>
@@ -183,73 +207,61 @@ export default function InGameHUD({
           )}
 
           <button
+            type="button"
             onClick={onToggleMute}
             aria-label="Toggle Sound"
-            className="cartoon-btn-sm w-9 h-9 sm:w-10 sm:h-10 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-2xl bg-[#253352] hover:bg-[#31446D] flex items-center justify-center text-[#FFFDF7] cursor-pointer"
+            className="cartoon-btn-sm w-8 h-8 sm:w-10 sm:h-10 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-xl sm:rounded-2xl bg-[#253352] hover:bg-[#31446D] flex items-center justify-center text-[#FFFDF7] cursor-pointer"
           >
-            {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-[#FF8A1E]" />}
+            {muted ? <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF8A1E]" />}
           </button>
 
           <button
+            type="button"
             onClick={onTogglePause}
             aria-label="Pause"
-            className="cartoon-btn-sm w-9 h-9 sm:w-10 sm:h-10 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-2xl bg-[#253352] hover:bg-[#31446D] flex items-center justify-center text-[#FFFDF7] cursor-pointer"
+            className="cartoon-btn-sm w-8 h-8 sm:w-10 sm:h-10 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-xl sm:rounded-2xl bg-[#253352] hover:bg-[#31446D] flex items-center justify-center text-[#FFFDF7] cursor-pointer"
           >
-            <Pause className="w-4 h-4" />
+            <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
         </div>
       </div>
 
-      {/* Right side joined players indicator: compact & height-safe on mobile landscape */}
+      {/* Right side live Kills leaderboard: compact & height-safe */}
       <div className="fixed right-1.5 sm:right-4 [@media(max-height:520px)]:right-2 top-12 sm:top-16 [@media(max-height:520px)]:top-11 flex flex-col items-end pointer-events-none select-none z-20">
         {Array.isArray(hud?.players) && hud.players.length > 0 && (
-          <div className="bg-transparent sm:bg-[#0B0F17]/35 border-0 sm:border sm:border-slate-800/40 rounded-lg px-1 py-0.5 sm:p-1.5 flex flex-col gap-0.5 w-28 sm:w-44 [@media(max-height:520px)]:w-28 [@media(max-height:520px)]:p-1">
-            <div className="flex items-center justify-between text-[8px] sm:text-[9.5px] font-bold text-slate-300/70 sm:border-b sm:border-slate-700/40 pb-0.5 px-0.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
-              <span className="flex items-center gap-1">
-                <Users className="w-2.5 h-2.5 text-amber-400/80" />
-                <span>Arena</span>
+          <div className="bg-[#0B0F17]/35 sm:bg-[#0B0F17]/45 border border-slate-800/35 sm:border-slate-800/45 rounded-lg px-1.5 py-1 sm:p-2 flex flex-col gap-0.5 w-28 sm:w-44 [@media(max-height:520px)]:w-28 [@media(max-height:520px)]:p-1">
+            <div className="flex items-center justify-between text-[9px] sm:text-[10.5px] font-bold text-slate-200 border-b border-slate-700/40 pb-0.5 px-0.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
+              <span className="flex items-center gap-1 uppercase tracking-wider text-rose-300">
+                <Skull className="w-3 h-3" />
+                <span>Kills</span>
               </span>
-              <span className="font-mono-num text-[8px] sm:text-[9px] text-emerald-400/80">
-                {hud.players.length}
+              <span className="font-mono-num text-[10px] sm:text-xs font-black text-[#FFD426]">
+                {hud.players[0]?.kills ?? 0}
               </span>
             </div>
-            <div className="flex flex-col gap-[1px] max-h-32 sm:max-h-44 [@media(max-height:520px)]:max-h-[calc(100dvh-165px)] overflow-hidden">
-              {hud.players.slice(0, 10).map((pl, idx) => {
-                const isYou = pl.isLocal;
-                const isFriend = !pl.isBot && !pl.isLocal;
+            <div className="flex flex-col gap-[1px] max-h-28 sm:max-h-44 [@media(max-height:520px)]:max-h-[calc(100dvh-165px)] overflow-hidden">
+              {hud.players.slice(0, 8).map((pl, idx) => {
+                const isYou = Boolean(pl.isLocal);
+                const rankTone =
+                  idx === 0
+                    ? 'text-[#FFD426]'
+                    : idx === 1
+                    ? 'text-slate-200'
+                    : idx === 2
+                    ? 'text-amber-400'
+                    : 'text-slate-300/80';
                 return (
                   <div
                     key={pl.id}
-                    className={`flex items-center justify-between gap-1 text-[8px] sm:text-[9.5px] [@media(max-height:520px)]:text-[8px] font-mono leading-none px-1 py-[1.5px] rounded drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)] ${
-                      isYou
-                        ? 'bg-amber-500/10 text-amber-300/85 font-bold'
-                        : isFriend
-                        ? 'bg-emerald-500/10 text-emerald-300/85 font-bold'
-                        : pl.alive
-                        ? 'text-slate-200/65'
-                        : 'text-slate-400/40 line-through'
+                    className={`flex items-center justify-between gap-1 text-[8.5px] sm:text-[10px] [@media(max-height:520px)]:text-[8px] font-mono leading-none px-1 py-[2px] rounded drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)] ${
+                      isYou ? 'bg-emerald-500/20 text-[#34D399] font-extrabold' : rankTone
                     }`}
                   >
-                    <span className="truncate flex items-center gap-0.5 min-w-0">
-                      {pl.isKing && <Crown className="w-2 h-2 text-amber-400/85 shrink-0" />}
-                      <span className="truncate">
-                        {idx + 1}.{pl.name}
-                      </span>
+                    <span className="truncate min-w-0">
+                      {idx + 1}. {isYou ? 'You' : pl.name}
                     </span>
-                    <span className="flex items-center gap-0.5 shrink-0">
-                      {isYou && (
-                        <span className="hidden sm:inline [@media(max-height:520px)]:hidden text-[7.5px] font-sans font-extrabold text-amber-300/85 px-0.5 rounded bg-amber-400/10">
-                          YOU
-                        </span>
-                      )}
-                      {isFriend && (
-                        <span className="hidden sm:inline [@media(max-height:520px)]:hidden text-[7.5px] font-sans font-extrabold text-emerald-300/85 px-0.5 rounded bg-emerald-400/10">
-                          FR
-                        </span>
-                      )}
-                      <span className="text-[8px] sm:text-[9.5px] [@media(max-height:520px)]:text-[8px] font-mono-num font-bold text-sky-300/75">
-                        Lv.{pl.level ?? 1}
-                      </span>
+                    <span className="font-mono-num font-bold text-[#FFFDF7] shrink-0">
+                      {pl.kills ?? 0}
                     </span>
                   </div>
                 );
@@ -284,34 +296,44 @@ export default function InGameHUD({
         </div>
       )}
 
+      {/* Center In-Game 3, 2, 1 Respawn Countdown */}
+      {respawnCountdown !== null && respawnCountdown !== undefined && (
+        <div
+          key={`respawn_cd_${respawnCountdown}`}
+          className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center p-4"
+        >
+          <div className="cartoon-panel animate-cartoon-pop rounded-[2rem] px-8 py-6 flex flex-col items-center text-center gap-3">
+            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#38BDF8]">
+              <Shield className="w-4 h-4" />
+              <span>Invulnerable · Respawning</span>
+            </div>
+            <div className="w-24 h-24 rounded-full bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] border-[4px] border-[#101521] shadow-[inset_0_5px_0_rgba(255,255,255,0.42),0_7px_0_#090D16] flex items-center justify-center">
+              <span className="font-display font-bold text-6xl text-[#FFFDF7] comic-stroke leading-none">
+                {respawnCountdown}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Bottom Center: 2-Second Killer Spotlight ("under who killed") before Game Over UI opens */}
       {killerSpotlight && (() => {
         const killerChar = CHARACTERS.find((c) => c.id === killerSpotlight.killerCharacterId) || CHARACTERS[0];
         return (
           <div className="pointer-events-none fixed bottom-4 sm:bottom-6 [@media(max-height:520px)]:bottom-2 left-1/2 -translate-x-1/2 z-40 w-[92vw] max-w-sm cartoon-panel !bg-[#2A1B2E] rounded-3xl p-3.5 [@media(max-height:520px)]:p-2.5 overflow-hidden">
             <div className="flex items-center gap-3">
-              {killerChar.portrait ? (
-                <img
-                  src={killerChar.portrait}
-                  alt={killerChar.name}
-                  referrerPolicy="no-referrer"
-                  className="w-12 h-12 rounded-2xl object-cover border-[2.5px] border-[#101521] shadow-[0_2px_0_#0A0E17] shrink-0"
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-2xl bg-[#141C2E] border-[2.5px] border-[#101521] flex items-center justify-center shrink-0">
-                  <Skull className="w-5 h-5 text-rose-400" />
-                </div>
-              )}
+              <img
+                src={killerChar.portrait || getCharacterFacePreviewUrl(killerChar.id)}
+                alt={killerChar.name}
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 rounded-full object-cover border-[2.5px] border-[#101521] bg-[#141C2E] shadow-[0_2px_0_#0A0E17] shrink-0"
+              />
               <div className="min-w-0 flex-1 text-left">
-                <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-rose-300">
-                  <Swords className="w-3.5 h-3.5 shrink-0" />
-                  <span>Eliminated By</span>
-                </div>
-                <div className="font-display font-bold text-base text-[#FFFDF7] truncate comic-stroke-sm">
+                <div className="font-sans font-bold text-base text-[#FFFDF7] truncate">
                   {killerSpotlight.killerName || 'Blade Rival'}
                 </div>
                 {killerSpotlight.deathMessage && (
-                  <div className="text-[11px] text-[#FFD426] font-extrabold italic truncate">
+                  <div className="text-[11px] text-[#FFD426] font-semibold truncate">
                     "{killerSpotlight.deathMessage}"
                   </div>
                 )}
@@ -324,8 +346,8 @@ export default function InGameHUD({
         );
       })()}
 
-      {/* Bottom Left: Left-Hand Transparent Nitro Boost Button (Thumb-Positioned) */}
-      <div className="pointer-events-auto fixed bottom-6 left-6 sm:bottom-8 sm:left-8 [@media(max-height:520px)]:bottom-4 [@media(max-height:520px)]:left-7 z-30 select-none touch-none flex flex-col items-center gap-1.5 [@media(max-height:520px)]:gap-1">
+      {/* Bottom Left: Left-Hand Transparent Nitro Boost Button (Thumb-Positioned, safe-area aware) */}
+      <div className="pointer-events-auto fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-5 sm:bottom-8 sm:left-8 [@media(max-height:520px)]:bottom-4 [@media(max-height:520px)]:left-7 z-30 select-none touch-none flex flex-col items-center gap-1.5 [@media(max-height:520px)]:gap-1">
         <button
           type="button"
           onPointerDown={(e) => {

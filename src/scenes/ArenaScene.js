@@ -102,8 +102,8 @@ export class ArenaScene extends Phaser.Scene {
 
     this.cameras.main.setBackgroundColor(mapCfg.bgPrimary);
 
-    // Painted tiling arena ground
-    this.ground = this.add.tileSprite(0, 0, ARENA_RADIUS * 2.6, ARENA_RADIUS * 2.6, `tile_${mapCfg.id}`);
+    // Painted tiling arena ground (oversized so zoomed-out mobile views near arena edges never expose raw canvas)
+    this.ground = this.add.tileSprite(0, 0, ARENA_RADIUS * 4.5, ARENA_RADIUS * 4.5, `tile_${mapCfg.id}`);
     this.ground.setDepth(0);
 
     // Cartoon arena center emblem & bold-ink outer arena perimeter
@@ -253,8 +253,23 @@ export class ArenaScene extends Phaser.Scene {
       this.bridge.attachScene(this);
     }
 
+    // Fit camera zoom immediately on frame 0 and respond smoothly to mobile viewport resizes/rotations
+    const initCam = this.cameras.main;
+    initCam.setZoom(this._computeBaseScreenZoom(initCam.width, initCam.height));
+    this._onScaleResize = (gameSize) => {
+      if (!this.cameras?.main) return;
+      const w = Math.max(1, gameSize?.width || this.scale.width || window.innerWidth);
+      const h = Math.max(1, gameSize?.height || this.scale.height || window.innerHeight);
+      this.cameras.main.setSize(w, h);
+    };
+    this.scale.on('resize', this._onScaleResize);
+
     this.events.once('shutdown', () => {
       this._unsubFx?.();
+      if (this._onScaleResize) {
+        this.scale.off('resize', this._onScaleResize);
+        this._onScaleResize = null;
+      }
       if (this.killerTaunt?.container) {
         this.killerTaunt.container.destroy();
         this.killerTaunt = null;
@@ -263,6 +278,19 @@ export class ArenaScene extends Phaser.Scene {
       if (this._onWinKeyUp) window.removeEventListener('keyup', this._onWinKeyUp);
       if (this._onWinBlur) window.removeEventListener('blur', this._onWinBlur);
     });
+  }
+
+  _computeBaseScreenZoom(width, height) {
+    const w = Math.max(1, width || window.innerWidth || 800);
+    const h = Math.max(1, height || window.innerHeight || 600);
+    const isCompactViewport = w < 768 || h < 560;
+    if (isCompactViewport) {
+      // Maximize visible arena area on narrow portrait & compact landscape mobile screens
+      const fitZoomX = w / 780;
+      const fitZoomY = h / 720;
+      return Math.max(0.46, Math.min(0.92, Math.min(fitZoomX, fitZoomY)));
+    }
+    return Math.max(0.75, Math.min(1.0, Math.min(w / 1180, h / 760)));
   }
 
   _isBoostPressed() {
@@ -535,12 +563,14 @@ export class ArenaScene extends Phaser.Scene {
     const vTop = wv.y - pad;
     const vBottom = wv.bottom + pad;
 
-    const minDim = Math.min(cam.width, cam.height);
     const isLandscapeCompact = cam.height < 520;
-    const baseScreenZoom = minDim < 560 ? Math.max(0.74, minDim / 540) : 1;
-    const sizeZoomOnly = Math.max(0.5, cam.zoom / Math.max(0.65, baseScreenZoom));
-    const landscapeCap = isLandscapeCompact ? 0.78 : 1.0;
-    this._zoomTextScale = Math.min(1.25 * landscapeCap, Math.max(0.74 * landscapeCap, landscapeCap / Math.pow(sizeZoomOnly, 0.45)));
+    const baseScreenZoom = this._computeBaseScreenZoom(cam.width, cam.height);
+    const sizeZoomOnly = Math.max(0.5, cam.zoom / Math.max(0.46, baseScreenZoom));
+    const landscapeCap = isLandscapeCompact ? 0.85 : 1.0;
+    this._zoomTextScale = Math.min(
+      1.32 * landscapeCap,
+      Math.max(0.78 * landscapeCap, (landscapeCap * 1.04) / Math.pow(sizeZoomOnly, 0.45))
+    );
 
     const stamp = ++this.syncFrame;
     const isLocalSim = Boolean(localSim);
@@ -573,9 +603,9 @@ export class ArenaScene extends Phaser.Scene {
       this.killZoomPunch = Phaser.Math.Linear(this.killZoomPunch, 1, 1 - Math.exp(-8.5 * dt));
 
       const pScale = lp?.alive ? Math.max(1, lp.scale || 1) : 1;
-      const sizeZoomOut = Math.max(0.44, 1 / (1 + (pScale - 1) * 0.62));
-      const demoZoomBias = isDemo ? 0.95 : 1;
-      const targetZoom = Math.max(0.40, baseScreenZoom * sizeZoomOut * this.nitroZoomKick * this.killZoomPunch * demoZoomBias);
+      const sizeZoomOut = Math.max(0.46, 1 / (1 + (pScale - 1) * 0.58));
+      const demoZoomBias = isDemo ? 0.94 : 1;
+      const targetZoom = Math.max(0.38, baseScreenZoom * sizeZoomOut * this.nitroZoomKick * this.killZoomPunch * demoZoomBias);
       if (Math.abs(cam.zoom - targetZoom) > 0.0015) {
         const zoomLerp = 1 - Math.exp(-5.5 * dt);
         cam.setZoom(Phaser.Math.Linear(cam.zoom, targetZoom, zoomLerp));
@@ -636,6 +666,7 @@ export class ArenaScene extends Phaser.Scene {
           roster.push({
             id: pid,
             name: pl.name || 'Warrior',
+            kills: pl.kills || 0,
             level: pl.level || 1,
             alive: Boolean(pl.alive),
             isLocal: pid === localId,
@@ -645,11 +676,9 @@ export class ArenaScene extends Phaser.Scene {
         });
         roster.sort(
           (a, b) =>
+            (b.kills || 0) - (a.kills || 0) ||
             Number(b.isLocal) - Number(a.isLocal) ||
-            Number(!b.isBot) - Number(!a.isBot) ||
-            Number(b.alive) - Number(a.alive) ||
-            Number(b.isKing) - Number(a.isKing) ||
-            b.level - a.level
+            Number(b.alive) - Number(a.alive)
         );
 
         let humanCount = 0;
@@ -674,6 +703,7 @@ export class ArenaScene extends Phaser.Scene {
           coins: lp.coins,
           alive: lp.alive,
           respawnTimer: Math.ceil(lp.respawnTimer || 0),
+          spawnProtectTimer: Number((lp.spawnProtectTimer || 0).toFixed(1)),
           swordCount: lp.swordCount,
           shieldCount: lp.shieldCount || 0,
           shieldTimer: Number((lp.shieldTimer || 0).toFixed(1)),
@@ -1100,7 +1130,8 @@ export class ArenaScene extends Phaser.Scene {
       }
       view.lvlBadge.y = (view.lvlBaseY ?? 38) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
 
-      const targetAlpha = p.invulnTimer > 0.35 ? 0.78 : 1;
+      const isProtected = (p.spawnProtectTimer || 0) > 0 || p.invulnTimer > 0.35;
+      const targetAlpha = isProtected ? 0.68 + 0.18 * Math.sin(now * 0.02) : 1;
       if (Math.abs(view.body.alpha - targetAlpha) > 0.01) {
         view.body.setAlpha(targetAlpha);
       }
@@ -1805,7 +1836,7 @@ export class ArenaScene extends Phaser.Scene {
     let hasSwordTrails = false;
     state.players?.forEach((p) => {
       if (!p.alive) return;
-      if ((p.shieldCount > 0 && p.shieldTimer > 0) || p.speedBoostTimer > 0) hasBuffTimers = true;
+      if ((p.shieldCount > 0 && p.shieldTimer > 0) || p.speedBoostTimer > 0 || (p.spawnProtectTimer || 0) > 0) hasBuffTimers = true;
       if ((p.swordCount || 0) > 0 && (Math.abs(p.vx || 0) > 8 || Math.abs(p.vy || 0) > 8 || (p.swordSizeMult || 1) > 1.02)) {
         hasSwordTrails = true;
       }
@@ -1866,7 +1897,19 @@ export class ArenaScene extends Phaser.Scene {
         const sc = p.scale || 1;
         const shPct = p.shieldCount > 0 && p.shieldTimer > 0 ? Math.max(0, Math.min(1, p.shieldTimer / 7.0)) : 0;
         const spPct = p.speedBoostTimer > 0 ? Math.max(0, Math.min(1, p.speedBoostTimer / 4.0)) : 0;
+        const protectPct = (p.spawnProtectTimer || 0) > 0 ? Math.max(0, Math.min(1, p.spawnProtectTimer / 2.0)) : 0;
 
+        if (protectPct > 0) {
+          const r = 42 * sc;
+          this.fxGraphics.fillStyle(0x38bdf8, 0.12);
+          this.fxGraphics.fillCircle(cx, cy, r);
+          this.fxGraphics.lineStyle(3.2, 0x0c4a6e, 0.55);
+          this.fxGraphics.strokeCircle(cx, cy, r);
+          this.fxGraphics.lineStyle(2.8, 0x38bdf8, 0.96);
+          this.fxGraphics.beginPath();
+          this.fxGraphics.arc(cx, cy, r, -HALF_PI, -HALF_PI + TWO_PI * protectPct, false);
+          this.fxGraphics.strokePath();
+        }
         if (shPct > 0) {
           const resolvedPidTheme = p.colorTheme || (pid === this.localPlayerId ? (this.bridge?.getColorTheme?.() || '') : '');
           const shTheme = resolvePlayerColorTheme(p.characterId, resolvedPidTheme);

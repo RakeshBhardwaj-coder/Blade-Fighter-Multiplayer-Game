@@ -263,6 +263,7 @@ export class LocalSimulation {
       weaponsCsv: `orbit:${startSwords}`,
       evolutionsCsv: '',
       invulnTimer: 2.0,
+      spawnProtectTimer: 0,
       respawnTimer: 0,
       nitro: 100,
       boosting: false,
@@ -549,6 +550,7 @@ export class LocalSimulation {
     }
     this._uncrownPlayer(p);
     p.invulnTimer = 2.0;
+    p.spawnProtectTimer = 2.0;
     p.nitro = 100;
     p.boosting = false;
     p.shieldCount = 0;
@@ -849,6 +851,7 @@ export class LocalSimulation {
       }
 
       if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+      if (p.spawnProtectTimer > 0) p.spawnProtectTimer = Math.max(0, p.spawnProtectTimer - dt);
       if ((p.shieldTimer || 0) > 0) {
         p.shieldTimer = Math.max(0, p.shieldTimer - dt);
         if (p.shieldTimer <= 0) {
@@ -973,7 +976,7 @@ export class LocalSimulation {
         p.y *= ratio;
       }
 
-      if (this.safeRadius < ARENA_RADIUS - 10) {
+      if (this.safeRadius < ARENA_RADIUS - 10 && (p.spawnProtectTimer || 0) <= 0) {
         const zoneDistSq = p.x * p.x + p.y * p.y;
         if (zoneDistSq > this.safeRadius * this.safeRadius) {
           p.outsideZoneTimer = (p.outsideZoneTimer || 0) + dt;
@@ -1394,9 +1397,11 @@ export class LocalSimulation {
 
     const pOuter = count > 0 ? tipReach : 26 * pScale;
     const pHasShield = (p.shieldTimer || 0) > 0 || (p.shieldCount || 0) > 0;
+    const pProtected = (p.spawnProtectTimer || 0) > 0;
 
     // 1. Player Swords <-> Enemy Swords (head-corner tip collision & solid ring separation)
-    this.enemies.forEach((e, eid) => {
+    if (!pProtected) {
+      this.enemies.forEach((e, eid) => {
       const em = this.enemyMeta.get(eid);
       const bdx = e.x - p.x;
       const bdy = e.y - p.y;
@@ -1505,11 +1510,13 @@ export class LocalSimulation {
         }
       }
     });
+    }
 
     // 2. All-Sword Collider: Player Swords <-> Rival Player Swords (head-corner clash & power-weighted separation)
-    if (isPvp) {
+    if (isPvp && !pProtected) {
       this.players.forEach((rival, rid) => {
         if (rid === p.id || !rival.alive || !this.players.has(rid)) return;
+        if ((rival.spawnProtectTimer || 0) > 0) return;
         const rivalMeta = this.playerMeta.get(rid);
         if (!rivalMeta) return;
 
@@ -1736,29 +1743,31 @@ export class LocalSimulation {
       if (!owner || !ownerMeta) return;
 
       let consumed = false;
-      this.enemies.forEach((e, eid) => {
-        if (consumed || pm.hitSet.has(eid)) return;
-        if (Math.hypot(e.x - proj.x, e.y - proj.y) < proj.radius + e.radius) {
-          pm.hitSet.add(eid);
-          if (proj.kind === 'explosive') {
-            this.fxQueue.push({ t: 'explosion', x: proj.x, y: proj.y, r: 115 });
-            this.enemies.forEach((ae, aeid) => {
-              if (Math.hypot(ae.x - proj.x, ae.y - proj.y) <= 115 + ae.radius) {
-                this._damageEnemy(owner, ownerMeta, ae, aeid, pm.damage, proj.x, proj.y, true);
-              }
-            });
-            consumed = true;
-          } else {
-            this._damageEnemy(owner, ownerMeta, e, eid, pm.damage, proj.x, proj.y, (ownerMeta.weapons.fire || 0) > 0);
-            pm.pierce -= 1;
-            if (pm.pierce <= 0) consumed = true;
+      if ((owner.spawnProtectTimer || 0) <= 0) {
+        this.enemies.forEach((e, eid) => {
+          if (consumed || pm.hitSet.has(eid)) return;
+          if (Math.hypot(e.x - proj.x, e.y - proj.y) < proj.radius + e.radius) {
+            pm.hitSet.add(eid);
+            if (proj.kind === 'explosive') {
+              this.fxQueue.push({ t: 'explosion', x: proj.x, y: proj.y, r: 115 });
+              this.enemies.forEach((ae, aeid) => {
+                if (Math.hypot(ae.x - proj.x, ae.y - proj.y) <= 115 + ae.radius) {
+                  this._damageEnemy(owner, ownerMeta, ae, aeid, pm.damage, proj.x, proj.y, true);
+                }
+              });
+              consumed = true;
+            } else {
+              this._damageEnemy(owner, ownerMeta, e, eid, pm.damage, proj.x, proj.y, (ownerMeta.weapons.fire || 0) > 0);
+              pm.pierce -= 1;
+              if (pm.pierce <= 0) consumed = true;
+            }
           }
-        }
-      });
+        });
+      }
 
-      if (!consumed && isPvp) {
+      if (!consumed && isPvp && (owner.spawnProtectTimer || 0) <= 0) {
         this.players.forEach((r, rid) => {
-          if (consumed || rid === owner.id || !r.alive || r.invulnTimer > 0 || pm.hitSet.has(rid)) return;
+          if (consumed || rid === owner.id || !r.alive || r.invulnTimer > 0 || (r.spawnProtectTimer || 0) > 0 || pm.hitSet.has(rid)) return;
           if (Math.hypot(r.x - proj.x, r.y - proj.y) < proj.radius + 24 * r.scale) {
             pm.hitSet.add(rid);
             this._damagePlayer(owner, ownerMeta, r, 1, proj.x, proj.y);
@@ -1990,7 +1999,7 @@ export class LocalSimulation {
   }
 
   _damagePlayer(attacker, attackerMeta, victim, dropCountInput, hx, hy) {
-    if (!victim.alive || victim.invulnTimer > 0) return;
+    if (!victim.alive || victim.invulnTimer > 0 || (victim.spawnProtectTimer || 0) > 0 || (attacker?.spawnProtectTimer || 0) > 0) return;
 
     victim.invulnTimer = 0.14;
     const victimMeta = this.playerMeta.get(victim.id);
@@ -2321,8 +2330,7 @@ export class LocalSimulation {
   _scatterPlayerSwords(p, meta, enemy, opts = {}) {
     const isStationaryHit = Boolean(opts.stationaryHit);
     const isMutualChip = Boolean(opts.mutualChip);
-    if (!isStationaryHit && p.invulnTimer > 0) return;
-    if (isStationaryHit && p.invulnTimer > 1.0) return;
+    if ((p.spawnProtectTimer || 0) > 0 || p.invulnTimer > 0) return;
 
     p.invulnTimer = isStationaryHit ? 0.18 : 0.16;
 
@@ -2727,7 +2735,7 @@ export class LocalSimulation {
       for (let i = 0; i < alivePlayers.length; i++) {
         const p = alivePlayers[i];
         const pStay = this.playerMeta.get(p.id)?.stayTime || 0;
-        evaluateFighter(p, pStay, Boolean(p.alive && p.invulnTimer <= 0.35));
+        evaluateFighter(p, pStay, Boolean(p.alive && p.invulnTimer <= 0.35 && (p.spawnProtectTimer || 0) <= 0));
       }
 
       this.enemies.forEach((other, otherId) => {
@@ -2874,6 +2882,7 @@ export class LocalSimulation {
 
         const collisionDist = e.radius * 0.85 + 18 * p.scale;
         if (dist < collisionDist) {
+          if ((p.spawnProtectTimer || 0) > 0 || (p.invulnTimer || 0) > 0) continue;
           const pMeta = this.playerMeta.get(p.id);
           if (!pMeta) continue;
           if (!pMeta.isMoving) {
@@ -3246,6 +3255,7 @@ export class LocalSimulation {
         weaponsCsv: p.weaponsCsv || '',
         evolutionsCsv: p.evolutionsCsv || '',
         invulnTimer: Math.round((p.invulnTimer || 0) * 10) / 10,
+        spawnProtectTimer: Math.round((p.spawnProtectTimer || 0) * 10) / 10,
         respawnTimer: Math.round((p.respawnTimer || 0) * 10) / 10,
         nitro: Math.round(p.nitro ?? 100),
         boosting: Boolean(p.boosting),

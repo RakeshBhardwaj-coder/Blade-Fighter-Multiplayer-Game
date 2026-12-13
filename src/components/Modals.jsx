@@ -38,7 +38,6 @@ import {
   SWORD_SKINS,
   WEAPON_EVOLUTIONS,
   WEAPON_TYPES,
-  getRankMeta,
 } from '../data/gameConfig.js';
 import {
   DEFAULT_DEATH_MESSAGE,
@@ -82,7 +81,7 @@ function formatCoins(n) {
 
 function ModalFrame({ title, subtitle, headerRight, icon: Icon, onClose, children, maxW = 'max-w-3xl' }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 [@media(max-height:520px)]:p-2">
+    <div className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 [@media(max-height:520px)]:p-2">
       <div className={`cartoon-panel animate-cartoon-pop w-full ${maxW} max-h-[92dvh] rounded-3xl flex flex-col overflow-hidden`}>
         <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-3.5 [@media(max-height:520px)]:py-2 border-b-[3px] border-[#101521] bg-[#243354] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -115,15 +114,9 @@ function ModalFrame({ title, subtitle, headerRight, icon: Icon, onClose, childre
   );
 }
 
-function BalanceBadges({ coins, bestScore, onClickCoins }) {
+function BalanceBadges({ coins, onClickCoins }) {
   return (
     <div className="flex items-center gap-1.5">
-      {typeof bestScore === 'number' && (
-        <div className="cartoon-card h-8 px-2.5 rounded-2xl flex items-center gap-1 text-xs font-mono-num font-extrabold text-[#FFD426]">
-          <Trophy className="w-3.5 h-3.5" />
-          <span>{formatCoins(bestScore)}</span>
-        </div>
-      )}
       <CoinTreasuryBadge
         coins={coins}
         size="sm"
@@ -163,7 +156,7 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
     <ModalFrame
       title="Warriors"
       icon={Shield}
-      headerRight={<BalanceBadges coins={profile.coins} bestScore={profile.bestScore} />}
+      headerRight={<BalanceBadges coins={profile.coins} />}
       onClose={onClose}
     >
       {(hasAdblock || adNotice) && (
@@ -213,12 +206,6 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
                         {char.name}
                       </span>
                     </div>
-                    {!unlocked && char.unlockScore > 0 && (
-                      <div className="cartoon-well mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-mono-num text-[#FFD426] font-extrabold">
-                        <Trophy className="w-3 h-3" />
-                        <span>{formatCoins(char.unlockScore)}</span>
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -304,7 +291,7 @@ export function ArenasModal({
     <ModalFrame
       title="Arenas"
       icon={Layers}
-      headerRight={<BalanceBadges coins={profile.coins} bestScore={profile.bestScore} />}
+      headerRight={<BalanceBadges coins={profile.coins} />}
       onClose={onClose}
     >
       {(hasAdblock || adNotice) && (
@@ -352,14 +339,8 @@ export function ArenasModal({
                 )}
               </div>
 
-              {/* Price / Score & Unlock / Equip Controls */}
+              {/* Unlock / Equip Controls */}
               <div className="flex-1 min-w-0 flex flex-col justify-center gap-2">
-                {!unlocked && map.unlockScore > 0 && (
-                  <div className="cartoon-well inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-mono-num text-[#FFD426] font-extrabold self-start">
-                    <Trophy className="w-3 h-3 shrink-0" />
-                    <span>{formatCoins(map.unlockScore)}</span>
-                  </div>
-                )}
 
                 {unlocked ? (
                   <button
@@ -439,7 +420,7 @@ export function ArmoryAndTauntModal({
     <ModalFrame
       title="Swords"
       icon={Swords}
-      headerRight={<BalanceBadges coins={profile.coins} bestScore={profile.bestScore} onClickCoins={onOpenShop} />}
+      headerRight={<BalanceBadges coins={profile.coins} onClickCoins={onOpenShop} />}
       onClose={onClose}
     >
       <div className="cartoon-well flex gap-1.5 p-1.5 rounded-2xl mb-4">
@@ -520,13 +501,6 @@ export function ArmoryAndTauntModal({
                           {powerPct}%
                         </span>
                       </div>
-
-                      {!unlocked && skin.unlockScore > 0 && (
-                        <div className="cartoon-well inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-mono-num text-[#FFD426] font-extrabold self-start">
-                          <Trophy className="w-2.5 h-2.5 shrink-0" />
-                          <span>{formatCoins(skin.unlockScore)}</span>
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -762,7 +736,7 @@ export function ShopModal({
           className="cartoon-btn w-full sm:w-auto px-5 h-12 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] text-[#2E1900] font-display font-bold text-sm sm:text-base disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2 shrink-0"
         >
           <Tv className="w-4 h-4 shrink-0" />
-          <span>{hasAdblock ? 'AdBlocker ON' : 'Watch Ad (+250)'}</span>
+          <span>{hasAdblock ? 'AdBlocker ON' : 'Watch Ad & Earn 250 Coins'}</span>
         </button>
       </div>
 
@@ -866,100 +840,168 @@ export function ShopModal({
 }
 
 export function LeaderboardModal({ profile, onClose }) {
-  const [metric, setMetric] = useState('bestScore');
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    setEntries(getLeaderboardEntries(metric, 20, profile));
+    setEntries(getLeaderboardEntries('totalKills', 20, profile));
     setLoading(false);
-  }, [metric, profile]);
+  }, [profile]);
+
+  const userRankIdx = entries.findIndex((e) => e.isCurrentUser);
+  const userEntry = userRankIdx >= 0 ? entries[userRankIdx] : null;
+  const featuredKills = Math.max(0, Number(userEntry?.totalKills ?? profile?.totalKills ?? entries[0]?.totalKills ?? 0));
+
+  const topThree = entries.slice(0, 3);
+  const restEntries = entries.slice(3);
+
+  const podiumConfigs = [
+    {
+      rank: 1,
+      entry: topThree[0] || null,
+      orderClass: 'order-1 sm:order-2 sm:-mt-3',
+      cardClass:
+        'bg-gradient-to-b from-[#614711] via-[#412E0A] to-[#261B06] border-[3px] border-[#FFD426] shadow-[inset_0_2px_0_rgba(255,255,255,0.28),0_6px_0_#0A0E17]',
+      badgeClass: 'bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900]',
+      trophyClass: 'text-[#FFD426]',
+      IconComp: Crown,
+      minH: 'min-h-[146px] sm:min-h-[164px]',
+    },
+    {
+      rank: 2,
+      entry: topThree[1] || null,
+      orderClass: 'order-2 sm:order-1',
+      cardClass:
+        'bg-gradient-to-b from-[#3E5072] via-[#2A3852] to-[#1B2437] border-[2.5px] border-[#CBD5E1] shadow-[inset_0_2px_0_rgba(255,255,255,0.22),0_5px_0_#0A0E17]',
+      badgeClass: 'bg-gradient-to-b from-[#F1F5F9] to-[#94A3B8] text-[#0F172A]',
+      trophyClass: 'text-[#E2E8F0]',
+      IconComp: Trophy,
+      minH: 'min-h-[132px] sm:min-h-[142px]',
+    },
+    {
+      rank: 3,
+      entry: topThree[2] || null,
+      orderClass: 'order-3 sm:order-3',
+      cardClass:
+        'bg-gradient-to-b from-[#5A341C] via-[#3D2212] to-[#26140A] border-[2.5px] border-[#EA580C] shadow-[inset_0_2px_0_rgba(255,255,255,0.2),0_5px_0_#0A0E17]',
+      badgeClass: 'bg-gradient-to-b from-[#FDBA74] to-[#C2410C] text-[#270E02]',
+      trophyClass: 'text-[#FDBA74]',
+      IconComp: Medal,
+      minH: 'min-h-[126px] sm:min-h-[134px]',
+    },
+  ];
 
   return (
-    <ModalFrame title="Ranks" icon={Trophy} onClose={onClose}>
-      <div className="cartoon-well grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl mb-4">
-        {[
-          { id: 'bestScore', label: 'Score', icon: Trophy },
-          { id: 'bestTime', label: 'Time', icon: Clock },
-          { id: 'totalKills', label: 'Kills', icon: Skull },
-          { id: 'bossesDefeated', label: 'Bosses', icon: Crown },
-        ].map((m) => {
-          const Icon = m.icon;
-          return (
-            <button
-              key={m.id}
-              onClick={() => setMetric(m.id)}
-              className={`py-2 px-2 rounded-xl text-xs font-display font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
-                metric === m.id ? 'cartoon-btn-sm bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{m.label}</span>
-            </button>
-          );
-        })}
+    <ModalFrame title="Leaderboard" icon={Trophy} onClose={onClose} maxW="max-w-xl">
+      {/* Prominent Top Total Kills Focus Banner */}
+      <div className="cartoon-card !bg-gradient-to-r !from-[#311F47] !to-[#221936] rounded-3xl px-4 sm:px-5 py-3.5 mb-5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="cartoon-btn-sm w-12 h-12 rounded-2xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] flex items-center justify-center text-[#FFFDF7] shrink-0">
+            <Skull className="w-6 h-6" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-rose-200">
+              Your Total Kills
+            </div>
+            <div className="text-sm font-bold text-[#FFD426] truncate">
+              {userRankIdx >= 0 ? `Rank #${userRankIdx + 1} · You` : 'You'}
+            </div>
+          </div>
+        </div>
+        <div className="font-mono-num text-3xl sm:text-4xl font-black text-[#FFFDF7] comic-stroke-sm shrink-0">
+          {formatCoins(featuredKills)}
+        </div>
       </div>
 
       {loading ? (
         <div className="py-12 text-center text-sm font-bold text-slate-300">...</div>
       ) : entries.length === 0 ? (
         <div className="py-12 text-center text-sm font-bold text-slate-300 flex flex-col items-center gap-2">
-          <Trophy className="w-8 h-8 text-slate-500" />
-          <span>#1 Open</span>
+          <Skull className="w-8 h-8 text-slate-500" />
+          <span>No kills recorded yet</span>
         </div>
       ) : (
-        <div className="space-y-2">
-          {entries.map((e, i) => {
-            const rank = getRankMeta(e.bestScore || 0, e.bossesDefeated || 0);
-            const valueText = metric === 'bestTime' ? `${Math.floor((e.bestTime || 0) / 60)}m ${(e.bestTime || 0) % 60}s` : formatCoins(e[metric] ?? 0);
-            const isYou = Boolean(e.isCurrentUser);
-            return (
-              <div
-                key={`${e.name}_${i}`}
-                className={`cartoon-card flex items-center justify-between px-3.5 py-2.5 rounded-2xl ${
-                  isYou
-                    ? '!bg-[#2E3F6B] !border-[#FFD426]'
-                    : i === 0
-                    ? '!bg-[#3D2E14] !border-[#F59E0B]'
-                    : ''
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-7 flex items-center justify-center shrink-0">
-                    {i === 0 ? (
-                      <Crown className="w-5 h-5 text-[#FFD426]" />
-                    ) : i === 1 ? (
-                      <Medal className="w-5 h-5 text-slate-200" />
-                    ) : i === 2 ? (
-                      <Award className="w-5 h-5 text-amber-500" />
-                    ) : (
-                      <span className="font-mono-num text-xs font-black text-slate-300">#{i + 1}</span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm font-extrabold text-[#FFFDF7] truncate">{e.name}</span>
-                    {isYou && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-[#FFD426] border border-[#101521] text-[10px] font-black text-[#2E1900] shrink-0">
-                        YOU
+        <div className="space-y-4">
+          {/* Special Top 3 Champions Podium */}
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 items-end pt-2">
+            {podiumConfigs.map(({ rank, entry, orderClass, cardClass, badgeClass, trophyClass, IconComp, minH }) => {
+              if (!entry) return <div key={rank} className={orderClass} />;
+              const isYou = Boolean(entry.isCurrentUser);
+              const label = isYou ? 'You' : entry.name;
+              return (
+                <div
+                  key={`${rank}_${entry.name}`}
+                  className={`${orderClass} ${cardClass} ${minH} rounded-3xl p-2.5 sm:p-3.5 flex flex-col items-center justify-between text-center transition ${
+                    isYou ? 'ring-2 ring-[#34D399]' : ''
+                  }`}
+                >
+                  <div className="flex flex-col items-center gap-1.5 w-full">
+                    <div className="flex items-center justify-center gap-1">
+                      <span
+                        className={`px-2 py-0.5 rounded-lg border-2 border-[#101521] font-mono-num text-[11px] font-black shadow-[0_2px_0_#0A0E17] ${badgeClass}`}
+                      >
+                        #{rank}
                       </span>
-                    )}
-                    <span
-                      className="cartoon-well inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold shrink-0"
-                      style={{ color: rank.color }}
+                    </div>
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#101521]/55 border-2 border-[#101521] flex items-center justify-center">
+                      <IconComp className={`w-5 h-5 sm:w-6 sm:h-6 ${trophyClass}`} />
+                    </div>
+                    <div
+                      className={`font-display text-xs sm:text-sm font-bold truncate w-full px-1 comic-stroke-sm ${
+                        isYou ? 'text-[#34D399]' : 'text-[#FFFDF7]'
+                      }`}
                     >
-                      <GameIcon name={rank.icon} className="w-3 h-3" />
-                      <span>{rank.name}</span>
+                      {label}
+                    </div>
+                  </div>
+
+                  <div className="cartoon-well w-full rounded-xl py-1.5 px-2 mt-2 flex items-center justify-center gap-1">
+                    <Skull className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <span className="font-mono-num text-sm sm:text-base font-black text-[#FFFDF7]">
+                      {formatCoins(entry.totalKills ?? 0)}
                     </span>
                   </div>
                 </div>
-                <div className="font-mono-num text-sm font-black text-[#FFD426] shrink-0 flex items-center gap-1">
-                  <GameIcon name={metric === 'bestTime' ? 'Clock' : metric === 'totalKills' ? 'Skull' : metric === 'bossesDefeated' ? 'Crown' : 'Trophy'} className="w-3.5 h-3.5 opacity-90" />
-                  <span>{valueText}</span>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+
+          {/* Remaining Ranked Warriors (#4+) */}
+          {restEntries.length > 0 && (
+            <div className="space-y-2 pt-1">
+              {restEntries.map((e, idx) => {
+                const rank = idx + 4;
+                const isYou = Boolean(e.isCurrentUser);
+                const label = isYou ? 'You' : e.name;
+                return (
+                  <div
+                    key={`${e.name}_${rank}`}
+                    className={`cartoon-card flex items-center justify-between px-4 py-2.5 rounded-2xl ${
+                      isYou ? '!bg-[#1E3B35] !border-[#34D399]' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="font-mono-num text-sm font-black text-slate-300 w-8 shrink-0">
+                        #{rank}
+                      </span>
+                      <span
+                        className={`text-sm font-bold truncate ${
+                          isYou ? 'text-[#34D399]' : 'text-[#FFFDF7]'
+                        }`}
+                      >
+                        {label}
+                      </span>
+                    </div>
+                    <div className="font-mono-num text-base font-black text-[#FFFDF7] shrink-0 flex items-center gap-1.5">
+                      <Skull className="w-4 h-4 text-rose-400" />
+                      <span>{formatCoins(e.totalKills ?? 0)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </ModalFrame>
