@@ -65,17 +65,22 @@ export async function startServer() {
       appType: 'spa',
     });
 
-    app.get('/', async (req, res, next) => {
+    app.use(vite.middlewares);
+
+    app.use('*', async (req, res, next) => {
+      const url = req.originalUrl;
       try {
         const templatePath = path.resolve(process.cwd(), 'index.html');
         const rawHtml = fs.readFileSync(templatePath, 'utf-8');
-        const html = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const html = await vite.transformIndexHtml(url, rawHtml);
         res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
       } catch (e) {
+        if (vite) {
+          vite.ssrFixStacktrace(e);
+        }
         next(e);
       }
     });
-    app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
@@ -86,5 +91,7 @@ export async function startServer() {
 
   const httpServer = http.createServer(app);
   await new Promise((resolve) => httpServer.listen(PORT, '0.0.0.0', resolve));
-  console.log(`BLADE Fight Vite server listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'development'})`);
+  console.log(`\n  🎮 BladeFight.io ready for VS Code / local development:`);
+  console.log(`  ➜  Local:   http://localhost:${PORT}/`);
+  console.log(`  ➜  Network: http://0.0.0.0:${PORT}/ (${IS_PROD ? 'production' : 'development'})\n`);
 }
