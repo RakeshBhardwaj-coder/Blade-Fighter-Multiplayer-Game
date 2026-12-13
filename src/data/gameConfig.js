@@ -33,7 +33,7 @@ export const ARENA_MAPS = [
     groundColor: 0x14281c,
     borderColor: 0x34d399,
     ambientType: 'firefly',
-    texturePath: '/assets/aistudio/moss_deep_s42_0d1b21ce.png',
+    texturePath: './assets/aistudio/moss_deep_s42_0d1b21ce.png',
     unlockType: 'free',
     unlockCoins: 0,
     unlockAds: 0,
@@ -50,7 +50,7 @@ export const ARENA_MAPS = [
     groundColor: 0x1a2b20,
     borderColor: 0x34d399,
     ambientType: 'firefly',
-    texturePath: '/assets/aistudio/moss_soft_s42_c2099093.png',
+    texturePath: './assets/aistudio/moss_soft_s42_c2099093.png',
     unlockType: 'ad_or_coins',
     unlockCoins: 500,
     unlockAds: 1,
@@ -67,7 +67,7 @@ export const ARENA_MAPS = [
     groundColor: 0x3a101b,
     borderColor: 0xf43f5e,
     ambientType: 'firefly',
-    texturePath: '/assets/aistudio/arena_crimson_velvet.png',
+    texturePath: './assets/aistudio/arena_crimson_velvet.png',
     unlockType: 'ad_or_coins',
     unlockCoins: 900,
     unlockAds: 1,
@@ -84,7 +84,7 @@ export const ARENA_MAPS = [
     groundColor: 0x4a3b2a,
     borderColor: 0xfbbf24,
     ambientType: 'firefly',
-    texturePath: '/assets/aistudio/arena_desert_sand.png',
+    texturePath: './assets/aistudio/arena_desert_sand.png',
     unlockType: 'ad_or_coins',
     unlockCoins: 1400,
     unlockAds: 2,
@@ -101,7 +101,7 @@ export const ARENA_MAPS = [
     groundColor: 0x222934,
     borderColor: 0x94a3b8,
     ambientType: 'firefly',
-    texturePath: '/assets/aistudio/arena_storm_slate.png',
+    texturePath: './assets/aistudio/arena_storm_slate.png',
     unlockType: 'ad_or_coins',
     unlockCoins: 2000,
     unlockAds: 2,
@@ -118,7 +118,7 @@ export const ARENA_MAPS = [
     groundColor: 0x0b333d,
     borderColor: 0x2dd4bf,
     ambientType: 'firefly',
-    texturePath: '/assets/aistudio/arena_abyssal_teal.png',
+    texturePath: './assets/aistudio/arena_abyssal_teal.png',
     unlockType: 'ad_or_coins',
     unlockCoins: 2800,
     unlockAds: 2,
@@ -135,7 +135,7 @@ export const ARENA_MAPS = [
     groundColor: 0x2b1a44,
     borderColor: 0xc084fc,
     ambientType: 'firefly',
-    texturePath: '/assets/aistudio/arena_mystic_violet.png',
+    texturePath: './assets/aistudio/arena_mystic_violet.png',
     unlockType: 'ad_or_coins',
     unlockCoins: 3800,
     unlockAds: 3,
@@ -152,7 +152,7 @@ export const ARENA_MAPS = [
     groundColor: 0x112445,
     borderColor: 0x60a5fa,
     ambientType: 'firefly',
-    texturePath: '/assets/aistudio/arena_midnight_cobalt.png',
+    texturePath: './assets/aistudio/arena_midnight_cobalt.png',
     unlockType: 'ad_or_coins',
     unlockCoins: 5000,
     unlockAds: 3,
@@ -181,7 +181,7 @@ export const CHARACTERS = [
     name: 'Frost Warden',
     icon: 'Snowflake',
     colorTheme: 'sky',
-    portrait: '/src/assets/images/char_frost_warden_1795857455185.jpg',
+    portrait: './src/assets/images/char_frost_warden_1795857455185.jpg',
     primaryColor: 0x0284c7,
     secondaryColor: 0xe0f2fe,
     visorColor: 0x38bdf8,
@@ -211,7 +211,7 @@ export const CHARACTERS = [
     name: 'Shadow Reaper',
     icon: 'Skull',
     colorTheme: 'violet',
-    portrait: '/src/assets/images/char_shadow_reaper_1795857455087.jpg',
+    portrait: './src/assets/images/char_shadow_reaper_1795857455087.jpg',
     primaryColor: 0x6d28d9,
     secondaryColor: 0x1e293b,
     visorColor: 0xc084fc,
@@ -367,7 +367,7 @@ export function resolvePlayerColorTheme(characterId, colorThemeOverride = '') {
   return CHARACTER_VFX_THEMES.crimson;
 }
 
-export const SWORD_SPRITE_SHEET_PATH = '/assets/aistudio/Swards_Sprite_Sheet_f98d866b.png';
+export const SWORD_SPRITE_SHEET_PATH = './assets/aistudio/Swards_Sprite_Sheet_f98d866b.png';
 export const SWORD_SHEET_COLS = 5;
 export const SWORD_SHEET_ROWS = 4;
 

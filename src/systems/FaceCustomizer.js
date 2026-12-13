@@ -9,7 +9,7 @@ export const FACE_SHEET_SPEC = {
   cols: 7,
   rows: 5,
   count: 35,
-  defaultUrl: '/assets/customizer/face_base_shapes.svg',
+  defaultUrl: './assets/customizer/face_base_shapes.svg',
   downloadName: 'Cartoon Face Base Shape Collection.png',
 };
 
@@ -21,7 +21,7 @@ export const EYE_SHEET_SPEC = {
   cols: 5,
   rows: 4,
   count: 20,
-  defaultUrl: '/assets/customizer/eye_expressions.svg',
+  defaultUrl: './assets/customizer/eye_expressions.svg',
   downloadName: 'Cartoon Eye Expression Sprite Sheet.png',
 };
 
@@ -33,7 +33,7 @@ export const MOUTH_SHEET_SPEC = {
   cols: 5,
   rows: 5,
   count: 25,
-  defaultUrl: '/assets/customizer/mouth_expressions.svg',
+  defaultUrl: './assets/customizer/mouth_expressions.svg',
   downloadName: 'Cartoon Mouth Expression Asset Sheet.png',
 };
 
