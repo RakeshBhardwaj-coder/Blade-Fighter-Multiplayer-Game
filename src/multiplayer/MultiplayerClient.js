@@ -205,10 +205,14 @@ class MultiplayerClient {
       if (pid === this._hostSim.localId) return;
       this._forceOrbSync = true;
       const props = player.customProperties || {};
+      const joinedName =
+        (typeof props.username === 'string' && props.username.trim()) ||
+        (typeof player.name === 'string' && player.name.trim()) ||
+        'Warrior';
       this._hostSim.addNetworkPlayer(
         pid,
         {
-          username: props.username || player.name || 'Warrior',
+          username: joinedName,
           characterId: props.characterId || 'crimson_knight',
           colorTheme: props.colorTheme || '',
           skinId: props.skinId || 'molten_edge',
@@ -218,6 +222,32 @@ class MultiplayerClient {
         false
       );
       this._broadcastStateNow(true);
+    });
+
+    client.on('playerPropertiesChanged', ({ player, changedProperties }) => {
+      if (!client.isInRoom || !client.room?.isMasterClient || !this._hostSim || !player) return;
+      const pid = playerIdFromNumber(player.number);
+      if (pid === this._hostSim.localId) return;
+      const props = { ...(player.customProperties || {}), ...(changedProperties || {}) };
+      const propName =
+        (typeof props.username === 'string' && props.username.trim()) ||
+        (typeof player.name === 'string' && player.name.trim()) ||
+        '';
+      if (propName || props.characterId || props.skinId) {
+        this._hostSim.addNetworkPlayer(
+          pid,
+          {
+            username: propName || undefined,
+            characterId: props.characterId,
+            colorTheme: props.colorTheme,
+            skinId: props.skinId,
+            deathMessage: props.deathMessage,
+            publicKillAnnounce: props.publicKillAnnounce,
+          },
+          false
+        );
+        this._broadcastStateNow(false);
+      }
     });
 
     client.on('playerLeft', ({ playerNumber }) => {
@@ -394,17 +424,24 @@ class MultiplayerClient {
 
   async _ensureConnected(username = 'Warrior') {
     const client = await this._ensureClient();
+    const cleanName = typeof username === 'string' && username.trim() ? username.trim() : '';
     if (client.isConnected) {
-      if (username) {
+      if (cleanName) {
         try {
-          client.setPlayerName(username);
+          client.setPlayerName(cleanName);
         } catch {}
       }
       return client;
     }
 
     if (this._connectPromise) {
-      return this._connectPromise;
+      await this._connectPromise;
+      if (cleanName && client.isConnected) {
+        try {
+          client.setPlayerName(cleanName);
+        } catch {}
+      }
+      return client;
     }
 
     this._connectPromise = (async () => {
@@ -413,7 +450,7 @@ class MultiplayerClient {
           await new Promise((resolve) => setTimeout(resolve, 180));
         }
         if (!client.isConnected) {
-          await client.connect({ username: username || 'Warrior' });
+          await client.connect({ username: cleanName || 'Warrior' });
         }
         return client;
       } finally {
@@ -421,7 +458,13 @@ class MultiplayerClient {
       }
     })();
 
-    return this._connectPromise;
+    const connected = await this._connectPromise;
+    if (cleanName && connected.isConnected) {
+      try {
+        connected.setPlayerName(cleanName);
+      } catch {}
+    }
+    return connected;
   }
 
   async _getJoinablePublicRooms(client, preferredMapId = '') {
@@ -587,9 +630,13 @@ class MultiplayerClient {
     const maxPlayers = photonRoom.maxPlayers || Number(options.maxPlayers) || 10;
     const isPrivate = Boolean(props.isPrivate ?? options.isPrivate);
 
+    const localUsername = (typeof options.username === 'string' && options.username.trim()) || 'Warrior';
+    try {
+      this.client.setPlayerName(localUsername);
+    } catch {}
     try {
       this.client.setPlayerProperties({
-        username: options.username || 'Warrior',
+        username: localUsername,
         characterId: options.characterId || 'crimson_knight',
         colorTheme: options.colorTheme || '',
         skinId: options.skinId || 'molten_edge',
@@ -602,7 +649,7 @@ class MultiplayerClient {
       this._hostSim = new LocalSimulation({
         mode,
         mapId,
-        username: options.username || 'Warrior',
+        username: localUsername,
         characterId: options.characterId || 'crimson_knight',
         colorTheme: options.colorTheme || '',
         skinId: options.skinId || 'molten_edge',
@@ -644,21 +691,26 @@ class MultiplayerClient {
       this._guestState.maxPlayers = maxPlayers;
       this._guestState.isPrivate = isPrivate;
 
-      try {
-        this.client.sendEvent(
-          EV_JOIN_INFO,
-          encodeJsonBytes({
-            username: options.username || 'Warrior',
-            characterId: options.characterId || 'crimson_knight',
-            colorTheme: options.colorTheme || '',
-            skinId: options.skinId || 'molten_edge',
-            shopUpgrades: options.shopUpgrades || {},
-            deathMessage: options.deathMessage || DEFAULT_DEATH_MESSAGE,
-            publicKillAnnounce: Boolean(options.publicKillAnnounce),
-          }),
-          { reliable: true, receivers: 'masterClient' }
-        );
-      } catch {}
+      const sendJoinInfo = () => {
+        if (!this.client?.isInRoom || this.client.room?.isMasterClient) return;
+        try {
+          this.client.sendEvent(
+            EV_JOIN_INFO,
+            encodeJsonBytes({
+              username: localUsername,
+              characterId: options.characterId || 'crimson_knight',
+              colorTheme: options.colorTheme || '',
+              skinId: options.skinId || 'molten_edge',
+              shopUpgrades: options.shopUpgrades || {},
+              deathMessage: options.deathMessage || DEFAULT_DEATH_MESSAGE,
+              publicKillAnnounce: Boolean(options.publicKillAnnounce),
+            }),
+            { reliable: true, receivers: 'masterClient' }
+          );
+        } catch {}
+      };
+      sendJoinInfo();
+      setTimeout(sendJoinInfo, 280);
       this._emit('state', this._guestState);
     }
 

@@ -51,9 +51,15 @@ const GameCanvas = memo(function GameCanvas({
   useEffect(() => {
     if (!containerRef.current) return;
 
+    const getDpr = () => {
+      if (typeof window === 'undefined') return 1;
+      return Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
+    };
+
     const bridge = {
       getMapId: () => mapIdRef.current,
       getMode: () => mode,
+      getDpr,
       isDemo: () => Boolean(isDemo),
       isCustomFaceEnabled: () => Boolean(customFaceEnabledRef.current),
       getLocalSim: () => localSimRef.current,
@@ -72,15 +78,20 @@ const GameCanvas = memo(function GameCanvas({
       onTogglePause: () => callbacksRef.current.onTogglePause?.(),
     };
 
+    const initDpr = getDpr();
+    const initCssW = Math.max(1, containerRef.current.clientWidth || window.innerWidth);
+    const initCssH = Math.max(1, containerRef.current.clientHeight || window.innerHeight);
+
     const config = {
       type: Phaser.AUTO,
       parent: containerRef.current,
-      width: containerRef.current.clientWidth || window.innerWidth,
-      height: containerRef.current.clientHeight || window.innerHeight,
+      width: Math.round(initCssW * initDpr),
+      height: Math.round(initCssH * initDpr),
       backgroundColor: '#0B0F17',
       scale: {
-        mode: Phaser.Scale.RESIZE,
-        autoCenter: Phaser.Scale.CENTER_BOTH,
+        mode: Phaser.Scale.NONE,
+        zoom: 1 / initDpr,
+        autoCenter: Phaser.Scale.NO_CENTER,
       },
       fps: {
         target: 60,
@@ -104,12 +115,23 @@ const GameCanvas = memo(function GameCanvas({
     const syncCanvasSize = () => {
       const el = containerRef.current;
       if (!el || !gameRef.current?.scale) return;
-      const w = Math.max(1, el.clientWidth || window.innerWidth);
-      const h = Math.max(1, el.clientHeight || window.innerHeight);
+      const dpr = getDpr();
+      const cssW = Math.max(1, el.clientWidth || window.innerWidth);
+      const cssH = Math.max(1, el.clientHeight || window.innerHeight);
+      const pixelW = Math.max(1, Math.round(cssW * dpr));
+      const pixelH = Math.max(1, Math.round(cssH * dpr));
       try {
-        gameRef.current.scale.resize(w, h);
+        gameRef.current.scale.setZoom(1 / dpr);
+        gameRef.current.scale.resize(pixelW, pixelH);
+        const canvas = gameRef.current.canvas;
+        if (canvas) {
+          canvas.style.width = `${cssW}px`;
+          canvas.style.height = `${cssH}px`;
+        }
       } catch {}
     };
+
+    syncCanvasSize();
 
     let ro = null;
     if (typeof ResizeObserver !== 'undefined' && containerRef.current) {

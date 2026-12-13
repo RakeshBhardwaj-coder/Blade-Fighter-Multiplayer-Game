@@ -185,19 +185,25 @@ export class ArenaScene extends Phaser.Scene {
         if (document.activeElement && document.activeElement !== document.body) {
           document.activeElement.blur?.();
         }
+        const dpr = this._getDpr();
+        const cam = this.cameras.main;
+        const cssW = cam.width / dpr;
         const isTouch = pointer.pointerType === 'touch' || Boolean(pointer.event?.type?.startsWith('touch'));
+        const showThumbControl = isTouch || this._isTouchDevice || this._seenTouch || cssW <= 1180;
         if (isTouch) {
           this._seenTouch = true;
           // On phone/touchscreens, keep the left side reserved for left-thumb Nitro and steer on the right side
-          if (pointer.x < this.cameras.main.width * 0.42) return;
+          if (pointer.x < cam.width * 0.42) return;
         } else if (pointer.rightButtonDown?.() || (pointer.button !== undefined && pointer.button !== 0)) {
           // Do not open virtual joystick on right-click (reserved for Nitro Boost)
           return;
         }
         if (this.joystick.active) return;
 
-        const { anchorX, anchorY } = this._getRightThumbAnchor(this.cameras.main);
-        const nearPad = isTouch && Math.hypot(pointer.x - anchorX, pointer.y - anchorY) <= 78;
+        const { anchorX, anchorY, padRadius } = this._getRightThumbAnchor(cam);
+        const nearPad = showThumbControl && Math.hypot(pointer.x - anchorX, pointer.y - anchorY) <= padRadius + 40 * dpr;
+        const maxThrow = Math.max(24 * dpr, padRadius - 10 * dpr);
+        const deadzone = 6 * dpr;
         this.joystick.active = true;
         this.joystick.pointerId = pointer.id;
         this.joystick.originX = nearPad ? anchorX : pointer.x;
@@ -208,8 +214,8 @@ export class ArenaScene extends Phaser.Scene {
           const dx = pointer.x - anchorX;
           const dy = pointer.y - anchorY;
           const dist = Math.hypot(dx, dy);
-          if (dist > 6) {
-            const mag = Math.min(1, (dist - 6) / 40);
+          if (dist > deadzone) {
+            const mag = Math.min(1, (dist - deadzone) / maxThrow);
             this.joystick.dx = (dx / dist) * mag;
             this.joystick.dy = (dy / dist) * mag;
             this._flushQuickInput();
@@ -219,12 +225,15 @@ export class ArenaScene extends Phaser.Scene {
 
       this.input.on('pointermove', (pointer) => {
         if (!this.joystick.active || pointer.id !== this.joystick.pointerId) return;
+        const dpr = this._getDpr();
+        const { padRadius } = this._getRightThumbAnchor(this.cameras.main);
+        const maxThrow = Math.max(24 * dpr, padRadius - 10 * dpr);
+        const deadzone = 6 * dpr;
         const dx = pointer.x - this.joystick.originX;
         const dy = pointer.y - this.joystick.originY;
         const dist = Math.hypot(dx, dy);
-        if (dist > 6) {
-          // Smooth proportional analog magnitude (0..1) beyond 6px deadzone up to 46px full throw
-          const mag = Math.min(1, (dist - 6) / 40);
+        if (dist > deadzone) {
+          const mag = Math.min(1, (dist - deadzone) / maxThrow);
           this.joystick.dx = (dx / dist) * mag;
           this.joystick.dy = (dy / dist) * mag;
         } else {
@@ -253,13 +262,15 @@ export class ArenaScene extends Phaser.Scene {
       this.bridge.attachScene(this);
     }
 
-    // Fit camera zoom immediately on frame 0 and respond smoothly to mobile viewport resizes/rotations
+    // Fit camera zoom immediately on frame 0 and respond smoothly to mobile/tablet viewport resizes
     const initCam = this.cameras.main;
-    initCam.setZoom(this._computeBaseScreenZoom(initCam.width, initCam.height));
+    const initDpr = this._getDpr();
+    initCam.setZoom(this._computeBaseScreenZoom(initCam.width / initDpr, initCam.height / initDpr) * initDpr);
     this._onScaleResize = (gameSize) => {
       if (!this.cameras?.main) return;
-      const w = Math.max(1, gameSize?.width || this.scale.width || window.innerWidth);
-      const h = Math.max(1, gameSize?.height || this.scale.height || window.innerHeight);
+      const dpr = this._getDpr();
+      const w = Math.max(1, gameSize?.width || this.scale.width || Math.round(window.innerWidth * dpr));
+      const h = Math.max(1, gameSize?.height || this.scale.height || Math.round(window.innerHeight * dpr));
       this.cameras.main.setSize(w, h);
     };
     this.scale.on('resize', this._onScaleResize);
@@ -280,17 +291,23 @@ export class ArenaScene extends Phaser.Scene {
     });
   }
 
-  _computeBaseScreenZoom(width, height) {
-    const w = Math.max(1, width || window.innerWidth || 800);
-    const h = Math.max(1, height || window.innerHeight || 600);
-    const isCompactViewport = w < 768 || h < 560;
-    if (isCompactViewport) {
-      // Maximize visible arena area on narrow portrait & compact landscape mobile screens
-      const fitZoomX = w / 780;
-      const fitZoomY = h / 720;
-      return Math.max(0.46, Math.min(0.92, Math.min(fitZoomX, fitZoomY)));
-    }
-    return Math.max(0.75, Math.min(1.0, Math.min(w / 1180, h / 760)));
+  _getDpr() {
+    return this.bridge?.getDpr?.() || (typeof window !== 'undefined' ? Math.min(2.5, Math.max(1, window.devicePixelRatio || 1)) : 1);
+  }
+
+  _getTextResolution() {
+    return Math.min(3, Math.max(2, Math.ceil(this._getDpr() * 1.5)));
+  }
+
+  _computeBaseScreenZoom(cssWidth, cssHeight) {
+    const w = Math.max(1, cssWidth || window.innerWidth || 800);
+    const h = Math.max(1, cssHeight || window.innerHeight || 600);
+    // Smooth continuous curve from mobile (375px) -> portrait/landscape tablet (600px–1024px) -> desktop (1180px+)
+    const tW = Math.max(0, Math.min(1, (w - 480) / (1024 - 480)));
+    const refW = 740 + tW * (1160 - 740);
+    const tH = Math.max(0, Math.min(1, (h - 480) / (760 - 480)));
+    const refH = 680 + tH * (760 - 680);
+    return Math.max(0.48, Math.min(1.0, Math.min(w / refW, h / refH)));
   }
 
   _isBoostPressed() {
@@ -563,13 +580,16 @@ export class ArenaScene extends Phaser.Scene {
     const vTop = wv.y - pad;
     const vBottom = wv.bottom + pad;
 
-    const isLandscapeCompact = cam.height < 520;
-    const baseScreenZoom = this._computeBaseScreenZoom(cam.width, cam.height);
-    const sizeZoomOnly = Math.max(0.5, cam.zoom / Math.max(0.46, baseScreenZoom));
-    const landscapeCap = isLandscapeCompact ? 0.85 : 1.0;
+    const dpr = this._getDpr();
+    const cssW = cam.width / dpr;
+    const cssH = cam.height / dpr;
+    const isLandscapeCompact = cssH < 520;
+    const baseScreenZoom = this._computeBaseScreenZoom(cssW, cssH);
+    const cssZoom = Math.max(0.4, cam.zoom / dpr);
+    const landscapeCap = isLandscapeCompact ? 0.92 : 1.0;
     this._zoomTextScale = Math.min(
-      1.32 * landscapeCap,
-      Math.max(0.78 * landscapeCap, (landscapeCap * 1.04) / Math.pow(sizeZoomOnly, 0.45))
+      1.85 * landscapeCap,
+      Math.max(0.95 * landscapeCap, (landscapeCap * 1.04) / Math.pow(cssZoom, 0.72))
     );
 
     const stamp = ++this.syncFrame;
@@ -604,25 +624,36 @@ export class ArenaScene extends Phaser.Scene {
 
       const pScale = lp?.alive ? Math.max(1, lp.scale || 1) : 1;
       const sizeZoomOut = Math.max(0.46, 1 / (1 + (pScale - 1) * 0.58));
-      const demoZoomBias = isDemo ? 0.94 : 1;
-      const targetZoom = Math.max(0.38, baseScreenZoom * sizeZoomOut * this.nitroZoomKick * this.killZoomPunch * demoZoomBias);
+      const demoZoomBias = isDemo ? 0.96 : 1;
+      const targetZoom = Math.max(0.38, baseScreenZoom * sizeZoomOut * this.nitroZoomKick * this.killZoomPunch * demoZoomBias) * dpr;
       if (Math.abs(cam.zoom - targetZoom) > 0.0015) {
         const zoomLerp = 1 - Math.exp(-5.5 * dt);
         cam.setZoom(Phaser.Math.Linear(cam.zoom, targetZoom, zoomLerp));
       }
+
+      let demoWorldOffsetY = 0;
+      if (isDemo) {
+        const topUiH = cssW < 640 ? 105 : 138;
+        const dockH = cssH < 480 ? 210 : cssH < 680 ? 285 : 338;
+        const openCenterY = topUiH + Math.max(72, cssH - topUiH - dockH) * 0.5;
+        const cssShiftUp = Phaser.Math.Clamp(cssH * 0.5 - openCenterY, 54, cssH * 0.23);
+        const curCssZoom = Math.max(0.35, cam.zoom / dpr);
+        demoWorldOffsetY = cssShiftUp / curCssZoom;
+      }
+
       if (lp?.alive) {
         this.spectateTargetId = null;
         this.camFocusX = localView.container.x;
-        this.camFocusY = localView.container.y;
+        this.camFocusY = localView.container.y + demoWorldOffsetY;
       } else {
         const killerView = this.spectateTargetId
           ? this.playerViews.get(this.spectateTargetId) || this.enemyViews.get(this.spectateTargetId)
           : null;
         const goalX = killerView ? killerView.container.x : localView.container.x;
-        const goalY = killerView ? killerView.container.y : localView.container.y;
+        const goalY = (killerView ? killerView.container.y : localView.container.y) + demoWorldOffsetY;
         if (this.camFocusX == null || this.camFocusY == null) {
           this.camFocusX = localView.container.x;
-          this.camFocusY = localView.container.y;
+          this.camFocusY = localView.container.y + demoWorldOffsetY;
         }
         const panLerp = 1 - Math.exp(-8.5 * dt);
         this.camFocusX = Phaser.Math.Linear(this.camFocusX, goalX, panLerp);
@@ -630,7 +661,7 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       cam.scrollX = (this.camFocusX ?? localView.container.x) - cam.width / 2;
-      cam.scrollY = (this.camFocusY ?? localView.container.y) - cam.height / 2;
+      cam.scrollY = (this.camFocusY ?? (localView.container.y + demoWorldOffsetY)) - cam.height / 2;
 
       if (this.shakeTrauma > 0) {
         const shake = this.shakeTrauma * this.shakeTrauma * 6;
@@ -903,26 +934,33 @@ export class ArenaScene extends Phaser.Scene {
         const botFaceIdx = p.isBot && !isLocalSpawn ? Math.floor(Math.random() * 28) : -1;
         const charTexKey = this._resolvePlayerTextureKey(p, id, localId, botFaceIdx);
         const body = this.add.image(0, 0, charTexKey);
+        body.setScale((p.scale || 1) * 0.5);
         const isKing = Boolean(p.isKing);
-        const nameTxt = this.add.text(0, -40, p.name || 'Warrior', {
+        const isFriend = !isLocalSpawn && !p.isBot;
+        const textRes = this._getTextResolution();
+        const nameColor = isLocalSpawn ? '#FDE047' : isKing ? '#FBBF24' : isFriend ? '#34D399' : '#F8FAFC';
+        const nameTxt = this.add.text(0, -56, p.name || 'Warrior', {
           fontFamily: 'Fredoka, Nunito, sans-serif',
-          fontSize: '12px',
+          fontSize: '16px',
           fontStyle: 'bold',
-          color: id === localId ? '#FDE047' : isKing ? '#FBBF24' : '#FFFDF7',
-          stroke: '#101521',
-          strokeThickness: 4,
+          color: nameColor,
+          stroke: '#0B101B',
+          strokeThickness: 5,
+          resolution: textRes,
+          shadow: { offsetX: 0, offsetY: 2, color: '#090D16', blur: 3, stroke: true, fill: true },
         }).setOrigin(0.5);
-        const crown = this.add.image(0, -60, 'boss_crown');
-        crown.setScale(0.85);
+        const crown = this.add.image(0, -78, 'boss_crown');
+        crown.setScale(0.92);
         crown.setVisible(isKing);
-        const badgeColor = id === localId ? '#FDE047' : isKing ? '#FBBF24' : '#38BDF8';
-        const lvlBadge = this.add.text(0, 38, `Lv.${p.level || 1}`, {
+        const badgeColor = isLocalSpawn ? '#FDE047' : isKing ? '#FBBF24' : isFriend ? '#67E8F9' : '#38BDF8';
+        const lvlBadge = this.add.text(0, 42, `Lv.${p.level || 1}`, {
           fontFamily: 'Fredoka, Nunito, sans-serif',
-          fontSize: '12.5px',
+          fontSize: '14px',
           fontStyle: 'bold',
           color: badgeColor,
-          stroke: '#101521',
-          strokeThickness: 4,
+          stroke: '#0B101B',
+          strokeThickness: 4.5,
+          resolution: textRes,
         }).setOrigin(0.5);
 
         const shieldRing = this.add.image(0, 0, 'fx_shield_ring');
@@ -947,7 +985,7 @@ export class ArenaScene extends Phaser.Scene {
           crown,
           nameTxt,
           lvlBadge,
-          lvlBaseY: 38,
+          lvlBaseY: 42,
           lvlPhase: Math.random() * TWO_PI,
           swords: [],
           orbitAngle: p.orbitAngle || 0,
@@ -956,9 +994,11 @@ export class ArenaScene extends Phaser.Scene {
           lastSwordCount: p.swordCount,
           lastBadgeColor: badgeColor,
           lastSkinKey: '',
-          lastScale: 1,
+          lastScale: p.scale || 1,
           lastIsKing: isKing,
+          lastIsBot: Boolean(p.isBot),
           lastName: p.name || 'Warrior',
+          lastSwordRange: p.swordRange || 46,
           lastVfxThemeId: '',
           lastServerX: p.x,
           lastServerY: p.y,
@@ -1110,25 +1150,30 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       const pScale = p.scale || 1;
+      const sRange = p.swordRange || 46;
       const zoomTextScale = this._zoomTextScale;
       const labelMult = Math.max(1, 1 + (pScale - 1) * 0.72);
       if (Math.abs(view.lastScale - pScale) > 0.002) {
         view.lastScale = pScale;
-        view.body.setScale(pScale);
+        view.body.setScale(pScale * 0.5);
       }
       if (
         Math.abs((view.lastLabelMult ?? -1) - labelMult) > 0.002 ||
-        Math.abs((view.lastZoomTextScale ?? -1) - zoomTextScale) > 0.002
+        Math.abs((view.lastZoomTextScale ?? -1) - zoomTextScale) > 0.002 ||
+        Math.abs((view.lastSwordRange ?? -1) - sRange) > 2
       ) {
         view.lastLabelMult = labelMult;
         view.lastZoomTextScale = zoomTextScale;
-        view.nameTxt.setY(-40 * labelMult - (zoomTextScale - 1) * 14);
-        view.crown?.setY(-60 * labelMult - (zoomTextScale - 1) * 20);
-        view.lvlBaseY = 38 * labelMult + (zoomTextScale - 1) * 12;
+        view.lastSwordRange = sRange;
+        const topClear = Math.max(52 * labelMult, sRange * 0.78 + 20);
+        const botClear = Math.max(42 * labelMult, sRange * 0.65 + 14);
+        view.nameTxt.setY(-topClear - (zoomTextScale - 1) * 14);
+        view.crown?.setY(-topClear - 22 - (zoomTextScale - 1) * 20);
+        view.lvlBaseY = botClear + (zoomTextScale - 1) * 12;
         view.nameTxt.setScale(zoomTextScale);
         view.lvlBadge.setScale(zoomTextScale);
       }
-      view.lvlBadge.y = (view.lvlBaseY ?? 38) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
+      view.lvlBadge.y = (view.lvlBaseY ?? 42) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
 
       const isProtected = (p.spawnProtectTimer || 0) > 0 || p.invulnTimer > 0.35;
       const targetAlpha = isProtected ? 0.68 + 0.18 * Math.sin(now * 0.02) : 1;
@@ -1137,16 +1182,20 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       const isKing = Boolean(p.isKing);
-      if (view.lastIsKing !== isKing) {
+      const isBot = Boolean(p.isBot);
+      const isFriend = !isLocal && !isBot;
+      if (view.lastIsKing !== isKing || view.lastIsBot !== isBot) {
         view.lastIsKing = isKing;
+        view.lastIsBot = isBot;
         view.crown?.setVisible(isKing);
-        view.nameTxt.setColor(isLocal ? '#FDE047' : isKing ? '#FBBF24' : '#FFFFFF');
+        view.nameTxt.setColor(isLocal ? '#FDE047' : isKing ? '#FBBF24' : isFriend ? '#34D399' : '#F8FAFC');
       }
 
-      const nextName = p.name || 'Warrior';
+      const nextName = (p.name && String(p.name).trim()) || 'Warrior';
       if (view.lastName !== nextName) {
         view.lastName = nextName;
         view.nameTxt.setText(nextName);
+        view.container.bringToTop(view.nameTxt);
       }
 
       if (!view.wasAlive && p.alive && p.isBot && !isLocal) {
@@ -1172,19 +1221,19 @@ export class ArenaScene extends Phaser.Scene {
       if (view.hitFlashTimer > 0) {
         view.hitFlashTimer = Math.max(0, view.hitFlashTimer - dt);
         view.body.setTint(0xfca5a5);
-        view.body.setScale(pScale * (1 + (view.hitFlashTimer / 0.14) * 0.18));
+        view.body.setScale(pScale * 0.5 * (1 + (view.hitFlashTimer / 0.14) * 0.18));
         view.hadHitFlash = true;
       } else if (view.hadHitFlash) {
         view.hadHitFlash = false;
         view.body.clearTint();
-        view.body.setScale(pScale);
+        view.body.setScale(pScale * 0.5);
       }
 
       if (view.lastLevel !== p.level) {
         view.lastLevel = p.level;
         view.lvlBadge.setText(`Lv.${p.level || 1}`);
       }
-      const nextBadgeColor = isLocal ? '#FDE047' : isKing ? '#FBBF24' : '#38BDF8';
+      const nextBadgeColor = isLocal ? '#FDE047' : isKing ? '#FBBF24' : isFriend ? '#67E8F9' : '#38BDF8';
       if (view.lastBadgeColor !== nextBadgeColor) {
         view.lastBadgeColor = nextBadgeColor;
         view.lvlBadge.setColor(nextBadgeColor);
@@ -1360,7 +1409,7 @@ export class ArenaScene extends Phaser.Scene {
             view.container.x,
             view.container.y,
             view.charTexKey,
-            pScale,
+            pScale * 0.5,
             isPotion && !isNitro ? 0x34d399 : vfxTheme.primaryHex,
             0.28
           );
@@ -1452,32 +1501,35 @@ export class ArenaScene extends Phaser.Scene {
         const botFaceIdx = Math.floor(Math.random() * 28);
         const tex = this._resolveEnemyTextureKey(e, botFaceIdx);
         const body = this.add.image(0, 0, tex);
-        body.setScale(e.scale || 1);
+        body.setScale((e.scale || 1) * 0.5);
 
         const eSwords = Math.max(0, e.swordCount ?? 1);
         const badgeColor = eSwords < localSwordCount ? '#4ADE80' : eSwords === localSwordCount ? '#FBBF24' : '#FB7185';
         const isKing = Boolean(e.isKing);
         const enemyName = e.name || 'Guard';
-        const nameTxt = this.add.text(0, e.isBoss ? -52 : -40, enemyName, {
+        const eTextRes = this._getTextResolution();
+        const nameTxt = this.add.text(0, e.isBoss ? -62 : -50, enemyName, {
           fontFamily: 'Fredoka, Nunito, sans-serif',
-          fontSize: e.isBoss ? '13.5px' : '11.5px',
+          fontSize: e.isBoss ? '17px' : '14.5px',
           fontStyle: 'bold',
           color: isKing || e.isBoss ? '#FBBF24' : '#FCA5A5',
-          stroke: '#101521',
-          strokeThickness: 4,
+          stroke: '#0B101B',
+          strokeThickness: 4.5,
+          resolution: eTextRes,
         }).setOrigin(0.5);
 
-        const baseLvlY = e.isBoss ? 50 : 38;
+        const baseLvlY = e.isBoss ? 54 : 42;
         const lvlBadge = this.add.text(0, baseLvlY, `Lv.${Math.max(1, eSwords)}`, {
           fontFamily: 'Fredoka, Nunito, sans-serif',
-          fontSize: e.isBoss ? '13.5px' : '12px',
+          fontSize: e.isBoss ? '16px' : '14px',
           fontStyle: 'bold',
           color: badgeColor,
-          stroke: '#101521',
-          strokeThickness: 4,
+          stroke: '#0B101B',
+          strokeThickness: 4.5,
+          resolution: eTextRes,
         }).setOrigin(0.5);
 
-        const crown = this.add.image(0, -68, 'boss_crown');
+        const crown = this.add.image(0, -78, 'boss_crown');
         crown.setScale(e.isBoss ? 1.1 : 0.9);
         crown.setVisible(isKing);
 
@@ -1556,7 +1608,7 @@ export class ArenaScene extends Phaser.Scene {
       const eLabelMult = Math.max(1, 1 + (eScale - 1) * 0.72);
       if (Math.abs(view.lastScale - eScale) > 0.002) {
         view.lastScale = eScale;
-        view.body.setScale(eScale);
+        view.body.setScale(eScale * 0.5);
       }
       if (
         Math.abs((view.lastLabelMult ?? -1) - eLabelMult) > 0.002 ||
@@ -1564,13 +1616,13 @@ export class ArenaScene extends Phaser.Scene {
       ) {
         view.lastLabelMult = eLabelMult;
         view.lastZoomTextScale = eZoomTextScale;
-        view.nameTxt.setY((e.isBoss ? -52 : -40) * eLabelMult - (eZoomTextScale - 1) * 14);
-        view.crown?.setY(-68 * eLabelMult - (eZoomTextScale - 1) * 20);
-        view.lvlBaseY = (e.isBoss ? 50 : 38) * eLabelMult + (eZoomTextScale - 1) * 12;
+        view.nameTxt.setY((e.isBoss ? -62 : -50) * eLabelMult - (eZoomTextScale - 1) * 14);
+        view.crown?.setY(-78 * eLabelMult - (eZoomTextScale - 1) * 20);
+        view.lvlBaseY = (e.isBoss ? 54 : 42) * eLabelMult + (eZoomTextScale - 1) * 12;
         view.nameTxt.setScale(eZoomTextScale);
         view.lvlBadge.setScale(eZoomTextScale);
       }
-      view.lvlBadge.y = (view.lvlBaseY ?? (e.isBoss ? 50 : 38)) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
+      view.lvlBadge.y = (view.lvlBaseY ?? (e.isBoss ? 54 : 42)) + Math.sin(now * 0.0042 + (view.lvlPhase || 0)) * 2.5;
 
       const burning = Boolean(e.burning);
       if (view.lastBurning !== burning) {
@@ -1605,13 +1657,13 @@ export class ArenaScene extends Phaser.Scene {
       if (view.hitFlashTimer > 0) {
         view.hitFlashTimer = Math.max(0, view.hitFlashTimer - dt);
         view.body.setTint(0xfef08a);
-        view.body.setScale(eScale * (1 + (view.hitFlashTimer / 0.13) * 0.2));
+        view.body.setScale(eScale * 0.5 * (1 + (view.hitFlashTimer / 0.13) * 0.2));
         view.hadHitFlash = true;
       } else if (view.hadHitFlash) {
         view.hadHitFlash = false;
         if (burning) view.body.setTint(0xf97316);
         else view.body.clearTint();
-        view.body.setScale(eScale);
+        view.body.setScale(eScale * 0.5);
       }
       if (view.lastSwordCount !== eSwords) {
         view.lastSwordCount = eSwords;
@@ -1709,7 +1761,7 @@ export class ArenaScene extends Phaser.Scene {
         const img = this.add.image(o.x, o.y, tex);
         const isPowerup = o.kind === 'shield' || o.kind === 'speed_potion';
         img.setDepth(isPowerup ? 26 : o.kind === 'sword' ? 24 : 20);
-        img.setScale(isPowerup ? 0.54 : o.kind === 'sword' ? 0.56 : 0.68);
+        img.setScale(isPowerup ? 0.54 : o.kind === 'sword' ? 0.56 : 0.453);
         item = { img, stamp, kind: o.kind };
         this.orbViews.set(id, item);
       }
@@ -1743,7 +1795,7 @@ export class ArenaScene extends Phaser.Scene {
         item.img.setScale(0.56 + Math.sin(swordPulseBase + phase) * 0.035);
         item.img.rotation = item.kind === 'speed_potion' ? Math.sin(bobBase * 0.8 + o.x * 0.01) * 0.06 : 0;
       } else {
-        item.img.setScale(0.68 + Math.sin(swordPulseBase + phase * 1.5) * 0.04);
+        item.img.setScale(0.453 + Math.sin(swordPulseBase + phase * 1.5) * 0.028);
       }
     });
 
@@ -2035,15 +2087,16 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
 
+    const dpr = this._getDpr();
     const originX = localView.container.x;
     const originY = localView.container.y;
-    const camZoom = Math.max(0.40, this.cameras.main.zoom || 1);
-    const invZoom = Math.min(1.85, 1 / camZoom);
+    const cssZoom = Math.max(0.4, (this.cameras.main.zoom || 1) / dpr);
+    const invZoom = Math.min(1.85, 1 / cssZoom);
     const wv = this.cameras.main.worldView;
     const myLevel = lp.level || 1;
     const mySwords = lp.swordCount || 0;
-    const maxThreatRange = Math.max(1500, Math.round(980 / camZoom));
-    const maxSearchRange = Math.max(2600, Math.round(1450 / camZoom));
+    const maxThreatRange = Math.max(1500, Math.round(980 / cssZoom));
+    const maxSearchRange = Math.max(2600, Math.round(1450 / cssZoom));
     const offscreenDist = Math.max(360, Math.min(wv.width, wv.height) * 0.44);
     const minRange = Math.max(125, (lp.swordRange || 46) + 45);
     const threats = [];
@@ -2105,15 +2158,17 @@ export class ArenaScene extends Phaser.Scene {
     const baseRadius = Math.max(selfClearance, Math.min(440, Math.min(wv.width, wv.height) * 0.32));
     const pulse = 0.78 + 0.22 * Math.sin(timeMs * 0.008);
     const arrowScale = 1 + (invZoom - 1) * 0.65;
+    const tRes = this._getTextResolution();
 
     while (this.threatLabels.length < showCount) {
       const t = this.add.text(0, 0, '', {
         fontFamily: 'Fredoka, Nunito, sans-serif',
-        fontSize: '11px',
+        fontSize: '14px',
         fontStyle: 'bold',
         color: '#FEF08A',
-        stroke: '#101521',
-        strokeThickness: 3.5,
+        stroke: '#0B101B',
+        strokeThickness: 4,
+        resolution: tRes,
       }).setOrigin(0.5);
       t.setDepth(96);
       this.threatLabels.push(t);
@@ -2147,28 +2202,36 @@ export class ArenaScene extends Phaser.Scene {
       const lbl = this.threatLabels[i];
       lbl.setVisible(true);
       lbl.setScale(arrowScale * sz);
-      lbl.setPosition(originX + Math.cos(ang) * (r - 20 * arrowScale * sz), originY + Math.sin(ang) * (r - 20 * arrowScale * sz));
+      lbl.setPosition(originX + Math.cos(ang) * (r - 22 * arrowScale * sz), originY + Math.sin(ang) * (r - 22 * arrowScale * sz));
       lbl.setText(`Lv.${th.lvl}`);
       lbl.setColor(th.isKing ? '#FDE047' : th.isSearch ? '#7DD3FC' : '#FDA4AF');
     }
   }
 
   _getRightThumbAnchor(cam) {
-    const w = cam?.width || window.innerWidth || 800;
-    const h = cam?.height || window.innerHeight || 600;
-    const isShort = h < 520;
-    const padRadius = isShort ? 44 : 50;
-    const marginX = isShort ? Math.min(104, Math.max(76, w * 0.105)) : Math.min(96, Math.max(72, w * 0.14));
-    const marginY = isShort ? Math.min(80, Math.max(62, h * 0.18)) : Math.min(102, Math.max(78, h * 0.13));
+    const dpr = this._getDpr();
+    const cssW = (cam?.width || window.innerWidth || 800) / dpr;
+    const cssH = (cam?.height || window.innerHeight || 600) / dpr;
+    const isShort = cssH < 540;
+    const isTablet = cssW >= 640 && cssH >= 540;
+    const padRadiusCss = isShort ? 44 : isTablet ? 56 : 50;
+    // Ergonomic bottom-right placement mirrored to bottom-left Nitro control
+    const marginXCss = padRadiusCss + (isShort ? 26 : isTablet ? 32 : 24);
+    const marginYCss = padRadiusCss + (isShort ? 22 : isTablet ? 30 : 26);
     return {
-      anchorX: w - marginX,
-      anchorY: h - marginY,
-      padRadius,
+      anchorX: (cssW - marginXCss) * dpr,
+      anchorY: (cssH - marginYCss) * dpr,
+      padRadius: padRadiusCss * dpr,
+      dpr,
     };
   }
 
   _renderJoystick(localAlive = true) {
-    const showTouchIdle = localAlive && (this._isTouchDevice || this._seenTouch);
+    const dpr = this._getDpr();
+    const cam = this.cameras.main;
+    const cssW = (cam?.width || window.innerWidth || 800) / dpr;
+    const coarsePointer = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    const showTouchIdle = localAlive && (this._isTouchDevice || this._seenTouch || coarsePointer || cssW <= 1180);
     if (!this.joystick.active && !showTouchIdle) {
       if (!this.joyCleared) {
         this.joyGraphics.clear();
@@ -2180,41 +2243,44 @@ export class ArenaScene extends Phaser.Scene {
     this.joyCleared = false;
     this.joyGraphics.clear();
 
+    const { anchorX, anchorY, padRadius } = this._getRightThumbAnchor(cam);
+    const knobRadius = Math.max(18 * dpr, padRadius * 0.38);
+    const maxThrow = Math.max(24 * dpr, padRadius - 10 * dpr);
+
     if (this.joystick.active) {
       const { originX, originY, dx, dy } = this.joystick;
-      this.joyGraphics.fillStyle(0xffffff, 0.06);
-      this.joyGraphics.fillCircle(originX, originY, 48);
-      this.joyGraphics.lineStyle(2, 0xf97316, 0.52);
-      this.joyGraphics.strokeCircle(originX, originY, 48);
+      this.joyGraphics.fillStyle(0x0b0f17, 0.24);
+      this.joyGraphics.fillCircle(originX, originY, padRadius);
+      this.joyGraphics.lineStyle(2.4 * dpr, 0xff8a1e, 0.72);
+      this.joyGraphics.strokeCircle(originX, originY, padRadius);
 
-      const knobX = originX + dx * 40;
-      const knobY = originY + dy * 40;
-      this.joyGraphics.fillStyle(0xf97316, 0.58);
-      this.joyGraphics.fillCircle(knobX, knobY, 20);
-      this.joyGraphics.lineStyle(1.5, 0xffffff, 0.42);
-      this.joyGraphics.strokeCircle(knobX, knobY, 20);
+      const knobX = originX + dx * maxThrow;
+      const knobY = originY + dy * maxThrow;
+      this.joyGraphics.fillStyle(0xff8a1e, 0.78);
+      this.joyGraphics.fillCircle(knobX, knobY, knobRadius);
+      this.joyGraphics.lineStyle(2 * dpr, 0xfffdf7, 0.68);
+      this.joyGraphics.strokeCircle(knobX, knobY, knobRadius);
       return;
     }
 
-    // Idle translucent right-thumb movement pad on phone/touchscreens
-    const { anchorX, anchorY, padRadius } = this._getRightThumbAnchor(this.cameras.main);
-    this.joyGraphics.fillStyle(0xffffff, 0.04);
+    // Idle translucent bottom-right thumb movement scroller for phone & tablet screens
+    this.joyGraphics.fillStyle(0x0b0f17, 0.18);
     this.joyGraphics.fillCircle(anchorX, anchorY, padRadius);
-    this.joyGraphics.lineStyle(1.75, 0xffffff, 0.24);
+    this.joyGraphics.lineStyle(2 * dpr, 0xffffff, 0.36);
     this.joyGraphics.strokeCircle(anchorX, anchorY, padRadius);
 
-    // Subtle directional guide dots inside the transparent pad
-    const tickR = padRadius - 10;
-    this.joyGraphics.fillStyle(0xffffff, 0.24);
-    this.joyGraphics.fillCircle(anchorX, anchorY - tickR, 2);
-    this.joyGraphics.fillCircle(anchorX, anchorY + tickR, 2);
-    this.joyGraphics.fillCircle(anchorX - tickR, anchorY, 2);
-    this.joyGraphics.fillCircle(anchorX + tickR, anchorY, 2);
+    const tickR = padRadius - 11 * dpr;
+    const tickSize = 2.6 * dpr;
+    this.joyGraphics.fillStyle(0xffffff, 0.45);
+    this.joyGraphics.fillCircle(anchorX, anchorY - tickR, tickSize);
+    this.joyGraphics.fillCircle(anchorX, anchorY + tickR, tickSize);
+    this.joyGraphics.fillCircle(anchorX - tickR, anchorY, tickSize);
+    this.joyGraphics.fillCircle(anchorX + tickR, anchorY, tickSize);
 
-    this.joyGraphics.fillStyle(0xf97316, 0.24);
-    this.joyGraphics.fillCircle(anchorX, anchorY, 18);
-    this.joyGraphics.lineStyle(1.5, 0xfdba74, 0.36);
-    this.joyGraphics.strokeCircle(anchorX, anchorY, 18);
+    this.joyGraphics.fillStyle(0xff8a1e, 0.36);
+    this.joyGraphics.fillCircle(anchorX, anchorY, knobRadius);
+    this.joyGraphics.lineStyle(1.8 * dpr, 0xfdba74, 0.58);
+    this.joyGraphics.strokeCircle(anchorX, anchorY, knobRadius);
   }
 
   _updateAmbientMotes(dt, wv) {
@@ -2275,10 +2341,10 @@ export class ArenaScene extends Phaser.Scene {
         if (this.textures.exists(key)) {
           this.textures.remove(key);
         }
-        const tex = this.textures.createCanvas(key, 64, 64);
+        const tex = this.textures.createCanvas(key, 128, 128);
         const ctx = tex.getContext();
-        ctx.clearRect(0, 0, 64, 64);
-        ctx.drawImage(canvases[i], 0, 0, 64, 64);
+        ctx.clearRect(0, 0, 128, 128);
+        ctx.drawImage(canvases[i], 0, 0, 128, 128);
         tex.refresh();
         if (Phaser.Textures?.FilterMode?.LINEAR !== undefined) {
           tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
@@ -2355,6 +2421,7 @@ export class ArenaScene extends Phaser.Scene {
         color: '#EF4444',
         stroke: '#101521',
         strokeThickness: 4,
+        resolution: this._getTextResolution(),
       })
       .setOrigin(0.5);
 
@@ -2458,17 +2525,17 @@ export class ArenaScene extends Phaser.Scene {
     img.onload = () => {
       if (!this.sys || this.sys.isDestroyed || token !== this._customFaceToken) return;
       let tex = this.textures.exists('char_custom_local') ? this.textures.get('char_custom_local') : null;
-      if (!tex || typeof tex.getContext !== 'function') {
+      if (!tex || typeof tex.getContext !== 'function' || tex.width !== 128) {
         if (tex) this.textures.remove('char_custom_local');
-        tex = this.textures.createCanvas('char_custom_local', 64, 64);
+        tex = this.textures.createCanvas('char_custom_local', 128, 128);
       }
       const ctx = tex.getContext();
-      ctx.clearRect(0, 0, 64, 64);
+      ctx.clearRect(0, 0, 128, 128);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
       ctx.beginPath();
-      ctx.ellipse(32, 52, 20, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(64, 104, 40, 16, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.drawImage(img, 5, 3, 54, 54);
+      ctx.drawImage(img, 10, 6, 108, 108);
       tex.refresh();
       if (Phaser.Textures?.FilterMode?.LINEAR !== undefined) {
         tex.setFilter(Phaser.Textures.FilterMode.LINEAR);

@@ -58,12 +58,12 @@ function refreshCustomFaceTexture(scene) {
   if (scene.textures.exists('raw_char_custom_local')) {
     const customImg = scene.textures.get('raw_char_custom_local').getSourceImage();
     if (customImg) {
-      makeSmoothCanvas(scene, 'char_custom_local', 64, 64, (ctx) => {
+      makeSmoothCanvas(scene, 'char_custom_local', 128, 128, (ctx) => {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
         ctx.beginPath();
-        ctx.ellipse(32, 52, 20, 8, 0, 0, Math.PI * 2);
+        ctx.ellipse(64, 104, 40, 16, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.drawImage(customImg, 5, 3, 54, 54);
+        ctx.drawImage(customImg, 10, 6, 108, 108);
       });
     }
   }
@@ -163,8 +163,8 @@ export function generateGameTextures(scene) {
       ctx.stroke();
     });
   };
-  makeCoinTexture('orb_coin', 64, false);
-  makeCoinTexture('orb_coin_large', 64, true);
+  makeCoinTexture('orb_coin', 96, false);
+  makeCoinTexture('orb_coin_large', 96, true);
 
   const makeOrb = (key, fill, rim) => {
     const g = scene.make.graphics({ x: 0, y: 0, add: false });
@@ -750,60 +750,75 @@ export function generateGameTextures(scene) {
     });
   }
 
-  // 4. Characters (64x64 top-down cartoon fantasy heroes / custom sprites)
+  // 4. Characters (128x128 HD top-down cartoon fantasy heroes / custom sprites)
   for (const ch of CHARACTERS) {
     const rawKey = `raw_char_${ch.id}`;
     if (ch.sprite && scene.textures.exists(rawKey)) {
       const sourceImg = scene.textures.get(rawKey).getSourceImage();
       if (sourceImg) {
-        makeSmoothCanvas(scene, `char_${ch.id}`, 64, 64, (ctx) => {
+        makeSmoothCanvas(scene, `char_${ch.id}`, 128, 128, (ctx) => {
           ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
           ctx.beginPath();
-          ctx.ellipse(32, 52, 20, 8, 0, 0, Math.PI * 2);
+          ctx.ellipse(64, 104, 40, 16, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.drawImage(sourceImg, 5, 3, 54, 54);
+          ctx.drawImage(sourceImg, 10, 6, 108, 108);
         });
         continue;
       }
     }
 
-    const g = scene.make.graphics({ x: 0, y: 0, add: false });
-    // Shadow
-    g.fillStyle(0x000000, 0.35);
-    g.fillEllipse(32, 42, 42, 26);
+    makeSmoothCanvas(scene, `char_${ch.id}`, 128, 128, (ctx) => {
+      ctx.scale(2, 2);
+      // Shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(32, 42, 21, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Cape
-    g.lineStyle(2.5, 0x090d16, 1);
-    g.fillStyle(ch.primaryColor, 1);
-    g.fillRoundedRect(16, 30, 32, 24, 8);
-    g.strokeRoundedRect(16, 30, 32, 24, 8);
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 2.5;
 
-    // Pauldrons (shoulders)
-    g.fillStyle(ch.secondaryColor, 1);
-    g.fillCircle(16, 30, 10);
-    g.strokeCircle(16, 30, 10);
-    g.fillCircle(48, 30, 10);
-    g.strokeCircle(48, 30, 10);
+      // Cape
+      ctx.fillStyle = hexCss(ch.primaryColor);
+      roundRectPath(ctx, 16, 30, 32, 24, 8);
+      ctx.fill();
+      ctx.stroke();
 
-    // Torso / Chestplate
-    g.fillStyle(ch.primaryColor, 1);
-    g.fillCircle(32, 32, 15);
-    g.strokeCircle(32, 32, 15);
+      // Pauldrons
+      ctx.fillStyle = hexCss(ch.secondaryColor);
+      ctx.beginPath();
+      ctx.arc(16, 30, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(48, 30, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    // Helmet / Head
-    g.fillStyle(ch.secondaryColor, 1);
-    g.fillCircle(32, 24, 13);
-    g.strokeCircle(32, 24, 13);
+      // Torso / Chestplate
+      ctx.fillStyle = hexCss(ch.primaryColor);
+      ctx.beginPath();
+      ctx.arc(32, 32, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    // Glowing Visor / Eyes
-    g.fillStyle(0x0f172a, 1);
-    g.fillRoundedRect(23, 21, 18, 7, 3);
-    g.fillStyle(ch.visorColor, 1);
-    g.fillCircle(27, 24.5, 2.3);
-    g.fillCircle(37, 24.5, 2.3);
+      // Helmet / Head
+      ctx.fillStyle = hexCss(ch.secondaryColor);
+      ctx.beginPath();
+      ctx.arc(32, 24, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    g.generateTexture(`char_${ch.id}`, 64, 64);
-    g.destroy();
+      // Glowing Visor / Eyes
+      ctx.fillStyle = '#0f172a';
+      roundRectPath(ctx, 23, 21, 18, 7, 3);
+      ctx.fill();
+      ctx.fillStyle = hexCss(ch.visorColor);
+      ctx.beginPath();
+      ctx.arc(27, 24.5, 2.3, 0, Math.PI * 2);
+      ctx.arc(37, 24.5, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    });
   }
 
   // 5. Sword Skins handled in refreshSwordTextures(scene) above

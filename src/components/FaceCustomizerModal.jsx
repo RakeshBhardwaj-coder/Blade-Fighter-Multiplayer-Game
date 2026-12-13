@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { CoinTreasuryBadge, GoldCoinIcon } from './CoinUI.jsx';
+import { computePurchaseProgressionXp } from '../data/ProgressionSystem.js';
 import {
   DEFAULT_CUSTOM_FACE_CONFIG,
   EYE_SHEET_SPEC,
@@ -206,35 +207,35 @@ export default function FaceCustomizerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 [@media(max-height:520px)]:p-2">
+    <div className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 md:p-5 [@media(max-height:520px)]:p-2">
       <div className="cartoon-panel animate-cartoon-pop w-full max-w-4xl max-h-[92dvh] rounded-3xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 [@media(max-height:520px)]:py-2 border-b-[3px] border-[#101521] bg-[#243354] shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#FF8A1E] flex items-center justify-center text-[#FFFDF7] shrink-0">
-              <Smile className="w-5 h-5" />
+        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 [@media(max-height:660px)]:py-2 border-b-[3px] border-[#101521] bg-[#243354] shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <div className="cartoon-btn-sm w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#FF8A1E] flex items-center justify-center text-[#FFFDF7] shrink-0">
+              <Smile className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FFFDF7] leading-tight comic-stroke-sm truncate">
+            <h2 className="font-display text-lg sm:text-2xl font-bold text-[#FFFDF7] leading-tight comic-stroke-sm truncate">
               Customize
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <div
-              className="cartoon-card h-9 px-3 rounded-2xl !bg-[#1A2942] flex items-center gap-1.5 text-xs font-extrabold"
+              className="cartoon-card h-9 px-2.5 sm:px-3 rounded-2xl !bg-[#1A2942] flex items-center gap-1.5 text-xs font-extrabold"
               title="Total coin value of all purchased customizations"
             >
               <ShoppingBag className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
-              <span className="text-slate-300 hidden sm:inline">Total Value:</span>
+              <span className="text-slate-300 hidden md:inline">Total Value:</span>
               <GoldCoinIcon className="w-4 h-4 shrink-0" />
-              <span className="font-mono-num text-[#FFD426]">{totalCustomizationValue.toLocaleString()} Coins</span>
+              <span className="font-mono-num text-[#FFD426]">{totalCustomizationValue.toLocaleString()}</span>
             </div>
             <CoinTreasuryBadge coins={profile?.coins || 0} size="sm" />
             <button
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] flex items-center justify-center cursor-pointer shrink-0"
+              className="cartoon-btn-sm w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -242,7 +243,7 @@ export default function FaceCustomizerModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto custom-scroll p-4 sm:p-5">
+        <div className="flex-1 overflow-y-auto custom-scroll p-3.5 sm:p-4 md:p-5 [@media(max-height:660px)]:p-3.5">
           {(hasAdblock || adNotice) && (
             <div className="cartoon-card !bg-[#4A3012] mb-3 px-3 py-2 rounded-2xl text-xs text-amber-200 font-bold flex items-center gap-2">
               <Tv className="w-4 h-4 shrink-0" />
@@ -250,13 +251,13 @@ export default function FaceCustomizerModal({
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-4 md:gap-5">
             {/* Left Column: Preview, Shuffle, Swatches, Eye Size, Total Checkout / Equip */}
             <div className="md:col-span-5 flex flex-col gap-3">
-              <div className="cartoon-card rounded-3xl p-4 flex flex-col items-center gap-3">
+              <div className="cartoon-card rounded-3xl p-3.5 sm:p-4 flex flex-col items-center gap-3">
                 {/* Checkered transparent preview canvas */}
                 <div
-                  className="cartoon-well relative w-36 h-36 rounded-3xl flex items-center justify-center overflow-hidden"
+                  className="cartoon-well relative w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36 [@media(max-height:660px)]:w-28 [@media(max-height:660px)]:h-28 rounded-3xl flex items-center justify-center overflow-hidden"
                   style={{
                     backgroundImage:
                       'linear-gradient(45deg, #1E2942 25%, transparent 25%), linear-gradient(-45deg, #1E2942 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1E2942 75%), linear-gradient(-45deg, transparent 75%, #1E2942 75%)',
@@ -359,10 +360,15 @@ export default function FaceCustomizerModal({
                     ))}
                     <div className="pt-1.5 border-t-2 border-[#101521] flex items-center justify-between text-base font-extrabold text-[#FFFDF7]">
                       <span>Total</span>
-                      <span className="inline-flex items-center gap-1.5 font-mono-num text-[#34D399]">
-                        <GoldCoinIcon className="w-4 h-4 shrink-0" />
-                        <span>{totalPurchasePrice} Coins</span>
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono-num font-black text-[#38BDF8]">
+                          +{computePurchaseProgressionXp(totalPurchasePrice)} XP
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 font-mono-num text-[#34D399]">
+                          <GoldCoinIcon className="w-4 h-4 shrink-0" />
+                          <span>{totalPurchasePrice} Coins</span>
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -375,7 +381,7 @@ export default function FaceCustomizerModal({
                     <GoldCoinIcon className="w-4 h-4 shrink-0" />
                     <span>
                       {canAfford
-                        ? `Buy · ${totalPurchasePrice} Coins`
+                        ? `Buy · ${totalPurchasePrice} Coins (+${computePurchaseProgressionXp(totalPurchasePrice)} XP)`
                         : `Need ${totalPurchasePrice} Coins`}
                     </span>
                   </button>
@@ -429,7 +435,7 @@ export default function FaceCustomizerModal({
                       type="button"
                       aria-label={t.label}
                       onClick={() => setActiveTab(t.id)}
-                      className={`flex-1 py-2 px-2.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1.5 text-xs font-bold ${
+                      className={`flex-1 py-2 px-1.5 sm:px-2.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1 sm:gap-1.5 text-xs font-bold whitespace-nowrap min-w-0 ${
                         activeTab === t.id
                           ? 'cartoon-btn-sm bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]'
                           : 'text-slate-300 hover:text-white'
@@ -449,7 +455,7 @@ export default function FaceCustomizerModal({
               </div>
 
               {/* Visual Sprite Grid */}
-              <div className="cartoon-well rounded-2xl p-2.5 max-h-[430px] overflow-y-auto custom-scroll">
+              <div className="cartoon-well rounded-2xl p-2.5 max-h-[300px] sm:max-h-[340px] md:max-h-[min(430px,52dvh)] overflow-y-auto custom-scroll">
                 {loading || !activeSheet ? (
                   <div className="py-16 flex items-center justify-center">
                     <div className="w-7 h-7 rounded-full border-2 border-[#FF8A1E] border-t-transparent animate-spin" />
@@ -457,7 +463,7 @@ export default function FaceCustomizerModal({
                 ) : (
                   <div
                     className={`grid gap-2 ${
-                      activeTab === 'faces' ? 'grid-cols-5 sm:grid-cols-7' : 'grid-cols-4 sm:grid-cols-5'
+                      activeTab === 'faces' ? 'grid-cols-5 sm:grid-cols-6 md:grid-cols-5 lg:grid-cols-7' : 'grid-cols-4 sm:grid-cols-5 md:grid-cols-4 lg:grid-cols-5'
                     }`}
                   >
                     {activeSheet.cells.map((cell) => {

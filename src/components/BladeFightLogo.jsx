@@ -8,7 +8,9 @@ export default function BladeFightLogo({ size = 'lg', className = '' }) {
         fill="none"
         aria-hidden="true"
         className={`shrink-0 drop-shadow-[0_4px_0_#0A0E17] ${
-          isSm ? 'w-9 h-9' : 'w-11 h-11 sm:w-14 sm:h-14'
+          isSm
+            ? 'w-9 h-9'
+            : 'w-10 h-10 sm:w-11 sm:h-11 md:w-13 md:h-13 lg:w-14 lg:h-14 [@media(max-height:660px)]:w-9 [@media(max-height:660px)]:h-9'
         }`}
       >
         {/* Shield emblem base */}
@@ -41,7 +43,9 @@ export default function BladeFightLogo({ size = 'lg', className = '' }) {
 
       <span
         className={`font-sans font-black tracking-tight leading-none ${
-          isSm ? 'text-2xl' : 'text-3xl sm:text-5xl'
+          isSm
+            ? 'text-2xl'
+            : 'text-3xl sm:text-4xl md:text-5xl lg:text-[3.25rem] [@media(max-height:660px)]:text-3xl'
         }`}
       >
         <span className="text-[#FFFDF7]">Blade</span>

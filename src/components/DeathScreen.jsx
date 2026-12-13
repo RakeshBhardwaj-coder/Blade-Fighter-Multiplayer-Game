@@ -48,7 +48,7 @@ export default function DeathScreen({
   return (
     <div className="fixed inset-0 z-50 bg-[#090D16]/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div
-        className={`cartoon-panel animate-cartoon-pop my-auto w-full max-w-md max-h-[94dvh] overflow-y-auto custom-scroll rounded-3xl p-5 sm:p-7 [@media(max-height:520px)]:p-4 text-center relative ${
+        className={`cartoon-panel animate-cartoon-pop my-auto w-full max-w-md md:max-w-lg max-h-[94dvh] overflow-y-auto custom-scroll rounded-3xl p-5 sm:p-6 md:p-7 [@media(max-height:680px)]:p-4 text-center relative ${
           isVictory
             ? '!border-[#FFD426]'
             : isMatchEnd
@@ -59,7 +59,7 @@ export default function DeathScreen({
         {/* Title Badge */}
         {isMatchEnd ? (
           <div
-            className={`cartoon-btn-sm relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-display font-bold text-xs uppercase tracking-wider mb-4 ${
+            className={`cartoon-btn-sm relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-display font-bold text-xs uppercase tracking-wider mb-4 [@media(max-height:680px)]:mb-2.5 ${
               isVictory
                 ? 'bg-[#FFD426] text-[#2E1900]'
                 : 'bg-[#38BDF8] text-[#082032]'
@@ -69,27 +69,27 @@ export default function DeathScreen({
             <span>{isVictory ? '#1 Victory · Only One Winner' : 'Match Ended · 1 Winner'}</span>
           </div>
         ) : (
-          <div className="cartoon-btn-sm relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#EF4444] text-[#FFFDF7] font-display font-bold text-xs uppercase tracking-wider mb-4 comic-stroke-sm">
+          <div className="cartoon-btn-sm relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#EF4444] text-[#FFFDF7] font-display font-bold text-xs uppercase tracking-wider mb-4 [@media(max-height:680px)]:mb-2.5 comic-stroke-sm">
             <Skull className="w-4 h-4 animate-pulse" />
             <span>{respawnLocked ? 'Eliminated · Final 30s' : 'Combat Defeated'}</span>
           </div>
         )}
 
         {/* Spotlight Card */}
-        <div className="cartoon-card rounded-3xl p-4 mb-4 text-center">
-          <div className="flex items-center justify-center gap-3.5 mb-3">
+        <div className="cartoon-card rounded-3xl p-4 [@media(max-height:680px)]:p-3 mb-4 [@media(max-height:680px)]:mb-3 text-center">
+          <div className="flex items-center justify-center gap-3.5 mb-3 [@media(max-height:680px)]:mb-2">
             <img
               src={featuredChar.portrait || getCharacterFacePreviewUrl(featuredChar.id)}
               alt={featuredChar.name}
               referrerPolicy="no-referrer"
-              className="w-16 h-16 rounded-full object-cover border-[3px] border-[#101521] bg-[#141C2E] shadow-[0_3px_0_#0A0E17] shrink-0"
+              className="w-16 h-16 [@media(max-height:680px)]:w-12 [@media(max-height:680px)]:h-12 rounded-full object-cover border-[3px] border-[#101521] bg-[#141C2E] shadow-[0_3px_0_#0A0E17] shrink-0"
             />
             <div className="font-sans font-bold text-xl text-[#FFFDF7] text-left">
               {isMatchEnd ? deathData.winnerName || 'Blade Champion' : deathData.killerName}
             </div>
           </div>
 
-          <div className="cartoon-well rounded-2xl px-4 py-2.5">
+          <div className="cartoon-well rounded-2xl px-4 py-2.5 [@media(max-height:680px)]:py-2">
             <p className="font-sans text-sm font-semibold text-[#FFD426]">
               "{deathData.deathMessage || (isVictory ? 'Undisputed Arena Champion!' : 'Too slow!')}"
             </p>
@@ -97,14 +97,14 @@ export default function DeathScreen({
         </div>
 
         {isNewRecord && (
-          <div className="cartoon-btn-sm mb-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-2xl bg-[#FFD426] text-[#2E1900] text-xs font-extrabold animate-bounce">
+          <div className="cartoon-btn-sm mb-4 [@media(max-height:680px)]:mb-2.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-2xl bg-[#FFD426] text-[#2E1900] text-xs font-extrabold animate-bounce">
             <Trophy className="w-4 h-4" />
             <span>New Personal Best Record!</span>
           </div>
         )}
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-2 gap-3 mb-5">
+        <div className="grid grid-cols-2 gap-3 [@media(max-height:680px)]:gap-2 mb-5 [@media(max-height:680px)]:mb-3">
           <div className="cartoon-card rounded-2xl p-3.5 text-center">
             <div className="text-[11px] font-extrabold text-slate-300 uppercase tracking-wider mb-1 flex items-center justify-center gap-1">
               <Clock className="w-3.5 h-3.5 text-sky-300" />
@@ -202,7 +202,7 @@ export default function DeathScreen({
               <button
                 onClick={onRespawnWithAd}
                 disabled={adDisabled}
-                className="cartoon-btn-sm w-full h-12 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] disabled:opacity-40 disabled:cursor-not-allowed text-[#FFFDF7] font-display font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="cartoon-btn-sm w-full h-12 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] disabled:opacity-40 disabled:cursor-not-allowed text-[#FFFDF7] font-display font-bold text-xs sm:text-sm px-2 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 {adCooldownSec > 0 ? <Clock className="w-4 h-4 shrink-0" /> : <Tv className="w-4 h-4 shrink-0" />}
                 <span>{adCooldownSec > 0 ? `Ad Ready (${adCooldownSec}s)` : 'Watch Ad Respawn'}</span>
@@ -210,7 +210,7 @@ export default function DeathScreen({
 
               <button
                 onClick={onLeaveArena}
-                className="cartoon-btn-sm w-full h-12 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-slate-200 hover:text-white font-display font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="cartoon-btn-sm w-full h-12 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-slate-200 hover:text-white font-display font-bold text-xs sm:text-sm px-2 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="w-4 h-4 shrink-0 text-rose-400" />
                 <span>Leave Arena</span>

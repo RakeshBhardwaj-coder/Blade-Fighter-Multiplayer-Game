@@ -137,7 +137,7 @@ export default function RoomModal({
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:520px)]:p-2">
-      <div className="cartoon-panel animate-cartoon-pop w-full max-w-md max-h-[92dvh] overflow-y-auto custom-scroll rounded-3xl p-4 sm:p-6 [@media(max-height:520px)]:p-3.5 space-y-4 sm:space-y-5 [@media(max-height:520px)]:space-y-3">
+      <div className="cartoon-panel animate-cartoon-pop w-full max-w-md md:max-w-lg max-h-[92dvh] overflow-y-auto custom-scroll rounded-3xl p-4 sm:p-6 [@media(max-height:660px)]:p-4 space-y-4 sm:space-y-5 [@media(max-height:660px)]:space-y-3">
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">

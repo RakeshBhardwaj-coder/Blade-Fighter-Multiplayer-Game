@@ -341,8 +341,14 @@ export class LocalSimulation {
   addNetworkPlayer(playerId, cfg = {}, isHost = false) {
     if (!playerId) return;
     const existing = this.players.get(playerId);
+    const incomingName = typeof cfg.username === 'string' ? cfg.username.trim() : '';
     if (existing) {
-      if (cfg.username) existing.name = existing.isKing ? `King ${cfg.username.replace(/^King\s+/i, '')}` : cfg.username;
+      const existingBase = String(existing.name || '').replace(/^King\s+/i, '').trim();
+      const isPlaceholder = !existingBase || existingBase === 'Warrior';
+      const incomingIsReal = incomingName && incomingName !== 'Warrior';
+      if (incomingIsReal || (incomingName && isPlaceholder)) {
+        existing.name = existing.isKing ? `King ${incomingName.replace(/^King\s+/i, '')}` : incomingName;
+      }
       if (cfg.characterId) existing.characterId = cfg.characterId;
       if (cfg.colorTheme !== undefined) existing.colorTheme = cfg.colorTheme;
       if (cfg.skinId) existing.skinId = cfg.skinId;

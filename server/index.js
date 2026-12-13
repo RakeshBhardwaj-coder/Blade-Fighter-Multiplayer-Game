@@ -4,6 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import dotenv from 'dotenv';
 import { leaderboardStore } from './leaderboard/LeaderboardStore.js';
+import { createProgressionRouter } from './routes/progression.js';
 
 dotenv.config();
 
@@ -13,11 +14,13 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 export async function startServer() {
   const app = express();
   app.use(express.json({ limit: '64kb' }));
+  app.use('/api/progression', createProgressionRouter());
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       engine: 'photon-realtime-core',
+      firebaseProject: 'playbladefight',
       crazygamesEnabled: process.env.CRAZYGAMES_ENABLED === 'true',
     });
   });

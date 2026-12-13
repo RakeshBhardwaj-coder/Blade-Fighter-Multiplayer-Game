@@ -8,11 +8,13 @@ import {
   Swords,
   Trophy,
   Tv,
+  User,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { soundEngine } from './audio/SoundEngine.js';
+import AccountModal from './components/AccountModal.jsx';
 import BladeFightLogo from './components/BladeFightLogo.jsx';
 import { CoinTreasuryBadge, GoldCoinIcon } from './components/CoinUI.jsx';
 import DeathScreen from './components/DeathScreen.jsx';
@@ -37,7 +39,17 @@ import {
   ZONE_SHRINK_AT_REMAINING_SECONDS,
 } from './data/gameConfig.js';
 import { recordLeaderboardResult } from './data/LocalLeaderboard.js';
-import { applyMatchRewards, createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
+import { createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
+import { computeLevelState } from './data/ProgressionSystem.js';
+import { trackGameEvent } from './firebase/config.js';
+import {
+  executeVerifiedMatchSubmission,
+  executeVerifiedPurchase,
+  executeVerifiedRewardClaim,
+  initFirebaseAuthSession,
+  loadAndMergeCloudProfile,
+  scheduleCloudProfileSync,
+} from './firebase/playerSync.js';
 import { multiplayerClient } from './multiplayer/MultiplayerClient.js';
 import {
   getCartoonArenaPreviewUrl,
@@ -96,6 +108,8 @@ export default function App() {
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [countdownLabel, setCountdownLabel] = useState(null);
   const [respawnCountdown, setRespawnCountdown] = useState(null);
+  const [authUser, setAuthUser] = useState(null);
+  const [cloudStatus, setCloudStatus] = useState('syncing');
 
   const localSimRef = useRef(null);
   const sceneRef = useRef(null);
@@ -111,12 +125,15 @@ export default function App() {
   hudRef.current = hud;
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const authUserRef = useRef(authUser);
+  authUserRef.current = authUser;
   const customFacePreviewRef = useRef(customFacePreview);
   customFacePreviewRef.current = customFacePreview;
 
   const activeColorTheme = useMemo(() => resolveProfileColorTheme(profile), [profile]);
   const colorThemeRef = useRef(activeColorTheme);
   colorThemeRef.current = activeColorTheme;
+  const levelState = useMemo(() => computeLevelState(profile.xp || 0), [profile.xp]);
 
   const activeMenuMapId = profile.selectedMap || selectedMap || 'deep_moss';
 
@@ -201,11 +218,39 @@ export default function App() {
     [cancelRespawnCountdown, clearDeathDelay]
   );
 
-  const updateProfile = useCallback((nextProfile) => {
+  const updateProfile = useCallback((nextProfile, { syncCloud = true } = {}) => {
+    profileRef.current = nextProfile;
     setProfile(nextProfile);
     setNameInput(nextProfile.username);
     soundEngine.applySettings(nextProfile.settings);
     savePlayerProfile(nextProfile);
+    if (syncCloud && authUserRef.current) {
+      scheduleCloudProfileSync(authUserRef.current, nextProfile);
+    }
+  }, []);
+
+  const syncWithAuthenticatedUser = useCallback(async (user, explicitDisplayName = '') => {
+    setAuthUser(user || null);
+    authUserRef.current = user || null;
+    if (!user) {
+      setCloudStatus('offline');
+      return;
+    }
+    const baseProfile = explicitDisplayName
+      ? { ...profileRef.current, username: sanitizeUsername(explicitDisplayName), customName: true }
+      : profileRef.current;
+    const { profile: merged, cloudStatus: status } = await loadAndMergeCloudProfile(user, baseProfile);
+    setCloudStatus(status);
+    profileRef.current = merged;
+    setProfile(merged);
+    setNameInput(merged.username);
+    setSelectedMap(merged.selectedMap || 'deep_moss');
+    soundEngine.applySettings(merged.settings);
+    renderAndCacheCustomFaceDataUrl(merged.customFace).then((url) => {
+      setCustomFacePreview(url);
+      customFacePreviewRef.current = url;
+      demoSceneRef.current?.setCustomFaceTexture?.(url, Boolean(merged.customFace?.enabled));
+    });
   }, []);
 
   const commitPlayerName = useCallback(
@@ -352,6 +397,16 @@ export default function App() {
       }
     });
 
+    const unsubFirebaseAuth = initFirebaseAuthSession({
+      onUserChanged: (user) => {
+        if (!mounted) return;
+        syncWithAuthenticatedUser(user);
+      },
+      onAuthNotice: (msg) => {
+        if (mounted && msg) setInviteToast(msg);
+      },
+    });
+
     const unlockAudio = () => {
       soundEngine.unlock();
       if (screen === 'menu') soundEngine.setMusicTrack('lobby');
@@ -364,10 +419,11 @@ export default function App() {
       unsubSettings?.();
       unsubJoinRoom?.();
       unsubAuth?.();
+      unsubFirebaseAuth?.();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
-  }, [joinFriendInvite, syncRoomToSdk, updateProfile]);
+  }, [joinFriendInvite, syncRoomToSdk, syncWithAuthenticatedUser, updateProfile]);
 
   // Sync lobby / battle music & lively match-entry cartoon phase banner
   useEffect(() => {
@@ -413,6 +469,57 @@ export default function App() {
     }, 2400);
   }, []);
 
+  const applyProgressionOutcome = useCallback(
+    (result, defaultBanner = '') => {
+      if (!result?.ok) {
+        if (result?.error) handleBanner(result.error);
+        return false;
+      }
+      const next = result.profile;
+      profileRef.current = next;
+      setProfile(next);
+      setNameInput(next.username);
+      if (result.leveledUp) {
+        soundEngine.play('levelUp');
+        handleBanner(`LEVEL UP! Lv.${result.newLevel} Reached!`);
+      } else if (result.newlyUnlocked?.length > 0) {
+        soundEngine.play('levelUp');
+        const ach = result.newlyUnlocked[0];
+        handleBanner(`Achievement: ${ach.name} (+${ach.rewardCoins} Coins)`);
+      } else if (defaultBanner) {
+        handleBanner(defaultBanner);
+      }
+      return true;
+    },
+    [handleBanner]
+  );
+
+  const submitMatchStats = useCallback(
+    async (summary, { isVictory = false } = {}) => {
+      const res = await executeVerifiedMatchSubmission({
+        profile: profileRef.current,
+        summary,
+        isVictory,
+      });
+      if (res?.ok) {
+        applyProgressionOutcome(res);
+        recordLeaderboardResult({
+          uid: res.profile.uid,
+          name: res.profile.username,
+          score: summary.score || 0,
+          survivalTime: summary.survivalTime || 0,
+          kills: summary.kills || 0,
+          bossKills: summary.bossKills || 0,
+          xp: res.profile.xp,
+          accountLevel: res.profile.accountLevel,
+          collectionValue: res.profile.collectionValue,
+          isCurrentUser: true,
+        });
+      }
+    },
+    [applyProgressionOutcome]
+  );
+
   const handleMatchEnded = useCallback(
     (payload) => {
       soundEngine.play('victory');
@@ -441,29 +548,20 @@ export default function App() {
         canRespawn: false,
       });
 
-      if (isVictory) {
-        const updated = applyMatchRewards(profileRef.current, {
+      void submitMatchStats(
+        {
           score: scoreVal,
           survivalTime: survVal,
           kills: killsVal,
           bossKills: payload?.bossKills || 0,
           pvpKills: payload?.pvpKills || 0,
-          coinsEarned: Math.max(40, coinsVal + 50),
-          xpEarned: Math.max(50, Math.floor(scoreVal / 8)),
-        });
-        updateProfile(updated);
-      }
-
-      recordLeaderboardResult({
-        name: profileRef.current.username,
-        score: scoreVal,
-        survivalTime: survVal,
-        kills: killsVal,
-        bossKills: payload?.bossKills || 0,
-        isCurrentUser: true,
-      });
+          coinsEarned: isVictory ? Math.max(40, coinsVal + 50) : Math.max(10, coinsVal),
+          xpEarned: isVictory ? Math.max(60, Math.floor(scoreVal / 8)) : Math.max(20, Math.floor(scoreVal / 10)),
+        },
+        { isVictory }
+      );
     },
-    [cancelRespawnCountdown, clearDeathDelay, updateProfile]
+    [cancelRespawnCountdown, clearDeathDelay, submitMatchStats]
   );
 
   // Subtle zone shrink (3:00) & final 30s announcements
@@ -518,7 +616,7 @@ export default function App() {
       crazyGames.gameplayStop();
       triggerDelayedGameOver(payload, { isLocal: false });
 
-      const updated = applyMatchRewards(profileRef.current, {
+      void submitMatchStats({
         score: payload.score,
         survivalTime: payload.survivalTime,
         kills: payload.kills,
@@ -526,16 +624,6 @@ export default function App() {
         pvpKills: payload.pvpKills,
         coinsEarned: Math.max(10, (payload.coins || 0) + Math.floor((payload.score || 0) / 40)),
         xpEarned: Math.max(20, Math.floor((payload.score || 0) / 10)),
-      });
-      updateProfile(updated);
-
-      recordLeaderboardResult({
-        name: profileRef.current.username,
-        score: payload?.score || 0,
-        survivalTime: payload?.survivalTime || 0,
-        kills: payload?.kills || 0,
-        bossKills: payload?.bossKills || 0,
-        isCurrentUser: true,
       });
     });
 
@@ -560,7 +648,7 @@ export default function App() {
       unsubMatchEnded?.();
       unsubLeave?.();
     };
-  }, [updateProfile, handleBanner, triggerDelayedGameOver, clearDeathDelay, handleMatchEnded]);
+  }, [submitMatchStats, handleBanner, triggerDelayedGameOver, clearDeathDelay, handleMatchEnded]);
 
   const getJoinOptions = (mapId, overrideName) => ({
     username: overrideName || profile.username,
@@ -609,7 +697,7 @@ export default function App() {
           triggerDelayedGameOver(payload, { isLocal: true });
 
           const pSnap = localSimRef.current?.players?.get(localSimRef.current.localId);
-          const updated = applyMatchRewards(profileRef.current, {
+          void submitMatchStats({
             score: payload.score,
             survivalTime: payload.survivalTime,
             kills: payload.kills,
@@ -618,16 +706,6 @@ export default function App() {
             maxBlades: pSnap?.swordCount || 2,
             coinsEarned: Math.max(12, (payload.coins || 0) + Math.floor((payload.score || 0) / 35)),
             xpEarned: Math.max(20, Math.floor((payload.score || 0) / 10)),
-          });
-          updateProfile(updated);
-
-          recordLeaderboardResult({
-            name: profileRef.current.username,
-            score: payload.score,
-            survivalTime: payload.survivalTime,
-            kills: payload.kills,
-            bossKills: payload.bossKills,
-            isCurrentUser: true,
           });
         },
         onMatchEnded: (payload) => {
@@ -640,7 +718,7 @@ export default function App() {
       setScreen('playing');
       crazyGames.gameplayStart();
     },
-    [profile, activeColorTheme, handleBanner, updateProfile, cancelRespawnCountdown, clearDeathDelay, triggerDelayedGameOver, handleMatchEnded]
+    [profile, activeColorTheme, handleBanner, submitMatchStats, cancelRespawnCountdown, clearDeathDelay, triggerDelayedGameOver, handleMatchEnded]
   );
 
   // Single-click Online Play (joins open online room or creates one filled with fake online players)
@@ -790,7 +868,7 @@ export default function App() {
   const finishLeaveToMenu = async () => {
     const curHud = hudRef.current;
     if (curHud && ((curHud.score || 0) > 0 || (curHud.kills || 0) > 0 || (curHud.matchTime || 0) > 0)) {
-      const updated = applyMatchRewards(profileRef.current, {
+      await submitMatchStats({
         score: curHud.score || 0,
         survivalTime: curHud.matchTime || 0,
         kills: curHud.kills || 0,
@@ -798,15 +876,6 @@ export default function App() {
         pvpKills: curHud.pvpKills || 0,
         coinsEarned: Math.max(0, curHud.coins || 0),
         xpEarned: Math.max(0, Math.floor((curHud.score || 0) / 12)),
-      });
-      updateProfile(updated);
-      recordLeaderboardResult({
-        name: profileRef.current.username,
-        score: curHud.score || 0,
-        survivalTime: curHud.matchTime || 0,
-        kills: curHud.kills || 0,
-        bossKills: curHud.bossKills || 0,
-        isCurrentUser: true,
       });
     }
     boostRef.current = false;
@@ -1002,12 +1071,15 @@ export default function App() {
     );
   };
 
-  const handleCoinRespawn = () => {
+  const handleCoinRespawn = async () => {
     if (profileRef.current.coins < respawnCoinCost) return;
-    updateProfile({
-      ...profileRef.current,
-      coins: profileRef.current.coins - respawnCoinCost,
+    const res = await executeVerifiedPurchase({
+      profile: profileRef.current,
+      kind: 'respawn',
+      respawnCount,
+      survivalTime: deathData?.survivalTime || hud?.matchTime || 0,
     });
+    if (!applyProgressionOutcome(res)) return;
     handleRespawnOrRetry({ viaAd: false });
   };
 
@@ -1033,25 +1105,59 @@ export default function App() {
               onSceneReady={handleDemoSceneReady}
             />
             {/* Soft comic edge vignette keeping center live cartoon arena crisp */}
-            <div className="pointer-events-none fixed inset-0 z-[1] bg-[radial-gradient(circle_at_50%_46%,rgba(16,24,38,0.02)_0%,rgba(16,24,38,0.22)_66%,rgba(9,13,22,0.82)_100%)]" />
+            <div className="pointer-events-none fixed inset-0 z-[1] bg-[radial-gradient(circle_at_50%_34%,rgba(16,24,38,0.01)_0%,rgba(16,24,38,0.22)_64%,rgba(9,13,22,0.82)_100%)]" />
           </div>
 
           {/* Scrollable Foreground Menu UI Layer so no buttons ever vanish on compact/mobile viewports */}
           <div className="relative z-20 isolate w-full h-full overflow-y-auto overflow-x-hidden flex flex-col justify-between">
-            {/* Top Left Coins + Top Right Audio & Leaderboard Quick Controls */}
-            <div className="relative z-20 w-full flex items-center justify-between px-3 sm:px-5 pt-2.5 sm:pt-3.5 shrink-0">
-              <CoinTreasuryBadge
-                coins={profile.coins}
-                size="md"
-                showPlus
-                onClick={() => {
-                  soundEngine.unlock();
-                  soundEngine.play('click');
-                  setActiveModal('shop');
-                }}
-              />
+            {/* Top Left Coins + Level Pill | Top Right Leaderboard, Account & Audio Controls */}
+            <div className="relative z-20 w-full flex items-center justify-between gap-2 px-3 sm:px-5 md:px-7 pt-2.5 sm:pt-3.5 [@media(max-height:680px)]:pt-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                <CoinTreasuryBadge
+                  coins={profile.coins}
+                  size="sm"
+                  showPlus
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.play('click');
+                    setActiveModal('shop');
+                  }}
+                />
 
-              <div className="flex items-center gap-2 shrink-0">
+                {/* Dynamic Player Level & Account Sync Pill */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.play('click');
+                    setActiveModal('account');
+                  }}
+                  title="Player Level, Account Sign-In & Coin History"
+                  aria-label={`Player Level ${levelState.level} Profile & Account`}
+                  className="cartoon-btn-sm h-9 px-2.5 sm:px-3 rounded-2xl bg-[#23304C] hover:bg-[#2F4168] text-[#FFFDF7] flex items-center gap-2 cursor-pointer shrink-0"
+                >
+                  <span className="w-6 h-6 rounded-xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] border-2 border-[#101521] text-[#2E1900] font-mono-num text-[11px] font-black flex items-center justify-center shrink-0">
+                    {levelState.level}
+                  </span>
+                  <div className="hidden xs:flex sm:flex flex-col items-start min-w-[54px] sm:min-w-[74px]">
+                    <div className="flex items-center justify-between w-full text-[10px] font-extrabold leading-none mb-1">
+                      <span className="text-[#FFD426]">LV.{levelState.level}</span>
+                      <span className="text-slate-300 font-mono-num hidden sm:inline">
+                        {levelState.progressPct}%
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-[#101521] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#34D399] to-[#FFD426] transition-all"
+                        style={{ width: `${Math.max(8, levelState.progressPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <User className={`w-4 h-4 shrink-0 ${authUser && !authUser.isAnonymous ? 'text-[#34D399]' : 'text-[#38BDF8]'}`} />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -1061,9 +1167,9 @@ export default function App() {
                   }}
                   aria-label="Leaderboard"
                   title="Leaderboard"
-                  className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFD426] flex items-center justify-center cursor-pointer"
+                  className="cartoon-btn-sm w-9 h-9 sm:w-10 sm:h-10 md:w-11 md:h-11 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFD426] flex items-center justify-center cursor-pointer"
                 >
-                  <Trophy className="w-5 h-5" />
+                  <Trophy className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
                 <button
                   type="button"
@@ -1077,24 +1183,30 @@ export default function App() {
                   }}
                   aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
                   title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-                  className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFFDF7] flex items-center justify-center cursor-pointer"
+                  className="cartoon-btn-sm w-9 h-9 sm:w-10 sm:h-10 md:w-11 md:h-11 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFFDF7] flex items-center justify-center cursor-pointer"
                 >
-                  {isMuted ? <VolumeX className="w-5 h-5 text-rose-400" /> : <Volume2 className="w-5 h-5 text-[#FF8A1E]" />}
+                  {isMuted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5 text-rose-400" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#FF8A1E]" />}
                 </button>
               </div>
             </div>
 
+            {banner && (
+              <div className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-[62] cartoon-panel !bg-[#1E3B35] !border-[#34D399] rounded-2xl px-4 py-2 text-xs sm:text-sm font-display font-bold text-[#FFFDF7] comic-stroke-sm animate-cartoon-pop whitespace-nowrap">
+                {banner}
+              </div>
+            )}
+
             {/* Main Menu Overlay: Clean Logo at Top, Unobstructed Live Arena Center, Dock at Bottom */}
-            <main className="relative z-10 w-full flex-1 min-h-0 max-w-xl mx-auto px-3 pb-3 sm:pb-5 flex flex-col justify-between items-center text-center pointer-events-none">
-              <div className="w-full flex flex-col items-center pt-1 sm:pt-2 shrink-0">
+            <main className="relative z-10 w-full flex-1 max-w-xl md:max-w-2xl mx-auto px-3 sm:px-5 pb-3 sm:pb-5 [@media(max-height:680px)]:pb-2.5 flex flex-col justify-between items-center text-center pointer-events-none">
+              <div className="w-full flex flex-col items-center pt-1 sm:pt-2 [@media(max-height:680px)]:pt-0.5 shrink-0">
                 <BladeFightLogo />
               </div>
 
               {/* Center Viewing Window: Unobstructed Live Preview Arena */}
-              <div className="flex-1 min-h-[28px] sm:min-h-[96px] w-full pointer-events-none" aria-hidden="true" />
+              <div className="flex-1 min-h-[20px] sm:min-h-[36px] [@media(min-height:760px)]:min-h-[84px] w-full pointer-events-none" aria-hidden="true" />
 
               {/* Bottom Control Dock */}
-              <div className="cartoon-panel animate-cartoon-dock w-full max-w-md rounded-3xl p-2.5 sm:p-3.5 space-y-2 sm:space-y-2.5 shrink-0 pointer-events-auto">
+              <div className="cartoon-panel animate-cartoon-dock w-full max-w-md md:max-w-lg rounded-3xl p-2.5 sm:p-3.5 md:p-4 [@media(max-height:680px)]:p-2.5 space-y-2 sm:space-y-2.5 [@media(max-height:680px)]:space-y-1.5 shrink-0 pointer-events-auto">
                 {/* Visual Icon Selectors Row: Face, Arena, Sword */}
                 {(() => {
                   const currentMap = ARENA_MAPS.find((m) => m.id === activeMenuMapId) || ARENA_MAPS[0];
@@ -1103,7 +1215,7 @@ export default function App() {
                   const swordPreviewUrl = getCartoonSwordPreviewUrl(currentSkin.id);
 
                   return (
-                    <div className="w-full grid grid-cols-3 gap-2">
+                    <div className="w-full grid grid-cols-3 gap-2 md:gap-3">
                       <button
                         type="button"
                         onClick={() => {
@@ -1113,12 +1225,12 @@ export default function App() {
                         }}
                         title="Customize Face"
                         aria-label="Choose Face"
-                        className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
+                        className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 md:py-2.5 [@media(max-height:680px)]:py-1.5 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                       >
-                        <span className="w-11 h-11 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] flex items-center justify-center shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0">
-                          <Smile className="w-6 h-6 text-[#FFFDF7]" />
+                        <span className="w-11 h-11 md:w-12 md:h-12 [@media(max-height:680px)]:w-9 [@media(max-height:680px)]:h-9 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] flex items-center justify-center shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0">
+                          <Smile className="w-6 h-6 [@media(max-height:680px)]:w-5 [@media(max-height:680px)]:h-5 text-[#FFFDF7]" />
                         </span>
-                        <span className="font-sans text-xs font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
+                        <span className="font-sans text-xs md:text-[13px] font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
                           Face
                         </span>
                       </button>
@@ -1132,10 +1244,10 @@ export default function App() {
                       }}
                       title="Arena"
                       aria-label="Choose Arena"
-                      className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
+                      className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 md:py-2.5 [@media(max-height:680px)]:py-1.5 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
                       <span
-                        className="relative w-11 h-11 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-[#141C2E] flex items-center justify-center shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0"
+                        className="relative w-11 h-11 md:w-12 md:h-12 [@media(max-height:680px)]:w-9 [@media(max-height:680px)]:h-9 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-[#141C2E] flex items-center justify-center shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0"
                         style={{
                           backgroundColor: currentMap.bgPrimary,
                           backgroundImage: arenaPreviewUrl ? `url('${arenaPreviewUrl}')` : undefined,
@@ -1144,7 +1256,7 @@ export default function App() {
                       >
                         <MapIcon className="relative w-4 h-4 text-[#FFFDF7] drop-shadow-[0_2px_0_#101521]" />
                       </span>
-                      <span className="font-sans text-xs font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
+                      <span className="font-sans text-xs md:text-[13px] font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
                         Arena
                       </span>
                     </button>
@@ -1158,20 +1270,20 @@ export default function App() {
                       }}
                       title="Sword"
                       aria-label="Choose Sword"
-                      className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
+                      className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 md:py-2.5 [@media(max-height:680px)]:py-1.5 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
-                      <span className="w-11 h-11 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-[#141C2E] flex items-center justify-center p-1 shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0">
+                      <span className="w-11 h-11 md:w-12 md:h-12 [@media(max-height:680px)]:w-9 [@media(max-height:680px)]:h-9 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-[#141C2E] flex items-center justify-center p-1 shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0">
                         {swordPreviewUrl ? (
                           <img
                             src={swordPreviewUrl}
                             alt=""
-                            className="h-9 w-6 object-contain drop-shadow-[0_2px_0_rgba(16,21,33,0.9)]"
+                            className="h-9 [@media(max-height:680px)]:h-7 w-6 object-contain drop-shadow-[0_2px_0_rgba(16,21,33,0.9)]"
                           />
                         ) : (
                           <Swords className="w-5 h-5 text-[#FFD426]" />
                         )}
                       </span>
-                      <span className="font-sans text-xs font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
+                      <span className="font-sans text-xs md:text-[13px] font-semibold text-[#FFFDF7] whitespace-nowrap leading-none">
                         Sword
                       </span>
                     </button>
@@ -1180,7 +1292,7 @@ export default function App() {
               })()}
 
               {/* Name Input + Play Button Side-by-Side */}
-              <div className="w-full flex items-center gap-2">
+              <div className="w-full flex items-center gap-2 md:gap-2.5">
                 <input
                   type="text"
                   maxLength={16}
@@ -1204,13 +1316,13 @@ export default function App() {
                     }
                   }}
                   placeholder="Your Name"
-                  className="cartoon-well flex-1 min-w-0 h-11 px-3 rounded-2xl focus:border-[#FFD426] outline-none text-sm font-extrabold text-[#FFFDF7] text-center placeholder:text-slate-400 transition"
+                  className="cartoon-well flex-1 min-w-0 h-11 md:h-12 [@media(max-height:680px)]:h-10 px-3 rounded-2xl focus:border-[#FFD426] outline-none text-sm md:text-base font-extrabold text-[#FFFDF7] text-center placeholder:text-slate-400 transition"
                 />
                 <button
                   type="button"
                   onClick={handlePlayOnline}
                   disabled={joiningOnline}
-                  className="cartoon-btn h-11 px-6 rounded-2xl bg-gradient-to-b from-[#FF8E2B] via-[#F97316] to-[#EA580C] text-[#FFFDF7] font-display font-bold text-base disabled:opacity-70 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 comic-stroke-sm"
+                  className="cartoon-btn h-11 md:h-12 [@media(max-height:680px)]:h-10 px-6 md:px-7 rounded-2xl bg-gradient-to-b from-[#FF8E2B] via-[#F97316] to-[#EA580C] text-[#FFFDF7] font-display font-bold text-base md:text-lg disabled:opacity-70 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 comic-stroke-sm"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   <span>{joiningOnline ? '...' : 'PLAY!'}</span>
@@ -1225,15 +1337,15 @@ export default function App() {
                   soundEngine.play('click');
                   setActiveModal('room');
                 }}
-                className="cartoon-btn-sm w-full h-10 px-3 rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#082417] font-display text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                className="cartoon-btn-sm w-full h-10 md:h-11 [@media(max-height:680px)]:h-9 px-3 rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#082417] font-display text-sm md:text-base font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <Users className="w-4 h-4 shrink-0" />
                 <span>Play with Friends</span>
               </button>
 
               {/* Compact Audio Controls Row */}
-              <div className="w-full pt-1.5 border-t-2 border-[#101521]/70 [@media(max-height:520px)]:hidden">
-                <div className="grid grid-cols-3 gap-2.5 text-[11px] font-bold">
+              <div className="w-full pt-1.5 [@media(max-height:680px)]:pt-1 border-t-2 border-[#101521]/70 [@media(max-height:480px)]:hidden">
+                <div className="grid grid-cols-3 gap-2.5 md:gap-3.5 text-[11px] md:text-xs font-bold">
                   <div>
                     <div className="text-slate-200 flex justify-between mb-0.5">
                       <span>Master</span>
@@ -1327,17 +1439,19 @@ export default function App() {
                   soundEngine.play('click');
                   triggerRewardedAd(
                     '+250 Free Coins',
-                    () => {
-                      updateProfile({
-                        ...profileRef.current,
-                        coins: (profileRef.current.coins || 0) + 250,
+                    async () => {
+                      const res = await executeVerifiedRewardClaim({
+                        profile: profileRef.current,
+                        rewardType: 'ad_coins_250',
                       });
-                      soundEngine.play('coin');
+                      if (applyProgressionOutcome(res, '+250 Coins & +15 XP!')) {
+                        soundEngine.play('coin');
+                      }
                     },
-                    '+250 Coins Added!'
+                    ''
                   );
                 }}
-                className="cartoon-btn-sm w-full h-10 px-3 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] disabled:opacity-45 disabled:cursor-not-allowed text-[#2E1900] font-display text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="cartoon-btn-sm w-full h-10 md:h-11 [@media(max-height:680px)]:h-9 px-3 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] disabled:opacity-45 disabled:cursor-not-allowed text-[#2E1900] font-display text-xs sm:text-sm md:text-base font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Tv className="w-4 h-4 shrink-0" />
                 {!hasAdblock && <GoldCoinIcon className="w-4 h-4 shrink-0" />}
@@ -1445,51 +1559,23 @@ export default function App() {
               demoSimRef.current?.updateDemoLoadout({ colorTheme: detectedTheme });
             }
           }}
-          onPurchaseCustomization={({ faceIndex, eyeIndex, emojiIndex, totalCost, customFaceCfg }, previewDataUrl) => {
+          onPurchaseCustomization={async ({ faceIndex, eyeIndex, emojiIndex, totalCost, customFaceCfg }, previewDataUrl) => {
             const prev = profileRef.current;
             if ((prev.coins || 0) < totalCost) return;
+            const bundleItems = [];
+            if (faceIndex !== null && faceIndex !== undefined) bundleItems.push({ category: 'face', itemId: faceIndex });
+            if (eyeIndex !== null && eyeIndex !== undefined) bundleItems.push({ category: 'eyes', itemId: eyeIndex });
+            if (emojiIndex !== null && emojiIndex !== undefined) bundleItems.push({ category: 'emoji', itemId: emojiIndex });
+            if (bundleItems.length === 0) return;
+
+            const res = await executeVerifiedPurchase({
+              profile: prev,
+              kind: 'customization_bundle',
+              items: bundleItems,
+              customFaceCfg: customFaceCfg || prev.customFace,
+            });
+            if (!applyProgressionOutcome(res, `Unlocked! +${res.xpAwarded || 0} XP`)) return;
             soundEngine.play('levelUp');
-
-            const unlockedFaces =
-              faceIndex !== null && faceIndex !== undefined
-                ? Array.from(new Set([...(prev.unlockedFaces || []), faceIndex]))
-                : prev.unlockedFaces || [];
-            const unlockedEyes =
-              eyeIndex !== null && eyeIndex !== undefined
-                ? Array.from(new Set([...(prev.unlockedEyes || []), eyeIndex]))
-                : prev.unlockedEyes || [];
-            const unlockedEmojis =
-              emojiIndex !== null && emojiIndex !== undefined
-                ? Array.from(new Set([...(prev.unlockedEmojis || []), emojiIndex]))
-                : prev.unlockedEmojis || [];
-
-            const prevPurchased = prev.purchasedCustomization || { faces: [], eyes: [], emojis: [] };
-            const purchasedCustomization = {
-              faces:
-                faceIndex !== null && faceIndex !== undefined
-                  ? Array.from(new Set([...(prevPurchased.faces || []), faceIndex]))
-                  : prevPurchased.faces || [],
-              eyes:
-                eyeIndex !== null && eyeIndex !== undefined
-                  ? Array.from(new Set([...(prevPurchased.eyes || []), eyeIndex]))
-                  : prevPurchased.eyes || [],
-              emojis:
-                emojiIndex !== null && emojiIndex !== undefined
-                  ? Array.from(new Set([...(prevPurchased.emojis || []), emojiIndex]))
-                  : prevPurchased.emojis || [],
-            };
-
-            const nextProfile = {
-              ...prev,
-              coins: prev.coins - totalCost,
-              unlockedFaces,
-              unlockedEyes,
-              unlockedEmojis,
-              purchasedCustomization,
-              customFace: customFaceCfg || prev.customFace,
-            };
-            profileRef.current = nextProfile;
-            updateProfile(nextProfile);
 
             if (customFaceCfg?.enabled && previewDataUrl) {
               setCachedCustomFaceDataUrl(previewDataUrl);
@@ -1501,20 +1587,21 @@ export default function App() {
           onWatchAdForCoins={() => {
             triggerRewardedAd(
               '+250 Free Coins',
-              () => {
-                updateProfile({
-                  ...profileRef.current,
-                  coins: (profileRef.current.coins || 0) + 250,
+              async () => {
+                const res = await executeVerifiedRewardClaim({
+                  profile: profileRef.current,
+                  rewardType: 'ad_coins_250',
                 });
-                soundEngine.play('coin');
+                if (applyProgressionOutcome(res, '+250 Coins & +15 XP!')) {
+                  soundEngine.play('coin');
+                }
               },
-              '+250 Coins Added!'
+              ''
             );
           }}
           onSaveCustomFace={(nextCustomFace, previewDataUrl) => {
             soundEngine.play('levelUp');
             const nextProfile = { ...profileRef.current, customFace: nextCustomFace };
-            profileRef.current = nextProfile;
             updateProfile(nextProfile);
             if (nextCustomFace.enabled && previewDataUrl) {
               setCachedCustomFaceDataUrl(previewDataUrl);
@@ -1558,18 +1645,19 @@ export default function App() {
             soundEngine.play('click');
             setSelectedMap(mapId);
             updateProfile({ ...profile, selectedMap: mapId });
+            trackGameEvent('select_content', { content_type: 'arena', item_id: mapId });
           }}
-          onUnlockMapWithCoins={(map) => {
+          onUnlockMapWithCoins={async (map) => {
             if (profile.coins < map.unlockCoins) return;
-            soundEngine.play('coin');
-            const unlocked = Array.from(new Set([...(profile.unlockedMaps || ['deep_moss']), map.id]));
-            setSelectedMap(map.id);
-            updateProfile({
-              ...profile,
-              coins: profile.coins - map.unlockCoins,
-              unlockedMaps: unlocked,
-              selectedMap: map.id,
+            const res = await executeVerifiedPurchase({
+              profile: profileRef.current,
+              kind: 'catalog_item',
+              category: 'map',
+              itemId: map.id,
             });
+            if (!applyProgressionOutcome(res, `Arena Unlocked! +${res.xpAwarded || 0} XP`)) return;
+            soundEngine.play('coin');
+            setSelectedMap(map.id);
           }}
           onUnlockMapWithAd={(map) => {
             const needed = Math.max(1, map.unlockAds || 1);
@@ -1578,29 +1666,20 @@ export default function App() {
             const unlockedNow = nextCount >= needed;
             triggerRewardedAd(
               `Unlock Arena (${nextCount}/${needed})`,
-              () => {
-                const prev = profileRef.current;
-                const nextProgress = { ...(prev.adProgress || {}) };
-                if (unlockedNow) {
-                  delete nextProgress[`map_${map.id}`];
-                } else {
-                  nextProgress[`map_${map.id}`] = nextCount;
-                }
-                const unlocked = unlockedNow
-                  ? Array.from(new Set([...(prev.unlockedMaps || ['deep_moss']), map.id]))
-                  : prev.unlockedMaps || ['deep_moss'];
-                if (unlockedNow) {
-                  setSelectedMap(map.id);
-                }
-                updateProfile({
-                  ...prev,
-                  adProgress: nextProgress,
-                  unlockedMaps: unlocked,
-                  selectedMap: unlockedNow ? map.id : prev.selectedMap,
+              async () => {
+                const res = await executeVerifiedRewardClaim({
+                  profile: profileRef.current,
+                  rewardType: 'ad_unlock',
+                  category: 'map',
+                  itemId: map.id,
+                  nextAdCount: nextCount,
                 });
-                soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
+                if (applyProgressionOutcome(res, unlockedNow ? `Unlocked Arena! +${res.xpAwarded || 0} XP` : `Arena: ${nextCount}/${needed} Ads`)) {
+                  if (unlockedNow) setSelectedMap(map.id);
+                  soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
+                }
               },
-              unlockedNow ? 'Unlocked Arena!' : `Arena: ${nextCount}/${needed} Ads`
+              ''
             );
           }}
           onClose={() => {
@@ -1615,16 +1694,20 @@ export default function App() {
           profile={profile}
           hasAdblock={hasAdblock}
           adNotice={adNotice}
-          onSelectSkin={(id) => updateProfile({ ...profile, selectedSkin: id })}
-          onUnlockSkinWithCoins={(skin) => {
+          onSelectSkin={(id) => {
+            updateProfile({ ...profile, selectedSkin: id });
+            trackGameEvent('select_content', { content_type: 'sword', item_id: id });
+          }}
+          onUnlockSkinWithCoins={async (skin) => {
             if (profile.coins < skin.unlockCoins) return;
-            soundEngine.play('coin');
-            updateProfile({
-              ...profile,
-              coins: profile.coins - skin.unlockCoins,
-              unlockedSkins: Array.from(new Set([...profile.unlockedSkins, skin.id])),
-              selectedSkin: skin.id,
+            const res = await executeVerifiedPurchase({
+              profile: profileRef.current,
+              kind: 'catalog_item',
+              category: 'skin',
+              itemId: skin.id,
             });
+            if (!applyProgressionOutcome(res, `Sword Unlocked! +${res.xpAwarded || 0} XP`)) return;
+            soundEngine.play('coin');
           }}
           onUnlockSkinWithAd={(skin) => {
             const needed = Math.max(1, skin.unlockAds || 1);
@@ -1633,25 +1716,19 @@ export default function App() {
             const unlockedNow = nextCount >= needed;
             triggerRewardedAd(
               `Unlock Sword (${nextCount}/${needed})`,
-              () => {
-                const prev = profileRef.current;
-                const nextProgress = { ...(prev.adProgress || {}) };
-                if (unlockedNow) {
-                  delete nextProgress[`skin_${skin.id}`];
-                } else {
-                  nextProgress[`skin_${skin.id}`] = nextCount;
-                }
-                updateProfile({
-                  ...prev,
-                  adProgress: nextProgress,
-                  unlockedSkins: unlockedNow
-                    ? Array.from(new Set([...prev.unlockedSkins, skin.id]))
-                    : prev.unlockedSkins,
-                  selectedSkin: unlockedNow ? skin.id : prev.selectedSkin,
+              async () => {
+                const res = await executeVerifiedRewardClaim({
+                  profile: profileRef.current,
+                  rewardType: 'ad_unlock',
+                  category: 'skin',
+                  itemId: skin.id,
+                  nextAdCount: nextCount,
                 });
-                soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
+                if (applyProgressionOutcome(res, unlockedNow ? `Unlocked Sword! +${res.xpAwarded || 0} XP` : `Sword: ${nextCount}/${needed} Ads`)) {
+                  soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
+                }
               },
-              unlockedNow ? 'Unlocked Sword!' : `Sword: ${nextCount}/${needed} Ads`
+              ''
             );
           }}
           onSaveDeathMessage={(deathMessage, publicKillAnnounce) => {
@@ -1677,27 +1754,32 @@ export default function App() {
           onRewardCoins={() => {
             triggerRewardedAd(
               '+250 Coins',
-              () => {
-                updateProfile({ ...profileRef.current, coins: profileRef.current.coins + 250 });
-                soundEngine.play('coin');
+              async () => {
+                const res = await executeVerifiedRewardClaim({
+                  profile: profileRef.current,
+                  rewardType: 'ad_coins_250',
+                });
+                if (applyProgressionOutcome(res, '+250 Coins & +15 XP!')) {
+                  soundEngine.play('coin');
+                }
               },
-              '+250 Coins!'
+              ''
             );
           }}
-          onBuyUpgradeWithCoins={(upg) => {
+          onBuyUpgradeWithCoins={async (upg) => {
             const lv = Number(profile.shopUpgrades?.[upg.id] || 0);
             if (lv >= upg.maxLevel) return;
             const cost = upg.coinCosts[lv];
             if (profile.coins < cost) return;
-            soundEngine.play('levelUp');
-            const nextProgress = { ...(profile.adProgress || {}) };
-            delete nextProgress[`upg_${upg.id}`];
-            updateProfile({
-              ...profile,
-              coins: profile.coins - cost,
-              adProgress: nextProgress,
-              shopUpgrades: { ...(profile.shopUpgrades || {}), [upg.id]: lv + 1 },
+            const res = await executeVerifiedPurchase({
+              profile: profileRef.current,
+              kind: 'catalog_item',
+              category: 'upgrade',
+              itemId: upg.id,
+              currentUpgradeLevel: lv,
             });
+            if (!applyProgressionOutcome(res, `${upg.name} Lv.${lv + 1}! +${res.xpAwarded || 0} XP`)) return;
+            soundEngine.play('levelUp');
           }}
           onBuyUpgradeWithAd={(upg) => {
             const prevNow = profileRef.current;
@@ -1709,26 +1791,25 @@ export default function App() {
             const upgradedNow = nextCount >= needed;
             triggerRewardedAd(
               `${upg.name} (${nextCount}/${needed})`,
-              () => {
-                const prev = profileRef.current;
-                const curLv = Number(prev.shopUpgrades?.[upg.id] || 0);
-                if (curLv >= upg.maxLevel) return;
-                const nextProgress = { ...(prev.adProgress || {}) };
-                if (upgradedNow) {
-                  delete nextProgress[`upg_${upg.id}`];
-                } else {
-                  nextProgress[`upg_${upg.id}`] = nextCount;
-                }
-                updateProfile({
-                  ...prev,
-                  adProgress: nextProgress,
-                  shopUpgrades: upgradedNow
-                    ? { ...(prev.shopUpgrades || {}), [upg.id]: curLv + 1 }
-                    : prev.shopUpgrades,
+              async () => {
+                const res = await executeVerifiedRewardClaim({
+                  profile: profileRef.current,
+                  rewardType: 'ad_unlock',
+                  category: 'upgrade',
+                  itemId: upg.id,
+                  currentUpgradeLevel: lvNow,
+                  nextAdCount: nextCount,
                 });
-                soundEngine.play(upgradedNow ? 'levelUp' : 'coin');
+                if (
+                  applyProgressionOutcome(
+                    res,
+                    upgradedNow ? `${upg.name} Lv.${lvNow + 1}! +${res.xpAwarded || 0} XP` : `${upg.name}: ${nextCount}/${needed} Ads`
+                  )
+                ) {
+                  soundEngine.play(upgradedNow ? 'levelUp' : 'coin');
+                }
               },
-              upgradedNow ? `${upg.name} Lv.${lvNow + 1}!` : `${upg.name}: ${nextCount}/${needed} Ads`
+              ''
             );
           }}
           onClose={() => {
@@ -1739,6 +1820,16 @@ export default function App() {
       )}
 
       {activeModal === 'leaderboard' && <LeaderboardModal profile={profile} onClose={() => setActiveModal(null)} />}
+
+      {activeModal === 'account' && (
+        <AccountModal
+          profile={profile}
+          authUser={authUser}
+          cloudStatus={cloudStatus}
+          onAuthSynced={syncWithAuthenticatedUser}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
 
       {activeModal === 'settings' && (
         <SettingsModal

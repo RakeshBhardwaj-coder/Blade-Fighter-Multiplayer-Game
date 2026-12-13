@@ -6,14 +6,16 @@ export class DamageTextPool {
   constructor(scene, maxSize = 60) {
     this.scene = scene;
     this.pool = [];
+    const textRes = typeof window !== 'undefined' ? Math.min(3, Math.max(2, Math.ceil((window.devicePixelRatio || 1) * 1.5))) : 2;
     for (let i = 0; i < maxSize; i++) {
       const txt = scene.add.text(0, 0, '', {
         fontFamily: 'JetBrains Mono, monospace',
-        fontSize: '16px',
+        fontSize: '20px',
         fontStyle: 'bold',
         color: '#ffffff',
         stroke: '#090d16',
-        strokeThickness: 4,
+        strokeThickness: 5,
+        resolution: textRes,
       });
       txt.setOrigin(0.5);
       txt.setDepth(90);
