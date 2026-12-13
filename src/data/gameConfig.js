@@ -3,9 +3,9 @@
 export const ARENA_RADIUS = 4200;
 export const MAX_ROOM_PARTICIPANTS = 10;
 export const MATCHMAKING_WAIT_SECONDS = 15;
-export const MATCH_DURATION_SECONDS = 300; // 5:00 countdown match
-export const ZONE_SHRINK_AT_REMAINING_SECONDS = 180; // Safe zone begins shrinking at 3:00 left
-export const FINAL_SHOWDOWN_REMAINING_SECONDS = 30; // Final 30s: no respawns, only 1 winner
+export const MATCH_DURATION_SECONDS = 480; // 8:00 countdown match
+export const ZONE_SHRINK_AT_REMAINING_SECONDS = 240; // Safe zone begins shrinking at 4:00 left
+export const FINAL_SHOWDOWN_REMAINING_SECONDS = 120; // Final 2 min: race gaming, intense attack & positioning
 
 export const GAME_MODES = [
   {

@@ -292,8 +292,8 @@ export default function RoomModal({
               }}
               className={`h-10 rounded-xl font-display text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 tab === 'create'
-                  ? 'bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#072517] shadow-[0_2px_0_#064e3b]'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#041A10] shadow-[0_2px_0_#064e3b]'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               <PlusCircle className="w-3.5 h-3.5 shrink-0" />
@@ -415,7 +415,7 @@ export default function RoomModal({
               type="button"
               onClick={handleCreate}
               disabled={busy}
-              className="cartoon-btn w-full h-12 rounded-2xl bg-gradient-to-b from-[#34D399] via-[#10B981] to-[#059669] disabled:opacity-60 text-[#072617] font-display font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer comic-stroke-sm shadow-[0_3px_0_#064e3b]"
+              className="cartoon-btn w-full h-12 rounded-2xl bg-gradient-to-b from-[#34D399] via-[#10B981] to-[#059669] disabled:opacity-60 text-[#041A10] font-display font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer comic-stroke-sm shadow-[0_3px_0_#064e3b]"
             >
               {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <PlusCircle className="w-5 h-5" />}
               <span>{busy ? 'Creating Room...' : 'Create Friend Room & Play'}</span>
