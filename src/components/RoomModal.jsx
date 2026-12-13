@@ -17,6 +17,7 @@ import {
 import { ARENA_MAPS } from '../data/gameConfig.js';
 import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
 import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
+import { getCartoonArenaPreviewUrl } from '../systems/CartoonArt.js';
 
 export default function RoomModal({
   inMatch = false,
@@ -82,8 +83,8 @@ export default function RoomModal({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Join my Blade Fight Room',
-          text: liveRoom?.roomCode ? `Join my room! Code: ${liveRoom.roomCode}` : 'Join my Blade Fight arena!',
+          title: 'Join my BladeFight.io Room',
+          text: liveRoom?.roomCode ? `Join my room! Code: ${liveRoom.roomCode}` : 'Join my BladeFight.io arena!',
           url: shareLink,
         });
         return;
@@ -101,7 +102,7 @@ export default function RoomModal({
     const ok = await onCreateFriendRoom?.(mapChoice);
     setBusy(false);
     if (!ok) {
-      setErrorMsg('Could not create online room right now. Please try again.');
+      setErrorMsg(multiplayerClient.lastError || 'Could not create online room right now. Please try again.');
     }
   };
 
@@ -135,19 +136,19 @@ export default function RoomModal({
   };
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:520px)]:p-2">
-      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto custom-scroll bg-[#111826] border border-slate-700/80 rounded-2xl p-4 sm:p-6 [@media(max-height:520px)]:p-3.5 shadow-2xl space-y-4 sm:space-y-5 [@media(max-height:520px)]:space-y-3">
+    <div className="pointer-events-auto fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:520px)]:p-2">
+      <div className="cartoon-panel animate-cartoon-pop w-full max-w-md max-h-[92dvh] overflow-y-auto custom-scroll rounded-3xl p-4 sm:p-6 [@media(max-height:520px)]:p-3.5 space-y-4 sm:space-y-5 [@media(max-height:520px)]:space-y-3">
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center shrink-0">
-              <UserPlus className="w-5 h-5 text-emerald-400" />
+            <div className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#10B981] flex items-center justify-center text-[#072617] shrink-0">
+              <UserPlus className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#FFFDF7] truncate comic-stroke-sm">
                 {inMatch && liveRoom ? 'Add Friend to Room' : 'Friend Rooms'}
               </h2>
-              <p className="text-xs text-slate-400 truncate">
+              <p className="text-xs text-slate-300 font-bold truncate">
                 {inMatch && liveRoom
                   ? `${liveRoom.humanCount}/${liveRoom.maxPlayers} Friends Connected`
                   : 'Create a private room or join by code'}
@@ -157,7 +158,7 @@ export default function RoomModal({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="w-10 h-10 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition cursor-pointer shrink-0"
+            className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -165,22 +166,22 @@ export default function RoomModal({
 
         {/* Live Current Room Invite Section (when inside an online room) */}
         {liveRoom && (
-          <div className="space-y-3 bg-[#0B0F17] border border-slate-800 rounded-xl p-3.5">
+          <div className="cartoon-card space-y-3 rounded-2xl p-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-400">Room Code</span>
-              <span className="text-xs text-emerald-400 font-semibold">Live Room</span>
+              <span className="text-xs font-extrabold text-slate-300 uppercase tracking-wide">Room Code</span>
+              <span className="text-xs text-[#34D399] font-extrabold">Live Room</span>
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="flex-1 bg-[#141B29] border border-slate-700 rounded-xl px-3.5 py-2.5 font-mono-num text-xl font-black tracking-[0.2em] text-amber-300 text-center select-all">
+              <div className="cartoon-well flex-1 rounded-2xl px-3.5 py-2.5 font-mono-num text-xl font-black tracking-[0.2em] text-[#FFD426] text-center select-all">
                 {liveRoom.roomCode}
               </div>
               <button
                 type="button"
                 onClick={() => copyText(liveRoom.roomCode, 'code')}
-                className="h-12 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                className="cartoon-btn-sm h-12 px-3.5 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                {copiedWhat === 'code' ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                {copiedWhat === 'code' ? <Check className="w-4 h-4 text-[#34D399]" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedWhat === 'code' ? 'Copied' : 'Code'}</span>
               </button>
             </div>
@@ -189,7 +190,7 @@ export default function RoomModal({
               <button
                 type="button"
                 onClick={() => copyText(shareLink, 'link')}
-                className="flex-1 h-11 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-lg transition cursor-pointer"
+                className="cartoon-btn-sm flex-1 h-11 px-4 rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#082417] text-xs sm:text-sm font-display font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
                 {copiedWhat === 'link' ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
                 <span>{copiedWhat === 'link' ? 'Invite Link Copied!' : 'Copy Friend Invite Link'}</span>
@@ -198,7 +199,7 @@ export default function RoomModal({
                 type="button"
                 onClick={handleNativeShare}
                 aria-label="Share Room"
-                className="h-11 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 flex items-center justify-center transition cursor-pointer shrink-0"
+                className="cartoon-btn-sm h-11 px-3.5 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] flex items-center justify-center cursor-pointer shrink-0"
               >
                 <Share2 className="w-4 h-4" />
               </button>
@@ -254,7 +255,7 @@ export default function RoomModal({
 
         {/* Join Friend by Room Code or Paste Link */}
         <form onSubmit={handleJoinCode} className="space-y-2">
-          <label htmlFor="friend-room-code" className="block text-xs font-semibold text-slate-300">
+          <label htmlFor="friend-room-code" className="block text-xs font-extrabold text-slate-200">
             {liveRoom ? 'Join a Different Friend Room' : 'Join Friend by Code or Invite Link'}
           </label>
           <div className="flex items-center gap-2">
@@ -267,12 +268,12 @@ export default function RoomModal({
                 if (errorMsg) setErrorMsg('');
               }}
               placeholder="Enter code (e.g. K7P4XM) or paste link"
-              className="flex-1 h-11 px-3.5 rounded-xl bg-[#0B0F17] border border-slate-700 focus:border-emerald-400 outline-none text-sm font-semibold text-white placeholder:text-slate-500"
+              className="cartoon-well flex-1 h-11 px-3.5 rounded-2xl focus:border-[#34D399] outline-none text-sm font-bold text-[#FFFDF7] placeholder:text-slate-400"
             />
             <button
               type="submit"
               disabled={busy}
-              className="h-11 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+              className="cartoon-btn-sm h-11 px-4 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] disabled:opacity-60 text-[#FFFDF7] text-xs sm:text-sm font-display font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Join'}
             </button>
@@ -281,34 +282,42 @@ export default function RoomModal({
 
         {/* Create New Private Friend Room (shown on menu, or offline practice) */}
         {(!inMatch || !liveRoom) && (
-          <div className="space-y-3 pt-2 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+          <div className="space-y-3 pt-2 border-t-2 border-[#101521]">
+            <div className="flex items-center justify-between text-xs font-extrabold text-slate-200">
               <span className="flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-orange-400" />
+                <MapPin className="w-3.5 h-3.5 text-[#FF8A1E]" />
                 Pick Arena & Create Friend Room
               </span>
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-              {ARENA_MAPS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setMapChoice(m.id)}
-                  className={`py-2 px-2 rounded-xl border text-[11px] font-bold transition cursor-pointer truncate ${
-                    mapChoice === m.id
-                      ? 'bg-orange-500/20 border-orange-400 text-white'
-                      : 'bg-[#0B0F17] border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {m.name.split(' ')[0]}
-                </button>
-              ))}
+            <div className="grid grid-cols-2 gap-2.5">
+              {ARENA_MAPS.map((m) => {
+                const thumbUrl = getCartoonArenaPreviewUrl(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-label={`Select Arena ${m.id}`}
+                    onClick={() => setMapChoice(m.id)}
+                    className={`h-14 rounded-2xl border-[2.5px] overflow-hidden transition cursor-pointer ${
+                      mapChoice === m.id
+                        ? 'border-[#FFD426] ring-2 ring-[#FFD426]/50 shadow-[0_3px_0_#0A0E17] scale-[1.02]'
+                        : 'border-[#101521] opacity-85 hover:opacity-100'
+                    }`}
+                    style={{
+                      backgroundColor: m.bgPrimary,
+                      backgroundImage: thumbUrl ? `url(${thumbUrl})` : undefined,
+                      backgroundRepeat: 'repeat',
+                      backgroundSize: '84px 84px',
+                    }}
+                  />
+                );
+              })}
             </div>
             <button
               type="button"
               onClick={handleCreate}
               disabled={busy}
-              className="w-full h-12 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 hover:brightness-110 disabled:opacity-60 text-white font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg transition cursor-pointer"
+              className="cartoon-btn w-full h-12 rounded-2xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] disabled:opacity-60 text-[#FFFDF7] font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer comic-stroke-sm"
             >
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlusCircle className="w-4 h-4" />}
               <span>Create Friend Room & Play</span>
@@ -318,36 +327,36 @@ export default function RoomModal({
 
         {/* Open Public Rooms on Server */}
         {!inMatch && (
-          <div className="space-y-2 pt-2 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+          <div className="space-y-2 pt-2 border-t-2 border-[#101521]">
+            <div className="flex items-center justify-between text-xs font-extrabold text-slate-200">
               <span>Live Public Arenas</span>
               <button
                 type="button"
                 onClick={refreshLiveAndOpenRooms}
-                className="text-sky-400 hover:text-sky-300 flex items-center gap-1 cursor-pointer"
+                className="text-[#38BDF8] hover:text-sky-300 flex items-center gap-1 cursor-pointer font-bold"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingRooms ? 'animate-spin' : ''}`} />
                 <span>Refresh</span>
               </button>
             </div>
             {openRooms.length === 0 ? (
-              <div className="text-xs text-slate-500 bg-[#0B0F17] border border-slate-800/80 rounded-xl px-3 py-2.5 text-center">
-                No active public rooms yet — create a Friend Room or click Play Online!
+              <div className="cartoon-well text-xs text-slate-400 font-bold rounded-2xl px-3 py-2.5 text-center">
+                No active public rooms yet — create a Friend Room or click PLAY!
               </div>
             ) : (
               <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scroll">
                 {openRooms.map((r) => (
                   <div
                     key={r.roomId}
-                    className="flex items-center justify-between gap-2 bg-[#0B0F17] border border-slate-800 rounded-xl px-3 py-2"
+                    className="cartoon-card flex items-center justify-between gap-2 rounded-2xl px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                        <span className="font-mono-num text-amber-300">{r.roomCode || r.roomId}</span>
+                      <div className="text-xs font-extrabold text-[#FFFDF7] flex items-center gap-1.5">
+                        <span className="font-mono-num text-[#FFD426]">{r.roomCode || r.roomId}</span>
                         <span className="text-slate-500">·</span>
-                        <span className="capitalize text-slate-300 truncate">{r.mapId}</span>
+                        <span className="capitalize text-slate-200 truncate">{r.mapId}</span>
                       </div>
-                      <div className="text-[11px] text-slate-400 font-mono-num">
+                      <div className="text-[11px] text-slate-300 font-mono-num font-bold">
                         {r.clients}/{r.maxClients} Online
                       </div>
                     </div>
@@ -355,7 +364,7 @@ export default function RoomModal({
                       type="button"
                       onClick={() => handleJoinPublic(r.roomId)}
                       disabled={busy}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer shrink-0"
+                      className="cartoon-btn-sm px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#082417] text-xs font-display font-bold cursor-pointer shrink-0"
                     >
                       Join
                     </button>
@@ -367,7 +376,7 @@ export default function RoomModal({
         )}
 
         {errorMsg && (
-          <div className="text-xs font-semibold text-rose-300 bg-rose-950/60 border border-rose-500/40 rounded-xl px-3 py-2 text-center">
+          <div className="cartoon-card !bg-[#4A1C28] text-xs font-extrabold text-rose-200 rounded-2xl px-3 py-2 text-center">
             {errorMsg}
           </div>
         )}

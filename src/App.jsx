@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Coins,
   Loader2,
   Map as MapIcon,
   Play,
   Smile,
+  Sparkles,
   Swords,
   Trophy,
+  Tv,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { soundEngine } from './audio/SoundEngine.js';
+import { CoinTreasuryBadge, GoldCoinIcon } from './components/CoinUI.jsx';
 import DeathScreen from './components/DeathScreen.jsx';
 import FaceCustomizerModal from './components/FaceCustomizerModal.jsx';
 import GameCanvas from './components/GameCanvas.jsx';
@@ -21,7 +23,6 @@ import {
   AdPreviewModal,
   ArenasModal,
   ArmoryAndTauntModal,
-  CharactersModal,
   LeaderboardModal,
   SettingsModal,
   ShopModal,
@@ -31,15 +32,13 @@ import {
   ARENA_MAPS,
   CHARACTERS,
   FINAL_SHOWDOWN_REMAINING_SECONDS,
-  SWORD_SHEET_COLS,
-  SWORD_SHEET_ROWS,
   SWORD_SKINS,
-  SWORD_SPRITE_SHEET_PATH,
   ZONE_SHRINK_AT_REMAINING_SECONDS,
 } from './data/gameConfig.js';
 import { recordLeaderboardResult } from './data/LocalLeaderboard.js';
 import { applyMatchRewards, createDefaultProfile, loadPlayerProfile, savePlayerProfile } from './data/PlayerProfile.js';
 import { multiplayerClient } from './multiplayer/MultiplayerClient.js';
+import { getCartoonArenaPreviewUrl, getCartoonSwordPreviewUrl } from './systems/CartoonArt.js';
 import {
   getCachedCustomFaceDataUrl,
   renderAndCacheCustomFaceDataUrl,
@@ -88,6 +87,10 @@ export default function App() {
   const [respawnCount, setRespawnCount] = useState(0);
   const [adCooldownUntil, setAdCooldownUntil] = useState(0);
   const [nameInput, setNameInput] = useState(() => createDefaultProfile().username);
+  const [entryPhaseBanner, setEntryPhaseBanner] = useState(null);
+  const [loadingStage, setLoadingStage] = useState('Connecting to Arena...');
+  const [loadingProgress, setLoadingProgress] = useState(0);
+  const [countdownLabel, setCountdownLabel] = useState(null);
 
   const localSimRef = useRef(null);
   const sceneRef = useRef(null);
@@ -171,6 +174,7 @@ export default function App() {
       setDeathData(null);
       setKillerSpotlight({ ...payload, key: `${Date.now()}_${Math.random()}` });
       sceneRef.current?.setSpectateTarget?.(payload?.killerId || null);
+      sceneRef.current?.showKillerTaunt?.(payload?.killerId, 'Too slow!');
 
       deathRevealTimerRef.current = setTimeout(() => {
         deathRevealTimerRef.current = null;
@@ -352,13 +356,21 @@ export default function App() {
     };
   }, [joinFriendInvite, syncRoomToSdk, updateProfile]);
 
-  // Sync lobby / battle music
+  // Sync lobby / battle music & lively match-entry cartoon phase banner
   useEffect(() => {
     if (screen === 'menu') {
       soundEngine.setMusicTrack('lobby');
+      setEntryPhaseBanner(null);
     } else if (screen === 'playing') {
       const track = selectedMap === 'dark' || selectedMap === 'dungeon' ? 'dark' : 'battle';
       soundEngine.setMusicTrack(track);
+      setEntryPhaseBanner({
+        key: `${Date.now()}`,
+        title: 'BLADES READY!',
+        sub: 'FIGHT!',
+      });
+      const t = setTimeout(() => setEntryPhaseBanner(null), 1450);
+      return () => clearTimeout(t);
     }
   }, [screen, selectedMap]);
 
@@ -427,6 +439,15 @@ export default function App() {
         });
         updateProfile(updated);
       }
+
+      recordLeaderboardResult({
+        name: profileRef.current.username,
+        score: scoreVal,
+        survivalTime: survVal,
+        kills: killsVal,
+        bossKills: payload?.bossKills || 0,
+        isCurrentUser: true,
+      });
     },
     [clearDeathDelay, updateProfile]
   );
@@ -455,7 +476,7 @@ export default function App() {
     };
   }, []);
 
-  // Subscribe to Colyseus room events
+  // Subscribe to Photon Realtime room events
   useEffect(() => {
     const unsubState = multiplayerClient.on('state', (st) => {
       if (st.mapId) {
@@ -492,6 +513,15 @@ export default function App() {
         xpEarned: Math.max(20, Math.floor((payload.score || 0) / 10)),
       });
       updateProfile(updated);
+
+      recordLeaderboardResult({
+        name: profileRef.current.username,
+        score: payload?.score || 0,
+        survivalTime: payload?.survivalTime || 0,
+        kills: payload?.kills || 0,
+        bossKills: payload?.bossKills || 0,
+        isCurrentUser: true,
+      });
     });
 
     const unsubLeave = multiplayerClient.on('leave', () => {
@@ -581,6 +611,7 @@ export default function App() {
             survivalTime: payload.survivalTime,
             kills: payload.kills,
             bossKills: payload.bossKills,
+            isCurrentUser: true,
           });
         },
         onMatchEnded: (payload) => {
@@ -601,36 +632,72 @@ export default function App() {
     if (joiningOnline) return;
     soundEngine.unlock();
     soundEngine.play('roomJoin');
+    setLoadingProgress(0);
+    setCountdownLabel(null);
+    setLoadingStage('Finding Match...');
     setJoiningOnline(true);
+
+    const startedAt = performance.now();
+    const progressTimer = setInterval(() => {
+      const elapsed = performance.now() - startedAt;
+      const pct = Math.min(92, Math.round((elapsed / 700) * 92));
+      setLoadingProgress((prev) => (pct > prev ? pct : prev));
+      if (elapsed > 250) {
+        setLoadingStage('Matching Rivals...');
+      }
+    }, 35);
 
     const playerName = commitPlayerName(nameInput);
     const chosenMap = profileRef.current.selectedMap || selectedMap || 'deep_moss';
     setSelectedMap(chosenMap);
 
+    let joinedRoom = null;
     try {
       await multiplayerClient.leave();
-      const room = await multiplayerClient.playOnline(getJoinOptions(chosenMap, playerName));
-      if (room) {
-        localSimRef.current = null;
-        boostRef.current = false;
-        clearDeathDelay();
-        setIsMultiplayer(true);
-        setSelectedMap(room.state?.mapId || chosenMap);
-        setDeathData(null);
-        setPaused(false);
-        setKillFeed([]);
-        setKillConfirm(null);
-        setRespawnCount(0);
-        setAdCooldownUntil(0);
-        setActiveModal(null);
-        setScreen('playing');
-        syncRoomToSdk();
-        crazyGames.gameplayStart();
-        setJoiningOnline(false);
-        return;
-      }
+      joinedRoom = await multiplayerClient.playOnline(getJoinOptions(chosenMap, playerName));
     } catch {
-      // Fall back cleanly below
+      joinedRoom = null;
+    }
+
+    clearInterval(progressTimer);
+    setLoadingProgress(100);
+    setLoadingStage('Match Ready!');
+    await new Promise((resolve) => setTimeout(resolve, 180));
+
+    // Playful 3 -> 2 -> 1 -> GO! countdown before dropping into the arena
+    const steps = [
+      { label: '3', stage: 'Starting in 3...', ms: 340, sfx: 'countdown' },
+      { label: '2', stage: 'Starting in 2...', ms: 340, sfx: 'countdown' },
+      { label: '1', stage: 'Starting in 1...', ms: 340, sfx: 'countdown' },
+      { label: 'GO!', stage: 'GO! Battle Ready!', ms: 260, sfx: 'levelUp' },
+    ];
+    for (const step of steps) {
+      setCountdownLabel(step.label);
+      setLoadingStage(step.stage);
+      soundEngine.play(step.sfx);
+      await new Promise((resolve) => setTimeout(resolve, step.ms));
+    }
+
+    setCountdownLabel(null);
+
+    if (joinedRoom) {
+      localSimRef.current = null;
+      boostRef.current = false;
+      clearDeathDelay();
+      setIsMultiplayer(true);
+      setSelectedMap(joinedRoom.state?.mapId || chosenMap);
+      setDeathData(null);
+      setPaused(false);
+      setKillFeed([]);
+      setKillConfirm(null);
+      setRespawnCount(0);
+      setAdCooldownUntil(0);
+      setActiveModal(null);
+      setScreen('playing');
+      syncRoomToSdk();
+      crazyGames.gameplayStart();
+      setJoiningOnline(false);
+      return;
     }
 
     setJoiningOnline(false);
@@ -704,6 +771,27 @@ export default function App() {
   }, []);
 
   const finishLeaveToMenu = async () => {
+    const curHud = hudRef.current;
+    if (curHud && ((curHud.score || 0) > 0 || (curHud.kills || 0) > 0 || (curHud.matchTime || 0) > 0)) {
+      const updated = applyMatchRewards(profileRef.current, {
+        score: curHud.score || 0,
+        survivalTime: curHud.matchTime || 0,
+        kills: curHud.kills || 0,
+        bossKills: curHud.bossKills || 0,
+        pvpKills: curHud.pvpKills || 0,
+        coinsEarned: Math.max(0, curHud.coins || 0),
+        xpEarned: Math.max(0, Math.floor((curHud.score || 0) / 12)),
+      });
+      updateProfile(updated);
+      recordLeaderboardResult({
+        name: profileRef.current.username,
+        score: curHud.score || 0,
+        survivalTime: curHud.matchTime || 0,
+        kills: curHud.kills || 0,
+        bossKills: curHud.bossKills || 0,
+        isCurrentUser: true,
+      });
+    }
     boostRef.current = false;
     clearDeathDelay();
     crazyGames.gameplayStop();
@@ -887,7 +975,7 @@ export default function App() {
   const isMuted = sdkMuted || (!profile.settings.musicEnabled && !profile.settings.sfxEnabled);
 
   return (
-    <div className="relative w-full h-full bg-[#0B0F17] text-slate-100 overflow-hidden select-none">
+    <div className="relative w-full h-full bg-[#101826] text-[#FFFDF7] overflow-hidden select-none">
       {/* Main Menu with Live Interactive Arena Preview */}
       {screen === 'menu' && (
         <div className="relative w-full h-full flex flex-col justify-between overflow-hidden">
@@ -905,27 +993,24 @@ export default function App() {
               isDemo={true}
               onSceneReady={handleDemoSceneReady}
             />
-            {/* Edge-weighted vignette keeps center arena crystal-clear while ensuring readable top/bottom UI contrast */}
-            <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_46%,rgba(11,15,23,0.04)_0%,rgba(11,15,23,0.34)_64%,rgba(11,15,23,0.88)_100%)]" />
+            {/* Soft comic edge vignette keeping center live cartoon arena crisp */}
+            <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_46%,rgba(16,24,38,0.02)_0%,rgba(16,24,38,0.22)_66%,rgba(9,13,22,0.82)_100%)]" />
           </div>
 
           {/* Top Left Coins + Top Right Audio & Leaderboard Quick Controls */}
           <div className="relative z-20 w-full flex items-center justify-between px-3 sm:px-5 pt-2.5 sm:pt-3.5 shrink-0">
-            <button
-              type="button"
+            <CoinTreasuryBadge
+              coins={profile.coins}
+              size="md"
+              showPlus
               onClick={() => {
                 soundEngine.unlock();
                 soundEngine.play('click');
                 setActiveModal('shop');
               }}
-              title="Open Shop"
-              className="px-3 py-1.5 rounded-xl bg-[#0D1320]/88 hover:bg-[#162035] border border-white/15 hover:border-amber-500/50 flex items-center gap-1.5 text-xs font-mono-num font-bold text-amber-400 cursor-pointer shadow-lg backdrop-blur-md transition whitespace-nowrap shrink-0"
-            >
-              <Coins className="w-4 h-4" />
-              <span>{profile.coins.toLocaleString()}</span>
-            </button>
+            />
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -935,9 +1020,9 @@ export default function App() {
                 }}
                 aria-label="Leaderboard"
                 title="Leaderboard"
-                className="w-9 h-9 rounded-xl bg-[#0D1320]/88 hover:bg-[#162035] border border-white/15 text-amber-400 flex items-center justify-center backdrop-blur-md shadow-lg transition cursor-pointer"
+                className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFD426] flex items-center justify-center cursor-pointer"
               >
-                <Trophy className="w-4 h-4" />
+                <Trophy className="w-5 h-5" />
               </button>
               <button
                 type="button"
@@ -951,36 +1036,36 @@ export default function App() {
                 }}
                 aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
                 title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-                className="w-9 h-9 rounded-xl bg-[#0D1320]/88 hover:bg-[#162035] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md shadow-lg transition cursor-pointer"
+                className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#FFFDF7] flex items-center justify-center cursor-pointer"
               >
-                {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-orange-400" />}
+                {isMuted ? <VolumeX className="w-5 h-5 text-rose-400" /> : <Volume2 className="w-5 h-5 text-[#FF8A1E]" />}
               </button>
             </div>
           </div>
 
-          {/* Main Menu Overlay: Clean Title at Top, Open Live Arena in Center, Icon Selectors + Play Dock at Bottom */}
+          {/* Main Menu Overlay: Cartoon Comic Title at Top, Open Live Arena in Center, Cartoon Dock at Bottom */}
           <main className="relative z-10 w-full flex-1 min-h-0 max-w-xl mx-auto px-3 pb-3 sm:pb-5 flex flex-col justify-between items-center text-center pointer-events-none">
-            <div className="w-full flex flex-col items-center pt-1 sm:pt-2 shrink-0">
-              <h1 className="font-display font-extrabold text-white tracking-tight leading-none text-3xl sm:text-5xl text-balance drop-shadow-[0_4px_18px_rgba(0,0,0,0.88)]">
-                Blade <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">Fight</span>
+            <div className="w-full flex flex-col items-center pt-1 sm:pt-2 shrink-0 animate-cartoon-title">
+              <h1 className="font-display font-bold tracking-tight leading-none text-4xl sm:text-6xl text-balance comic-stroke">
+                <span className="text-[#FFFDF7]">Blade</span>
+                <span className="text-[#FF8A1E]">Fight</span>
+                <span className="text-[#FFD426]">.io</span>
               </h1>
             </div>
 
             {/* Center Viewing Window: Unobstructed Live Preview Arena */}
             <div className="flex-1 min-h-[140px] w-full pointer-events-none" aria-hidden="true" />
 
-            {/* Bottom Control Dock: Icon Selectors (Face / Arena / Sword), Name + Play, Play with Friends, Audio */}
-            <div className="w-full max-w-md bg-[#0B0F17]/84 backdrop-blur-md border border-white/14 rounded-2xl p-2.5 sm:p-3 shadow-2xl space-y-2.5 shrink-0 pointer-events-auto">
+            {/* Bottom Cartoon Control Dock */}
+            <div className="cartoon-panel animate-cartoon-dock w-full max-w-md rounded-3xl p-3 sm:p-3.5 space-y-2.5 shrink-0 pointer-events-auto">
               {/* Visual Icon Selectors Row: Face, Arena, Sword */}
               {(() => {
                 const activeChar = CHARACTERS.find((c) => c.id === profile.selectedCharacter) || CHARACTERS[0];
                 const faceEnabled = Boolean(profile.customFace?.enabled && customFacePreview);
                 const currentMap = ARENA_MAPS.find((m) => m.id === activeMenuMapId) || ARENA_MAPS[0];
                 const currentSkin = SWORD_SKINS.find((s) => s.id === profile.selectedSkin) || SWORD_SKINS[0];
-                const swordCell = currentSkin?.spriteCell || { row: 1, col: 0 };
-                const swordColPct = SWORD_SHEET_COLS > 1 ? (swordCell.col / (SWORD_SHEET_COLS - 1)) * 100 : 0;
-                const swordRowPct = SWORD_SHEET_ROWS > 1 ? (swordCell.row / (SWORD_SHEET_ROWS - 1)) * 100 : 0;
-                const swordEdgeHex = `#${(currentSkin?.edgeColor || 0xf59e0b).toString(16).padStart(6, '0')}`;
+                const arenaPreviewUrl = getCartoonArenaPreviewUrl(currentMap.id);
+                const swordPreviewUrl = getCartoonSwordPreviewUrl(currentSkin.id);
 
                 return (
                   <div className="w-full grid grid-cols-3 gap-2">
@@ -993,11 +1078,11 @@ export default function App() {
                       }}
                       title={`Face: ${faceEnabled ? 'Custom Face' : activeChar.name}`}
                       aria-label="Choose Face"
-                      className="group bg-white/6 hover:bg-white/14 border border-white/12 hover:border-orange-400/60 rounded-xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
+                      className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
-                      <span className="w-10 h-10 rounded-full overflow-hidden border-2 border-orange-400/75 bg-[#0B0F17] flex items-center justify-center shadow-md group-hover:scale-105 transition-transform shrink-0">
+                      <span className="w-11 h-11 rounded-full overflow-hidden border-[2.5px] border-[#101521] bg-[#141C2E] flex items-center justify-center shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0">
                         {faceEnabled ? (
-                          <img src={customFacePreview} alt="Face" className="w-8 h-8 object-contain" />
+                          <img src={customFacePreview} alt="Face" className="w-9 h-9 object-contain" />
                         ) : activeChar.portrait ? (
                           <img
                             src={activeChar.portrait}
@@ -1006,10 +1091,10 @@ export default function App() {
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <Smile className="w-5 h-5 text-orange-400" />
+                          <Smile className="w-5 h-5 text-[#FF8A1E]" />
                         )}
                       </span>
-                      <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap leading-none">
+                      <span className="font-display text-xs font-bold text-[#FFFDF7] comic-stroke-sm whitespace-nowrap leading-none">
                         Face
                       </span>
                     </button>
@@ -1023,20 +1108,19 @@ export default function App() {
                       }}
                       title="Arena"
                       aria-label="Choose Arena"
-                      className="group bg-white/6 hover:bg-white/14 border border-white/12 hover:border-emerald-400/60 rounded-xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
+                      className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
                       <span
-                        className="relative w-10 h-10 rounded-xl overflow-hidden border-2 border-emerald-400/70 bg-[#0B0F17] flex items-center justify-center shadow-md group-hover:scale-105 transition-transform shrink-0"
+                        className="relative w-11 h-11 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-[#141C2E] flex items-center justify-center shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0"
                         style={{
                           backgroundColor: currentMap.bgPrimary,
-                          backgroundImage: currentMap.texturePath ? `url('${currentMap.texturePath}')` : undefined,
+                          backgroundImage: arenaPreviewUrl ? `url('${arenaPreviewUrl}')` : undefined,
                           backgroundSize: '48px 48px',
                         }}
                       >
-                        <span className="absolute inset-0 bg-black/20" />
-                        <MapIcon className="relative w-4 h-4 text-emerald-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
+                        <MapIcon className="relative w-4 h-4 text-[#FFFDF7] drop-shadow-[0_2px_0_#101521]" />
                       </span>
-                      <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap leading-none">
+                      <span className="font-display text-xs font-bold text-[#FFFDF7] comic-stroke-sm whitespace-nowrap leading-none">
                         Arena
                       </span>
                     </button>
@@ -1050,22 +1134,20 @@ export default function App() {
                       }}
                       title="Sword"
                       aria-label="Choose Sword"
-                      className="group bg-white/6 hover:bg-white/14 border border-white/12 hover:border-amber-400/60 rounded-xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
+                      className="cartoon-card group hover:bg-[#2F4168] rounded-2xl py-2 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition min-w-0"
                     >
-                      <span
-                        className="w-10 h-10 rounded-xl overflow-hidden border-2 border-amber-400/70 bg-[#0B0F17] flex items-center justify-center p-1 shadow-md group-hover:scale-105 transition-transform shrink-0"
-                        style={{ boxShadow: `inset 0 0 12px ${swordEdgeHex}44` }}
-                      >
-                        <span
-                          className="h-full aspect-[177/288] bg-no-repeat drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]"
-                          style={{
-                            backgroundImage: `url('${SWORD_SPRITE_SHEET_PATH}')`,
-                            backgroundSize: `${SWORD_SHEET_COLS * 100}% ${SWORD_SHEET_ROWS * 100}%`,
-                            backgroundPosition: `${swordColPct}% ${swordRowPct}%`,
-                          }}
-                        />
+                      <span className="w-11 h-11 rounded-2xl overflow-hidden border-[2.5px] border-[#101521] bg-[#141C2E] flex items-center justify-center p-1 shadow-[0_2px_0_#0A0E17] group-hover:scale-105 transition-transform shrink-0">
+                        {swordPreviewUrl ? (
+                          <img
+                            src={swordPreviewUrl}
+                            alt=""
+                            className="h-9 w-6 object-contain drop-shadow-[0_2px_0_rgba(16,21,33,0.9)]"
+                          />
+                        ) : (
+                          <Swords className="w-5 h-5 text-[#FFD426]" />
+                        )}
                       </span>
-                      <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap leading-none">
+                      <span className="font-display text-xs font-bold text-[#FFFDF7] comic-stroke-sm whitespace-nowrap leading-none">
                         Sword
                       </span>
                     </button>
@@ -1098,16 +1180,16 @@ export default function App() {
                     }
                   }}
                   placeholder="Your Name"
-                  className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-black/45 border border-white/20 focus:border-orange-500 outline-none text-sm font-bold text-white text-center placeholder:text-slate-400 transition"
+                  className="cartoon-well flex-1 min-w-0 h-11 px-3 rounded-2xl focus:border-[#FFD426] outline-none text-sm font-extrabold text-[#FFFDF7] text-center placeholder:text-slate-400 transition"
                 />
                 <button
                   type="button"
                   onClick={handlePlayOnline}
                   disabled={joiningOnline}
-                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-display font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] disabled:opacity-70 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  className="cartoon-btn h-11 px-6 rounded-2xl bg-gradient-to-b from-[#FF8E2B] via-[#F97316] to-[#EA580C] text-[#FFFDF7] font-display font-bold text-base disabled:opacity-70 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 comic-stroke-sm"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  <span>{joiningOnline ? '...' : 'Play'}</span>
+                  <span>{joiningOnline ? '...' : 'PLAY!'}</span>
                 </button>
               </div>
 
@@ -1119,19 +1201,19 @@ export default function App() {
                   soundEngine.play('click');
                   setActiveModal('room');
                 }}
-                className="w-full h-9 px-3 rounded-xl bg-white/8 hover:bg-white/14 border border-white/15 text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                className="cartoon-btn-sm w-full h-10 px-3 rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#082417] font-display text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
               >
-                <Users className="w-4 h-4 text-emerald-400 shrink-0" />
+                <Users className="w-4 h-4 shrink-0" />
                 <span>Play with Friends</span>
               </button>
 
-              {/* Compact Audio Controls Row (Hidden only on ultra-short landscape heights where mute button top-right suffices) */}
-              <div className="w-full pt-0.5 border-t border-white/10 [@media(max-height:520px)]:hidden">
-                <div className="grid grid-cols-3 gap-2.5 text-[10px]">
+              {/* Compact Audio Controls Row */}
+              <div className="w-full pt-1.5 border-t-2 border-[#101521]/70 [@media(max-height:520px)]:hidden">
+                <div className="grid grid-cols-3 gap-2.5 text-[11px] font-bold">
                   <div>
-                    <div className="text-slate-300 flex justify-between mb-0.5">
+                    <div className="text-slate-200 flex justify-between mb-0.5">
                       <span>Master</span>
-                      <span className="font-mono-num">{Math.round((profile.settings.masterVolume ?? 1.0) * 100)}%</span>
+                      <span className="font-mono-num text-[#FFD426]">{Math.round((profile.settings.masterVolume ?? 1.0) * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1148,13 +1230,13 @@ export default function App() {
                         updateProfile(nextProfile);
                         soundEngine.applySettings(nextProfile.settings);
                       }}
-                      className="w-full accent-orange-500 cursor-pointer h-1"
+                      className="w-full accent-[#FF8A1E] cursor-pointer h-1.5"
                     />
                   </div>
                   <div>
-                    <div className="text-slate-300 flex justify-between mb-0.5">
+                    <div className="text-slate-200 flex justify-between mb-0.5">
                       <span>Music</span>
-                      <span className="font-mono-num">{Math.round((profile.settings.musicVolume ?? 0.55) * 100)}%</span>
+                      <span className="font-mono-num text-[#FFD426]">{Math.round((profile.settings.musicVolume ?? 0.55) * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1171,13 +1253,13 @@ export default function App() {
                         updateProfile(nextProfile);
                         soundEngine.applySettings(nextProfile.settings);
                       }}
-                      className="w-full accent-orange-500 cursor-pointer h-1"
+                      className="w-full accent-[#FF8A1E] cursor-pointer h-1.5"
                     />
                   </div>
                   <div>
-                    <div className="text-slate-300 flex justify-between mb-0.5">
+                    <div className="text-slate-200 flex justify-between mb-0.5">
                       <span>SFX</span>
-                      <span className="font-mono-num">{Math.round((profile.settings.sfxVolume ?? 0.75) * 100)}%</span>
+                      <span className="font-mono-num text-[#FFD426]">{Math.round((profile.settings.sfxVolume ?? 0.75) * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1194,17 +1276,54 @@ export default function App() {
                         updateProfile(nextProfile);
                         soundEngine.applySettings(nextProfile.settings);
                       }}
-                      className="w-full accent-orange-500 cursor-pointer h-1"
+                      className="w-full accent-[#FF8A1E] cursor-pointer h-1.5"
                     />
                   </div>
                 </div>
               </div>
 
               {inviteToast && (
-                <div className="text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-3 py-1 rounded-lg text-center">
+                <div className="cartoon-card text-xs font-extrabold text-[#34D399] bg-[#143025] px-3 py-1.5 rounded-xl text-center">
                   {inviteToast}
                 </div>
               )}
+
+              {adNotice && !activeModal && (
+                <div className="cartoon-card text-xs font-extrabold text-amber-200 !bg-[#4A3012] px-3 py-1.5 rounded-xl text-center">
+                  {adNotice}
+                </div>
+              )}
+
+              {/* Bottom Watch Ad Reward Button */}
+              <button
+                type="button"
+                disabled={hasAdblock}
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.play('click');
+                  triggerRewardedAd(
+                    '+250 Free Coins',
+                    () => {
+                      updateProfile({
+                        ...profileRef.current,
+                        coins: (profileRef.current.coins || 0) + 250,
+                      });
+                      soundEngine.play('coin');
+                    },
+                    '+250 Coins Added!'
+                  );
+                }}
+                className="cartoon-btn-sm w-full h-10 px-3 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] disabled:opacity-45 disabled:cursor-not-allowed text-[#2E1900] font-display text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <Tv className="w-4 h-4 shrink-0" />
+                <span>{hasAdblock ? 'AdBlocker ON' : 'Watch Ad'}</span>
+                {!hasAdblock && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#2E1900]/15 font-mono-num text-xs font-black">
+                    <GoldCoinIcon className="w-3.5 h-3.5" />
+                    <span>+250</span>
+                  </span>
+                )}
+              </button>
             </div>
           </main>
         </div>
@@ -1252,6 +1371,23 @@ export default function App() {
             onLeaveMatch={handleLeaveMatch}
             onActivateNitro={() => localSimRef.current?.activateNitro?.()}
           />
+
+          {/* Lively Cartoon Phase Entry Slam Banner */}
+          {entryPhaseBanner && (
+            <div
+              key={entryPhaseBanner.key}
+              className="pointer-events-none fixed left-1/2 top-[30%] z-40 animate-phase-slam flex flex-col items-center text-center select-none"
+            >
+              <div className="cartoon-panel bg-gradient-to-b from-[#FF8A1E] to-[#EA580C] rounded-3xl px-6 py-2.5 -rotate-2">
+                <div className="font-display text-xs sm:text-sm font-bold tracking-widest uppercase text-[#FEF08A] comic-stroke-sm">
+                  {entryPhaseBanner.title}
+                </div>
+                <div className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#FFFDF7] comic-stroke leading-none">
+                  {entryPhaseBanner.sub}
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -1273,56 +1409,6 @@ export default function App() {
       )}
 
       {/* Modals */}
-      {activeModal === 'chars' && (
-        <CharactersModal
-          profile={profile}
-          hasAdblock={hasAdblock}
-          adNotice={adNotice}
-          onSelectChar={(id) => updateProfile({ ...profile, selectedCharacter: id })}
-          onUnlockCharWithCoins={(char) => {
-            if (profile.coins < char.unlockCoins) return;
-            soundEngine.play('coin');
-            updateProfile({
-              ...profile,
-              coins: profile.coins - char.unlockCoins,
-              unlockedCharacters: Array.from(new Set([...profile.unlockedCharacters, char.id])),
-              selectedCharacter: char.id,
-            });
-          }}
-          onUnlockCharWithAd={(char) => {
-            const needed = Math.max(1, char.unlockAds || 1);
-            const cur = Number(profileRef.current.adProgress?.[`char_${char.id}`] || 0);
-            const nextCount = cur + 1;
-            const unlockedNow = nextCount >= needed;
-            triggerRewardedAd(
-              `${char.name} (${nextCount}/${needed})`,
-              () => {
-                const prev = profileRef.current;
-                const nextProgress = { ...(prev.adProgress || {}) };
-                if (unlockedNow) {
-                  delete nextProgress[`char_${char.id}`];
-                } else {
-                  nextProgress[`char_${char.id}`] = nextCount;
-                }
-                updateProfile({
-                  ...prev,
-                  adProgress: nextProgress,
-                  unlockedCharacters: unlockedNow
-                    ? Array.from(new Set([...prev.unlockedCharacters, char.id]))
-                    : prev.unlockedCharacters,
-                  selectedCharacter: unlockedNow ? char.id : prev.selectedCharacter,
-                });
-                soundEngine.play(unlockedNow ? 'levelUp' : 'coin');
-              },
-              unlockedNow ? `Unlocked ${char.name}!` : `${char.name}: ${nextCount}/${needed} Ads`
-            );
-          }}
-          onClose={() => {
-            setAdNotice('');
-            setActiveModal(null);
-          }}
-        />
-      )}
 
       {activeModal === 'face' && (
         <FaceCustomizerModal
@@ -1629,14 +1715,6 @@ export default function App() {
               upgradedNow ? `${upg.name} Lv.${lvNow + 1}!` : `${upg.name}: ${nextCount}/${needed} Ads`
             );
           }}
-          onOpenChars={() => {
-            setAdNotice('');
-            setActiveModal('chars');
-          }}
-          onOpenSkins={() => {
-            setAdNotice('');
-            setActiveModal('armory');
-          }}
           onClose={() => {
             setAdNotice('');
             setActiveModal(null);
@@ -1644,7 +1722,7 @@ export default function App() {
         />
       )}
 
-      {activeModal === 'leaderboard' && <LeaderboardModal onClose={() => setActiveModal(null)} />}
+      {activeModal === 'leaderboard' && <LeaderboardModal profile={profile} onClose={() => setActiveModal(null)} />}
 
       {activeModal === 'settings' && (
         <SettingsModal
@@ -1683,11 +1761,102 @@ export default function App() {
         }}
       />
 
+      {joiningOnline && (
+        <div
+          className="fixed inset-0 z-[65] bg-[#102318]/92 backdrop-blur-sm flex flex-col items-center justify-center p-4 select-none"
+          role="status"
+          aria-live="polite"
+        >
+          {/* Top Loading & Countdown Feedback Banner */}
+          <div className="fixed top-3.5 sm:top-5 left-1/2 -translate-x-1/2 z-10 cartoon-panel rounded-2xl px-4 py-2 flex items-center gap-3 max-w-[92vw]">
+            <Loader2 className="w-4 h-4 text-[#FFD426] animate-spin shrink-0" />
+            <span className="font-display text-xs sm:text-sm font-bold text-[#FFFDF7] tracking-wide uppercase comic-stroke-sm whitespace-nowrap">
+              {loadingStage}
+            </span>
+            <div className="cartoon-well w-20 sm:w-28 h-2.5 rounded-full overflow-hidden shrink-0">
+              <div
+                className="cartoon-stripes h-full rounded-full transition-[width] duration-75"
+                style={{ width: `${Math.max(4, loadingProgress)}%` }}
+              />
+            </div>
+            <span className="font-mono-num text-xs font-black text-[#FFD426] shrink-0">
+              {countdownLabel || `${loadingProgress}%`}
+            </span>
+          </div>
+
+          {/* Center Playful Cartoon Loader + 0%->100% + 3-2-1-GO Countdown */}
+          <div className="cartoon-panel animate-cartoon-pop rounded-[2rem] px-7 py-6 sm:px-10 sm:py-8 flex flex-col items-center text-center max-w-sm w-full gap-4">
+            <div className="relative flex items-center justify-center">
+              {countdownLabel ? (
+                <div
+                  key={countdownLabel}
+                  className={`animate-cartoon-pop w-28 h-28 rounded-full border-[4px] border-[#101521] shadow-[inset_0_5px_0_rgba(255,255,255,0.42),0_7px_0_#090D16] flex items-center justify-center ${
+                    countdownLabel === 'GO!'
+                      ? 'bg-gradient-to-b from-[#4ADE80] via-[#22C55E] to-[#16A34A]'
+                      : 'bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B]'
+                  }`}
+                >
+                  <span
+                    className={`font-display font-bold comic-stroke leading-none ${
+                      countdownLabel === 'GO!' ? 'text-4xl text-[#FFFDF7]' : 'text-6xl text-[#FFFDF7]'
+                    }`}
+                  >
+                    {countdownLabel}
+                  </span>
+                </div>
+              ) : (
+                <div className="animate-cartoon-wobble w-24 h-24 rounded-full bg-gradient-to-b from-[#FF8E2B] via-[#F97316] to-[#EA580C] border-[4px] border-[#101521] shadow-[inset_0_4px_0_rgba(255,255,255,0.4),0_6px_0_#090D16] flex items-center justify-center">
+                  <Swords className="w-12 h-12 text-[#FFFDF7] drop-shadow-[0_3px_0_#101521]" />
+                </div>
+              )}
+              <div className="absolute -top-1 -right-2 w-8 h-8 rounded-full bg-[#FFD426] border-[3px] border-[#101521] shadow-[0_3px_0_#090D16] flex items-center justify-center animate-bounce">
+                <Sparkles className="w-4 h-4 text-[#2E1900]" />
+              </div>
+            </div>
+
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#FFFDF7] comic-stroke leading-tight">
+                BladeFight<span className="text-[#FFD426]">.io</span>
+              </h2>
+              <p className="mt-1 font-display text-sm sm:text-base font-bold text-[#34D399] comic-stroke-sm">
+                {loadingStage}
+              </p>
+            </div>
+
+            <div className="w-full space-y-2">
+              <div className="flex items-center justify-between text-xs font-extrabold px-1">
+                <span className="text-slate-300 uppercase tracking-wider">
+                  {countdownLabel ? 'Arena Ready' : 'Loading Match'}
+                </span>
+                <span className="font-mono-num text-[#FFD426]">{loadingProgress}%</span>
+              </div>
+              <div className="cartoon-well w-full h-4 rounded-full p-0.5 overflow-hidden">
+                <div
+                  className="cartoon-stripes h-full rounded-full border border-[#101521] transition-[width] duration-75"
+                  style={{ width: `${Math.max(4, loadingProgress)}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <span className="w-3 h-3 rounded-full bg-[#FFD426] border-2 border-[#101521] animate-bounce" />
+                <span
+                  className="w-3 h-3 rounded-full bg-[#FF8A1E] border-2 border-[#101521] animate-bounce"
+                  style={{ animationDelay: '120ms' }}
+                />
+                <span
+                  className="w-3 h-3 rounded-full bg-[#34D399] border-2 border-[#101521] animate-bounce"
+                  style={{ animationDelay: '240ms' }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {adLoading && (
         <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111826] border border-slate-700 rounded-2xl px-6 py-5 flex flex-col items-center gap-3 text-center shadow-2xl">
-            <Loader2 className="w-8 h-8 text-orange-400 animate-spin" />
-            <div className="font-display text-sm font-bold text-white">Loading advertisement...</div>
+          <div className="cartoon-panel animate-cartoon-pop rounded-3xl px-6 py-5 flex flex-col items-center gap-3 text-center">
+            <Loader2 className="w-8 h-8 text-[#FFD426] animate-spin" />
+            <div className="font-display text-base font-bold text-[#FFFDF7] comic-stroke-sm">Loading advertisement...</div>
           </div>
         </div>
       )}

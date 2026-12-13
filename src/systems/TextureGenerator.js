@@ -3,10 +3,9 @@ import {
   ARENA_MAPS,
   CHARACTERS,
   CHARACTER_VFX_THEMES,
-  SWORD_SHEET_COLS,
-  SWORD_SHEET_ROWS,
   SWORD_SKINS,
 } from '../data/gameConfig.js';
+import { drawCartoonSword } from './CartoonArt.js';
 
 function hexCss(num, alpha = 1) {
   const hex = (num >>> 0).toString(16).padStart(6, '0');
@@ -70,146 +69,23 @@ function refreshCustomFaceTexture(scene) {
   }
 }
 
-function drawSwordSkinTexture(scene, skin, sheetImg) {
+function drawSwordSkinTexture(scene, skin) {
   const key = `sword_${skin.id}`;
   if (scene.textures.exists(key)) {
     scene.textures.remove(key);
   }
 
-  if (sheetImg && skin.spriteCell && sheetImg.width > 0 && sheetImg.height > 0) {
-    const cellW = sheetImg.width / SWORD_SHEET_COLS;
-    const cellH = sheetImg.height / SWORD_SHEET_ROWS;
-    const sx = skin.spriteCell.col * cellW;
-    const sy = skin.spriteCell.row * cellH;
-    const tierBoost = Math.min(1, ((skin.tier || 1) - 1) / 19);
-
-    makeSmoothCanvas(scene, key, 96, 192, (ctx, w, h) => {
-      // Subtle combat aura glow behind higher-tier swords so battles look vibrant
-      ctx.save();
-      ctx.shadowColor = hexCss(skin.edgeColor, 0.55 + tierBoost * 0.35);
-      ctx.shadowBlur = 6 + tierBoost * 10;
-      const drawH = h - 14;
-      const drawW = Math.min(w - 6, drawH * (cellW / cellH));
-      const dx = (w - drawW) * 0.5;
-      const dy = 7;
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(sheetImg, sx, sy, cellW, cellH, dx, dy, drawW, drawH);
-      ctx.restore();
-    });
-    return;
-  }
-
-  // Fallback procedural blade (96x192 scaled consistently)
-  makeSmoothCanvas(scene, key, 96, 192, (ctx) => {
-    ctx.save();
-    ctx.scale(1.5, 192 / 144);
-    const edgeCss = hexCss(skin.edgeColor);
-    const coreCss = hexCss(skin.coreColor);
-    const bladeLight = shadeHex(skin.bladeColor, 1.15);
-    const bladeBase = hexCss(skin.bladeColor);
-    const bladeDark = shadeHex(skin.bladeColor, 0.68);
-
-    ctx.save();
-    ctx.shadowColor = hexCss(skin.edgeColor, 0.85);
-    ctx.shadowBlur = 12;
-
-    ctx.beginPath();
-    ctx.moveTo(32, 7);
-    ctx.lineTo(20, 30);
-    ctx.lineTo(18.5, 97);
-    ctx.lineTo(32, 97);
-    ctx.closePath();
-    const lg = ctx.createLinearGradient(18, 7, 32, 97);
-    lg.addColorStop(0, bladeLight);
-    lg.addColorStop(1, bladeBase);
-    ctx.fillStyle = lg;
-    ctx.fill();
-    ctx.restore();
-
-    ctx.beginPath();
-    ctx.moveTo(32, 7);
-    ctx.lineTo(44, 30);
-    ctx.lineTo(45.5, 97);
-    ctx.lineTo(32, 97);
-    ctx.closePath();
-    const rg = ctx.createLinearGradient(32, 7, 46, 97);
-    rg.addColorStop(0, bladeBase);
-    rg.addColorStop(1, bladeDark);
-    ctx.fillStyle = rg;
-    ctx.fill();
-
-    const cg = ctx.createLinearGradient(32, 16, 32, 95);
-    cg.addColorStop(0, '#ffffff');
-    cg.addColorStop(0.25, edgeCss);
-    cg.addColorStop(1, coreCss);
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.moveTo(32, 16);
-    ctx.lineTo(35.5, 34);
-    ctx.lineTo(35, 94);
-    ctx.lineTo(29, 94);
-    ctx.lineTo(28.5, 34);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(32, 7);
-    ctx.lineTo(44, 30);
-    ctx.lineTo(45.5, 97);
-    ctx.lineTo(18.5, 97);
-    ctx.lineTo(20, 30);
-    ctx.closePath();
-    ctx.stroke();
-
-    ctx.fillStyle = '#5c2810';
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 2.4;
-    roundRectPath(ctx, 27.5, 104, 9, 24, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    const guardGrad = ctx.createLinearGradient(10, 96, 54, 108);
-    guardGrad.addColorStop(0, '#475569');
-    guardGrad.addColorStop(0.5, '#cbd5e1');
-    guardGrad.addColorStop(1, '#334155');
-    ctx.fillStyle = guardGrad;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(10, 94);
-    ctx.quadraticCurveTo(32, 100, 54, 94);
-    ctx.lineTo(49, 105);
-    ctx.quadraticCurveTo(32, 108, 15, 105);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = edgeCss;
-    ctx.beginPath();
-    ctx.arc(32, 100.5, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = edgeCss;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(32, 132, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+  makeSmoothCanvas(scene, key, 96, 192, (ctx, w, h) => {
+    drawCartoonSword(ctx, w, h, skin);
   });
 }
 
 function refreshSwordTextures(scene) {
-  const hasSheet = scene.textures.exists('raw_swords_sheet');
-  const sheetImg = hasSheet ? scene.textures.get('raw_swords_sheet').getSourceImage() : null;
-  if (scene.textures.exists('particle_spark') && !sheetImg && scene.textures.exists(`sword_${SWORD_SKINS[SWORD_SKINS.length - 1]?.id}`)) {
+  if (scene.textures.exists('particle_spark') && scene.textures.exists(`sword_${SWORD_SKINS[SWORD_SKINS.length - 1]?.id}`)) {
     return;
   }
   for (const skin of SWORD_SKINS) {
-    drawSwordSkinTexture(scene, skin, sheetImg);
+    drawSwordSkinTexture(scene, skin);
   }
 }
 
@@ -228,79 +104,63 @@ export function generateGameTextures(scene) {
     g.destroy();
   }
 
-  // 2. Mid & Large Gold Coins + Heal Orb (no blue XP pills)
+  // 2. Classic Juicy 2D Cartoon Coins (bold ink outline, bright gold face, 3D rim)
   const makeCoinTexture = (key, size, isLarge) => {
     makeSmoothCanvas(scene, key, size, size, (ctx) => {
       const c = size * 0.5;
-      const r = size * 0.32;
+      const r = size * 0.34;
 
-      // Soft warm golden glow behind the coin
-      const aura = ctx.createRadialGradient(c, c, r * 0.2, c, c, size * 0.48);
-      aura.addColorStop(0, isLarge ? 'rgba(251, 191, 36, 0.52)' : 'rgba(251, 191, 36, 0.36)');
-      aura.addColorStop(0.6, 'rgba(245, 158, 11, 0.14)');
-      aura.addColorStop(1, 'rgba(245, 158, 11, 0)');
-      ctx.fillStyle = aura;
+      // Soft drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
       ctx.beginPath();
-      ctx.arc(c, c, size * 0.48, 0, Math.PI * 2);
+      ctx.ellipse(c, c + r * 0.45, r * 0.9, r * 0.45, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Coin outer rim
-      ctx.save();
-      ctx.shadowColor = isLarge ? 'rgba(251, 191, 36, 0.7)' : 'rgba(245, 158, 11, 0.45)';
-      ctx.shadowBlur = isLarge ? 8 : 6;
-      const rimGrad = ctx.createLinearGradient(c - r, c - r, c + r, c + r);
-      rimGrad.addColorStop(0, '#fef08a');
-      rimGrad.addColorStop(0.45, '#f59e0b');
-      rimGrad.addColorStop(1, '#b45309');
-      ctx.fillStyle = rimGrad;
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 2.4;
+      // 3D lower coin extrusion rim
+      ctx.fillStyle = '#B45309';
+      ctx.strokeStyle = '#140E08';
+      ctx.lineWidth = isLarge ? 3.2 : 2.8;
       ctx.beginPath();
-      ctx.arc(c, c, r, 0, Math.PI * 2);
+      ctx.arc(c, c + 3.2, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.restore();
 
-      // Inner coin face
-      const innerR = r * 0.76;
-      const faceGrad = ctx.createRadialGradient(c - r * 0.25, c - r * 0.25, 1, c, c, innerR);
-      faceGrad.addColorStop(0, '#fef9c3');
-      faceGrad.addColorStop(0.55, '#fbbf24');
-      faceGrad.addColorStop(1, '#d97706');
+      // Bright sunny yellow-gold front face
+      const faceGrad = ctx.createLinearGradient(c - r, c - r, c + r, c + r);
+      faceGrad.addColorStop(0, '#FFF59D');
+      faceGrad.addColorStop(0.45, '#FFD426');
+      faceGrad.addColorStop(1, '#F59E0B');
       ctx.fillStyle = faceGrad;
+      ctx.strokeStyle = '#140E08';
+      ctx.lineWidth = isLarge ? 3.2 : 2.8;
       ctx.beginPath();
-      ctx.arc(c, c, innerR, 0, Math.PI * 2);
+      ctx.arc(c, c - 1, r, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Central embossed emblem (crown/diamond crest for large, vertical bar crest for mid)
-      ctx.fillStyle = '#fffbeb';
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 1.4;
-      if (isLarge) {
-        const s = r * 0.44;
-        ctx.beginPath();
-        ctx.moveTo(c, c - s);
-        ctx.lineTo(c + s * 0.72, c);
-        ctx.lineTo(c, c + s);
-        ctx.lineTo(c - s * 0.72, c);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        roundRectPath(ctx, c - r * 0.14, c - r * 0.36, r * 0.28, r * 0.72, 2.5);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Specular glint
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      // Inner recessed cartoon ring
+      ctx.fillStyle = '#FBBF24';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(c - r * 0.34, c - r * 0.34, 2.4, 0, Math.PI * 2);
+      ctx.arc(c, c - 1, r * 0.68, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+
+      // Vertical cartoon shine bar
+      ctx.fillStyle = '#FFFBEB';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = 1.5;
+      roundRectPath(ctx, c - r * 0.14, c - 1 - r * 0.38, r * 0.28, r * 0.76, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Crisp curved highlight
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(c, c - 1, r * 0.74, -Math.PI * 0.85, -Math.PI * 0.45);
+      ctx.stroke();
     });
   };
   makeCoinTexture('orb_coin', 64, false);
@@ -870,58 +730,24 @@ export function generateGameTextures(scene) {
     }
   });
 
-  // 3. Hand-painted / User-provided seamless Arena Ground Tiles (256x256 seamless)
+  // 3. Seamless Moss Arena Ground Tiles (512x512) from attached moss textures
   for (const map of ARENA_MAPS) {
     const key = `tile_${map.id}`;
-    const rawTileKey = `raw_tile_${map.id}`;
-    if (map.texturePath && scene.textures.exists(rawTileKey)) {
-      const sourceImg = scene.textures.get(rawTileKey).getSourceImage();
-      if (sourceImg) {
-        makeSmoothCanvas(scene, key, 512, 512, (ctx) => {
-          ctx.drawImage(sourceImg, 0, 0, 512, 512);
-        });
-        continue;
+    if (scene.textures.exists(key)) {
+      scene.textures.remove(key);
+    }
+    const rawKey = `raw_tile_${map.id}`;
+    const srcImg = scene.textures.exists(rawKey)
+      ? scene.textures.get(rawKey).getSourceImage()
+      : null;
+    makeSmoothCanvas(scene, key, 512, 512, (ctx, w, h) => {
+      if (srcImg) {
+        ctx.drawImage(srcImg, 0, 0, w, h);
+      } else {
+        ctx.fillStyle = map.bgPrimary || '#12251A';
+        ctx.fillRect(0, 0, w, h);
       }
-    }
-
-    const g = scene.make.graphics({ x: 0, y: 0, add: false });
-    g.fillStyle(map.groundColor, 1);
-    g.fillRect(0, 0, 256, 256);
-
-    // Flagstone / natural tile slabs
-    g.lineStyle(2, Phaser.Display.Color.HexStringToColor(map.tileLine).color, 0.55);
-    const slabs = [
-      [8, 8, 112, 112],
-      [128, 12, 118, 104],
-      [10, 128, 108, 118],
-      [126, 124, 120, 122],
-    ];
-    for (const [x, y, w, h] of slabs) {
-      g.fillStyle(Phaser.Display.Color.HexStringToColor(map.bgSecondary).color, 0.45);
-      g.fillRoundedRect(x, y, w, h, 10);
-      g.strokeRoundedRect(x, y, w, h, 10);
-    }
-
-    // Subtle painted veins / moss / runes
-    g.lineStyle(2, map.accentHex, 0.22);
-    g.beginPath();
-    g.moveTo(40, 44);
-    g.lineTo(75, 68);
-    g.lineTo(62, 96);
-    g.strokePath();
-
-    g.beginPath();
-    g.moveTo(175, 150);
-    g.lineTo(205, 185);
-    g.lineTo(188, 215);
-    g.strokePath();
-
-    g.fillStyle(map.glowHex, 0.14);
-    g.fillCircle(190, 62, 14);
-    g.fillCircle(66, 195, 10);
-
-    g.generateTexture(key, 256, 256);
-    g.destroy();
+    });
   }
 
   // 4. Characters (64x64 top-down cartoon fantasy heroes / custom sprites)

@@ -6,7 +6,6 @@ import {
   CHARACTERS,
   MATCH_DURATION_SECONDS,
   SWORD_SKINS,
-  SWORD_SPRITE_SHEET_PATH,
   resolvePlayerColorTheme,
 } from '../data/gameConfig.js';
 import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
@@ -56,6 +55,7 @@ export class ArenaScene extends Phaser.Scene {
     this.botFacePoolCount = 0;
     this._customFaceToken = 0;
     this._customFaceEnabled = true;
+    this.killerTaunt = null;
   }
 
   setSpectateTarget(id) {
@@ -70,17 +70,14 @@ export class ArenaScene extends Phaser.Scene {
     this.load.on('loaderror', (fileObj) => {
       console.warn(`[Asset Loader] Optional asset "${fileObj?.key}" could not be loaded; falling back to procedural generation.`);
     });
-    if (!this.textures.exists('raw_swords_sheet')) {
-      this.load.image('raw_swords_sheet', SWORD_SPRITE_SHEET_PATH);
+    for (const map of ARENA_MAPS) {
+      if (map.texturePath && !this.textures.exists(`raw_tile_${map.id}`)) {
+        this.load.image(`raw_tile_${map.id}`, map.texturePath);
+      }
     }
     for (const ch of CHARACTERS) {
       if (ch.sprite && !this.textures.exists(`raw_char_${ch.id}`)) {
         this.load.image(`raw_char_${ch.id}`, ch.sprite);
-      }
-    }
-    for (const map of ARENA_MAPS) {
-      if (map.texturePath && !this.textures.exists(`raw_tile_${map.id}`)) {
-        this.load.image(`raw_tile_${map.id}`, map.texturePath);
       }
     }
     if (this.textures.exists('raw_char_custom_local')) {
@@ -109,13 +106,11 @@ export class ArenaScene extends Phaser.Scene {
     this.ground = this.add.tileSprite(0, 0, ARENA_RADIUS * 2.6, ARENA_RADIUS * 2.6, `tile_${mapCfg.id}`);
     this.ground.setDepth(0);
 
-    // Center arena rune emblem
+    // Cartoon arena center emblem & bold-ink outer arena perimeter
     const runeG = this.add.graphics();
     runeG.setDepth(2);
-    runeG.lineStyle(2, mapCfg.accentHex, 0.25);
-    runeG.strokeCircle(0, 0, 140);
-    runeG.strokeCircle(0, 0, 260);
     this.runeGraphics = runeG;
+    this._drawArenaMarkings(mapCfg);
 
     // Graphics layer for boss telegraphs, nitro ribbon trails, and blast rings
     this.nitroTrailGraphics = this.add.graphics();
@@ -142,23 +137,8 @@ export class ArenaScene extends Phaser.Scene {
     this.particlePool = new ParticlePool(this, 110);
     this.nitroPool = new NitroEffectPool(this, 48, 20);
 
-    // Lightweight viewport-local ambient particles
-    for (let i = 0; i < 18; i++) {
-      const mote = this.add.image(
-        (Math.random() - 0.5) * 900,
-        (Math.random() - 0.5) * 700,
-        'particle_spark'
-      );
-      mote.setDepth(80);
-      mote.setTint(mapCfg.glowHex);
-      mote.setAlpha(0.32);
-      mote.setScale(0.28 + Math.random() * 0.28);
-      this.ambientMotes.push({
-        sprite: mote,
-        vx: (Math.random() - 0.5) * 24,
-        vy: mapCfg.ambientType === 'snow' ? 28 + Math.random() * 18 : (Math.random() - 0.5) * 24,
-      });
-    }
+    // Clean arena floor without distracting floating sparks
+    this.ambientMotes = [];
 
     const isDemo = Boolean(this.bridge?.isDemo?.());
 
@@ -275,6 +255,10 @@ export class ArenaScene extends Phaser.Scene {
 
     this.events.once('shutdown', () => {
       this._unsubFx?.();
+      if (this.killerTaunt?.container) {
+        this.killerTaunt.container.destroy();
+        this.killerTaunt = null;
+      }
       if (this._onWinKeyDown) window.removeEventListener('keydown', this._onWinKeyDown);
       if (this._onWinKeyUp) window.removeEventListener('keyup', this._onWinKeyUp);
       if (this._onWinBlur) window.removeEventListener('blur', this._onWinBlur);
@@ -501,12 +485,13 @@ export class ArenaScene extends Phaser.Scene {
           this.shakeTrauma = Math.min(0.85, this.shakeTrauma + 0.65);
           this.killZoomPunch = 1.32;
           soundEngine.play('playerDeath');
+          this.showKillerTaunt(fx.killerId, fx.taunt || 'Too slow!');
         } else if (audible) {
           this.shakeTrauma = Math.min(0.55, this.shakeTrauma + 0.28);
           soundEngine.play('playerHit');
         }
       } else if (fx.t === 'sfx') {
-        if (!isDemo) soundEngine.play(fx.name);
+        if (!isDemo && (!fx.playerId || fx.playerId === localId)) soundEngine.play(fx.name);
       }
     }
   }
@@ -571,6 +556,7 @@ export class ArenaScene extends Phaser.Scene {
     const localAlive = Boolean(state.players?.get(localId)?.alive);
     this._renderJoystick(!isDemo && localAlive);
     this._updateAmbientMotes(dt, wv);
+    this._updateKillerTaunt(rawDt);
 
     this.dmgPool.update(dt);
     this.particlePool.update(dt);
@@ -889,24 +875,24 @@ export class ArenaScene extends Phaser.Scene {
         const body = this.add.image(0, 0, charTexKey);
         const isKing = Boolean(p.isKing);
         const nameTxt = this.add.text(0, -40, p.name || 'Warrior', {
-          fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: '11.5px',
+          fontFamily: 'Fredoka, Nunito, sans-serif',
+          fontSize: '12px',
           fontStyle: 'bold',
-          color: id === localId ? '#FDE047' : isKing ? '#FBBF24' : '#FFFFFF',
-          stroke: '#090D16',
-          strokeThickness: 3,
+          color: id === localId ? '#FDE047' : isKing ? '#FBBF24' : '#FFFDF7',
+          stroke: '#101521',
+          strokeThickness: 4,
         }).setOrigin(0.5);
         const crown = this.add.image(0, -60, 'boss_crown');
         crown.setScale(0.85);
         crown.setVisible(isKing);
         const badgeColor = id === localId ? '#FDE047' : isKing ? '#FBBF24' : '#38BDF8';
         const lvlBadge = this.add.text(0, 38, `Lv.${p.level || 1}`, {
-          fontFamily: 'JetBrains Mono, monospace',
-          fontSize: '12px',
+          fontFamily: 'Fredoka, Nunito, sans-serif',
+          fontSize: '12.5px',
           fontStyle: 'bold',
           color: badgeColor,
-          stroke: '#090D16',
-          strokeThickness: 3.5,
+          stroke: '#101521',
+          strokeThickness: 4,
         }).setOrigin(0.5);
 
         const shieldRing = this.add.image(0, 0, 'fx_shield_ring');
@@ -1442,22 +1428,22 @@ export class ArenaScene extends Phaser.Scene {
         const isKing = Boolean(e.isKing);
         const enemyName = e.name || 'Guard';
         const nameTxt = this.add.text(0, e.isBoss ? -52 : -40, enemyName, {
-          fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: e.isBoss ? '13px' : '11px',
+          fontFamily: 'Fredoka, Nunito, sans-serif',
+          fontSize: e.isBoss ? '13.5px' : '11.5px',
           fontStyle: 'bold',
           color: isKing || e.isBoss ? '#FBBF24' : '#FCA5A5',
-          stroke: '#090D16',
-          strokeThickness: 3,
+          stroke: '#101521',
+          strokeThickness: 4,
         }).setOrigin(0.5);
 
         const baseLvlY = e.isBoss ? 50 : 38;
         const lvlBadge = this.add.text(0, baseLvlY, `Lv.${Math.max(1, eSwords)}`, {
-          fontFamily: 'JetBrains Mono, monospace',
-          fontSize: e.isBoss ? '13px' : '11.5px',
+          fontFamily: 'Fredoka, Nunito, sans-serif',
+          fontSize: e.isBoss ? '13.5px' : '12px',
           fontStyle: 'bold',
           color: badgeColor,
-          stroke: '#090D16',
-          strokeThickness: 3.5,
+          stroke: '#101521',
+          strokeThickness: 4,
         }).setOrigin(0.5);
 
         const crown = this.add.image(0, -68, 'boss_crown');
@@ -2079,12 +2065,12 @@ export class ArenaScene extends Phaser.Scene {
 
     while (this.threatLabels.length < showCount) {
       const t = this.add.text(0, 0, '', {
-        fontFamily: 'JetBrains Mono, monospace',
-        fontSize: '10px',
+        fontFamily: 'Fredoka, Nunito, sans-serif',
+        fontSize: '11px',
         fontStyle: 'bold',
         color: '#FEF08A',
-        stroke: '#090D16',
-        strokeThickness: 3,
+        stroke: '#101521',
+        strokeThickness: 3.5,
       }).setOrigin(0.5);
       t.setDepth(96);
       this.threatLabels.push(t);
@@ -2261,6 +2247,119 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
+  _drawArenaMarkings(mapCfg) {
+    if (!this.runeGraphics || !mapCfg) return;
+    const g = this.runeGraphics;
+    g.clear();
+
+    const accent = mapCfg.accentHex || 0x10b981;
+    const borderCol = mapCfg.borderColor || 0x34d399;
+
+    // Subtle center arena circle
+    g.lineStyle(3, accent, 0.22);
+    g.strokeCircle(0, 0, 160);
+
+    // Clean, bold arena boundary ring at ARENA_RADIUS
+    g.lineStyle(14, 0x0b1710, 0.72);
+    g.strokeCircle(0, 0, ARENA_RADIUS);
+    g.lineStyle(6, borderCol, 0.75);
+    g.strokeCircle(0, 0, ARENA_RADIUS);
+  }
+
+  showKillerTaunt(killerId, text = 'Too slow!') {
+    if (!this.sys || this.sys.isDestroyed) return;
+    if (this.killerTaunt?.container) {
+      this.killerTaunt.container.destroy();
+      this.killerTaunt = null;
+    }
+
+    const killerView = killerId
+      ? this.playerViews.get(killerId) || this.enemyViews.get(killerId)
+      : null;
+    const startX = killerView ? killerView.container.x : this.camFocusX ?? 0;
+    const startY = killerView ? killerView.container.y : this.camFocusY ?? 0;
+
+    const container = this.add.container(startX, startY - 90);
+    container.setDepth(155);
+
+    const bubbleW = 132;
+    const bubbleH = 44;
+    const bg = this.add.graphics();
+
+    // Comic drop shadow
+    bg.fillStyle(0x090d16, 0.9);
+    bg.fillRoundedRect(-bubbleW / 2 + 2, -bubbleH / 2 + 5, bubbleW, bubbleH, 16);
+    bg.fillTriangle(-9, bubbleH / 2 + 2, 11, bubbleH / 2 + 2, 0, bubbleH / 2 + 19);
+
+    // Thick dark ink outline + cream comic speech fill
+    bg.fillStyle(0x101521, 1);
+    bg.fillRoundedRect(-bubbleW / 2 - 3.5, -bubbleH / 2 - 3.5, bubbleW + 7, bubbleH + 7, 18);
+    bg.fillTriangle(-12, bubbleH / 2 - 2, 12, bubbleH / 2 - 2, 0, bubbleH / 2 + 17);
+
+    bg.fillStyle(0xfffdf7, 1);
+    bg.fillRoundedRect(-bubbleW / 2, -bubbleH / 2, bubbleW, bubbleH, 15);
+    bg.fillTriangle(-8, bubbleH / 2 - 1, 8, bubbleH / 2 - 1, 0, bubbleH / 2 + 12);
+
+    // Subtle sunny yellow inner top rim
+    bg.fillStyle(0xfef08a, 0.65);
+    bg.fillRoundedRect(-bubbleW / 2 + 6, -bubbleH / 2 + 3, bubbleW - 12, 8, 6);
+
+    const label = this.add
+      .text(0, -1, text || 'Too slow!', {
+        fontFamily: 'Fredoka, Nunito, sans-serif',
+        fontSize: '20px',
+        fontStyle: 'bold',
+        color: '#EF4444',
+        stroke: '#101521',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5);
+
+    container.add([bg, label]);
+    container.setScale(0.25);
+
+    this.killerTaunt = {
+      container,
+      killerId: killerId || null,
+      fallbackX: startX,
+      fallbackY: startY,
+      elapsed: 0,
+      duration: 2.35,
+    };
+  }
+
+  _updateKillerTaunt(dt) {
+    const t = this.killerTaunt;
+    if (!t || !t.container) return;
+    t.elapsed += dt;
+    if (t.elapsed >= t.duration) {
+      t.container.destroy();
+      this.killerTaunt = null;
+      return;
+    }
+
+    const view = t.killerId
+      ? this.playerViews.get(t.killerId) || this.enemyViews.get(t.killerId)
+      : null;
+    if (view?.container?.visible) {
+      t.fallbackX = view.container.x;
+      t.fallbackY = view.container.y;
+    }
+
+    const scaleMult = view?.lastScale || 1;
+    const headOffset = 88 * Math.max(1, scaleMult * 0.85) + Math.sin(t.elapsed * 9) * 3;
+    t.container.setPosition(t.fallbackX, t.fallbackY - headOffset);
+
+    // Pop-in spring then gentle hold & quick fade-out
+    const popT = Math.min(1, t.elapsed / 0.22);
+    const spring = popT < 1 ? 0.25 + Math.sin(popT * Math.PI * 0.72) * 0.95 : 1;
+    const zoomScale = Math.max(0.85, Math.min(1.45, this._zoomTextScale || 1));
+    t.container.setScale(spring * zoomScale);
+
+    const fadeStart = t.duration - 0.35;
+    t.container.setAlpha(t.elapsed > fadeStart ? Math.max(0, (t.duration - t.elapsed) / 0.35) : 1);
+  }
+
   setMap(mapId) {
     if (!this.sys || this.sys.isDestroyed) return;
     const mapCfg = ARENA_MAPS.find((m) => m.id === mapId) || ARENA_MAPS[0];
@@ -2272,12 +2371,7 @@ export class ArenaScene extends Phaser.Scene {
     if (this.ground && this.textures.exists(tileKey)) {
       this.ground.setTexture(tileKey);
     }
-    if (this.runeGraphics) {
-      this.runeGraphics.clear();
-      this.runeGraphics.lineStyle(2, mapCfg.accentHex, 0.25);
-      this.runeGraphics.strokeCircle(0, 0, 140);
-      this.runeGraphics.strokeCircle(0, 0, 260);
-    }
+    this._drawArenaMarkings(mapCfg);
     for (let i = 0; i < this.ambientMotes.length; i++) {
       const m = this.ambientMotes[i];
       m.sprite?.setTint(mapCfg.glowHex);

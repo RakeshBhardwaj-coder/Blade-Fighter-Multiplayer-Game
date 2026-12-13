@@ -5,9 +5,16 @@ import { DEFAULT_DEATH_MESSAGE, sanitizeDeathMessage, sanitizeUsername } from '.
 
 const PROFILE_STORAGE_KEY = 'blade_fight_profile_v1';
 const DEFAULT_MAP_ID = ARENA_MAPS[0]?.id || 'deep_moss';
+const VALID_MAP_IDS = new Set(ARENA_MAPS.map((m) => m.id));
 
 function resolveValidMapId(mapId) {
-  return ARENA_MAPS.some((m) => m.id === mapId) ? mapId : DEFAULT_MAP_ID;
+  return VALID_MAP_IDS.has(mapId) ? mapId : DEFAULT_MAP_ID;
+}
+
+function filterValidMapIds(mapIds) {
+  return Array.from(new Set([DEFAULT_MAP_ID, ...(Array.isArray(mapIds) ? mapIds : [])])).filter((id) =>
+    VALID_MAP_IDS.has(id)
+  );
 }
 
 export function createDefaultProfile() {
@@ -61,7 +68,7 @@ export function createDefaultProfile() {
             ...base,
             ...parsed,
             selectedMap: resolveValidMapId(parsed.selectedMap),
-            unlockedMaps: Array.from(new Set([DEFAULT_MAP_ID, ...(parsed.unlockedMaps || [])])),
+            unlockedMaps: filterValidMapIds(parsed.unlockedMaps),
             unlockedFaces: Array.from(
               new Set([
                 ...STARTER_UNLOCKED_FACES,
@@ -97,7 +104,7 @@ export async function loadPlayerProfile() {
         settings: { ...base.settings, ...(parsed.settings || {}) },
         unlockedCharacters: Array.from(new Set([...base.unlockedCharacters, ...(parsed.unlockedCharacters || [])])),
         unlockedSkins: Array.from(new Set([...base.unlockedSkins, ...(parsed.unlockedSkins || [])])),
-        unlockedMaps: Array.from(new Set([DEFAULT_MAP_ID, ...base.unlockedMaps, ...(parsed.unlockedMaps || [])])),
+        unlockedMaps: filterValidMapIds([...base.unlockedMaps, ...(parsed.unlockedMaps || [])]),
         unlockedFaces: Array.from(
           new Set([
             ...STARTER_UNLOCKED_FACES,
@@ -152,7 +159,7 @@ export function checkScoreUnlocks(profile) {
     ...profile,
     unlockedCharacters: [...(profile.unlockedCharacters || ['crimson_knight'])],
     unlockedSkins: [...(profile.unlockedSkins || ['molten_edge'])],
-    unlockedMaps: Array.from(new Set([DEFAULT_MAP_ID, ...(profile.unlockedMaps || [])])),
+    unlockedMaps: filterValidMapIds(profile.unlockedMaps),
     unlockedAchievements: [...(profile.unlockedAchievements || [])],
   };
 

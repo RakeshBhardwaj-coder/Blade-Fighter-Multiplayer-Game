@@ -21,9 +21,39 @@ function clamp(v, min, max) {
 }
 
 export class LocalSimulation {
-  constructor({ mode, mapId, username, characterId, colorTheme, skinId, shopUpgrades, deathMessage, publicKillAnnounce, onFx, onLevelUp, onKilled, onMatchEnded }) {
+  constructor({
+    mode,
+    mapId,
+    username,
+    characterId,
+    colorTheme,
+    skinId,
+    shopUpgrades,
+    deathMessage,
+    publicKillAnnounce,
+    localId,
+    isNetworkHost = false,
+    roomCode = '',
+    maxPlayers = 10,
+    isPrivate = false,
+    hostId = '',
+    skipInitialLocalPlayer = false,
+    skipInitialWorld = false,
+    onFx,
+    onLevelUp,
+    onAnyLevelUp,
+    onKilled,
+    onAnyKilled,
+    onMatchEnded,
+    onAnyMatchEnded,
+  }) {
     this.mode = mode || 'solo';
     this.isDemo = this.mode === 'demo';
+    this.isNetworkHost = Boolean(isNetworkHost);
+    this.roomCode = roomCode || '';
+    this.maxPlayers = Number(maxPlayers) || 10;
+    this.isPrivate = Boolean(isPrivate);
+    this.hostId = hostId || '';
     this.mapId = mapId || 'deep_moss';
     this.shopUpgrades = shopUpgrades || {};
     this.phase = 'playing';
@@ -43,10 +73,16 @@ export class LocalSimulation {
 
     this.onFx = onFx;
     this.onLevelUp = onLevelUp;
+    this.onAnyLevelUp = onAnyLevelUp;
     this.onKilled = onKilled;
+    this.onAnyKilled = onAnyKilled;
     this.onMatchEnded = onMatchEnded;
+    this.onAnyMatchEnded = onAnyMatchEnded;
 
-    this.localId = 'local_player';
+    this.localId = localId || 'local_player';
+    if (this.isNetworkHost && !this.hostId) {
+      this.hostId = this.localId;
+    }
     this.nextId = 1;
     this.spawnTimer = this.isDemo ? 0.5 : 1.6;
     this.swordSpawnTimer = this.isDemo ? 0.6 : 1.8;
@@ -60,33 +96,40 @@ export class LocalSimulation {
     this.localDeathTimer = 0;
     this.pendingDeathPayload = null;
 
-    const localSpawn = this.isDemo ? { x: -80, y: 20 } : this._findSafeSpawnPoint(this.localId);
-    const charCfg = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
-    this._createPlayer(this.localId, {
-      name: username || 'Warrior',
-      isBot: false,
-      isKing: false,
-      characterId: charCfg.id,
-      colorTheme: colorTheme || charCfg.colorTheme || '',
-      skinId: skinId || 'molten_edge',
-      shopUpgrades: this.shopUpgrades,
-      deathMessage: deathMessage || DEFAULT_DEATH_MESSAGE,
-      publicKillAnnounce: Boolean(publicKillAnnounce),
-      x: localSpawn.x,
-      y: localSpawn.y,
-    });
+    if (skipInitialWorld) {
+      return;
+    }
 
-    if (this.isDemo) {
-      const lp = this.players.get(this.localId);
-      const lMeta = this.playerMeta.get(this.localId);
-      if (lp && lMeta) {
-        lp.swordCount = 4;
-        lp.hp = 4;
-        lp.maxHp = 4;
-        lp.invulnTimer = 0.2;
-        lMeta.weapons.orbit = 4;
-        lp.weaponsCsv = 'orbit:4';
-        this._recalcPlayerScale(lp);
+    if (!skipInitialLocalPlayer) {
+      const localSpawn = this.isDemo ? { x: -80, y: 20 } : this._findSafeSpawnPoint(this.localId);
+      const charCfg = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
+      this._createPlayer(this.localId, {
+        name: username || 'Warrior',
+        isBot: false,
+        isHost: this.isNetworkHost ? (!this.hostId || this.hostId === this.localId) : false,
+        isKing: false,
+        characterId: charCfg.id,
+        colorTheme: colorTheme || charCfg.colorTheme || '',
+        skinId: skinId || 'molten_edge',
+        shopUpgrades: this.shopUpgrades,
+        deathMessage: deathMessage || DEFAULT_DEATH_MESSAGE,
+        publicKillAnnounce: Boolean(publicKillAnnounce),
+        x: localSpawn.x,
+        y: localSpawn.y,
+      });
+
+      if (this.isDemo) {
+        const lp = this.players.get(this.localId);
+        const lMeta = this.playerMeta.get(this.localId);
+        if (lp && lMeta) {
+          lp.swordCount = 4;
+          lp.hp = 4;
+          lp.maxHp = 4;
+          lp.invulnTimer = 0.2;
+          lMeta.weapons.orbit = 4;
+          lp.weaponsCsv = 'orbit:4';
+          this._recalcPlayerScale(lp);
+        }
       }
     }
 
@@ -187,6 +230,7 @@ export class LocalSimulation {
       id,
       name: cfg.name,
       isBot: cfg.isBot,
+      isHost: Boolean(cfg.isHost),
       isKing: Boolean(cfg.isKing),
       characterId: charCfg.id,
       colorTheme: cfg.colorTheme || charCfg.colorTheme || '',
@@ -273,6 +317,91 @@ export class LocalSimulation {
       this.input.dx = 0;
       this.input.dy = 0;
     }
+  }
+
+  setPlayerInput(playerId, dx, dy, boost = false) {
+    if (playerId === this.localId) {
+      this.setInput(dx, dy, boost);
+      return;
+    }
+    const meta = this.playerMeta.get(playerId);
+    if (!meta) return;
+    meta.wantsBoost = Boolean(boost);
+    const len = Math.hypot(dx, dy);
+    if (len > 0.01) {
+      meta.dirX = dx / Math.max(1, len);
+      meta.dirY = dy / Math.max(1, len);
+    } else {
+      meta.dirX = 0;
+      meta.dirY = 0;
+    }
+  }
+
+  addNetworkPlayer(playerId, cfg = {}, isHost = false) {
+    if (!playerId) return;
+    const existing = this.players.get(playerId);
+    if (existing) {
+      if (cfg.username) existing.name = existing.isKing ? `King ${cfg.username.replace(/^King\s+/i, '')}` : cfg.username;
+      if (cfg.characterId) existing.characterId = cfg.characterId;
+      if (cfg.colorTheme !== undefined) existing.colorTheme = cfg.colorTheme;
+      if (cfg.skinId) existing.skinId = cfg.skinId;
+      existing.isHost = Boolean(isHost);
+      existing.isBot = false;
+      return;
+    }
+
+    // Replace one bot when a remote human joins so total arena combatant count stays balanced
+    if (this.players.size >= 10) {
+      for (const [bid, bp] of this.players.entries()) {
+        if (bp.isBot) {
+          this.players.delete(bid);
+          this.playerMeta.delete(bid);
+          break;
+        }
+      }
+    }
+
+    const spawn = this._findSafeSpawnPoint(playerId);
+    const charCfg = CHARACTERS.find((c) => c.id === cfg.characterId) || CHARACTERS[0];
+    this._createPlayer(playerId, {
+      name: cfg.username || 'Warrior',
+      isBot: false,
+      isHost: Boolean(isHost),
+      isKing: false,
+      characterId: charCfg.id,
+      colorTheme: cfg.colorTheme || charCfg.colorTheme || '',
+      skinId: cfg.skinId || 'molten_edge',
+      shopUpgrades: cfg.shopUpgrades || {},
+      deathMessage: cfg.deathMessage || DEFAULT_DEATH_MESSAGE,
+      publicKillAnnounce: Boolean(cfg.publicKillAnnounce),
+      x: spawn.x,
+      y: spawn.y,
+    });
+  }
+
+  removeNetworkPlayer(playerId) {
+    if (!playerId) return;
+    this.players.delete(playerId);
+    this.playerMeta.delete(playerId);
+  }
+
+  updatePlayerDeathMessage(playerId, deathMessage, publicKillAnnounce) {
+    const meta = this.playerMeta.get(playerId);
+    if (!meta) return;
+    if (typeof deathMessage === 'string') meta.deathMessage = deathMessage;
+    if (publicKillAnnounce !== undefined) meta.publicKillAnnounce = Boolean(publicKillAnnounce);
+  }
+
+  updateRoomMeta({ roomCode, hostId, maxPlayers, isPrivate } = {}) {
+    if (roomCode !== undefined) this.roomCode = roomCode;
+    if (hostId !== undefined) {
+      this.hostId = hostId;
+      this.players.forEach((p, id) => {
+        if (!p.isBot) p.isHost = id === hostId;
+      });
+    }
+    if (maxPlayers !== undefined) this.maxPlayers = Number(maxPlayers) || 10;
+    if (isPrivate !== undefined) this.isPrivate = Boolean(isPrivate);
   }
 
   updateDemoLoadout({ username, characterId, colorTheme, skinId, mapId } = {}) {
@@ -404,14 +533,20 @@ export class LocalSimulation {
   }
 
   respawnLocal() {
-    const p = this.players.get(this.localId);
-    const meta = this.playerMeta.get(this.localId);
+    this.respawnPlayer(this.localId);
+  }
+
+  respawnPlayer(playerId) {
+    const p = this.players.get(playerId);
+    const meta = this.playerMeta.get(playerId);
     if (!p) return;
     const loadout = computeLoadoutBonuses(p.characterId, p.skinId, meta?.shopUpgrades || this.shopUpgrades);
     p.moveSpeed = loadout.speed;
     p.alive = true;
-    this.localDeathTimer = 0;
-    this.pendingDeathPayload = null;
+    if (playerId === this.localId) {
+      this.localDeathTimer = 0;
+      this.pendingDeathPayload = null;
+    }
     this._uncrownPlayer(p);
     p.invulnTimer = 2.0;
     p.nitro = 100;
@@ -429,6 +564,9 @@ export class LocalSimulation {
       meta.idleTime = 0;
       meta.stayTime = 0;
       meta.drainTimer = 0;
+      meta.dirX = 0;
+      meta.dirY = 0;
+      meta.wantsBoost = false;
     }
     p.swordCount = Math.max(loadout.startingSwords, 2);
     p.hp = p.swordCount;
@@ -439,7 +577,7 @@ export class LocalSimulation {
       p.weaponsCsv = Object.entries(meta.weapons).map(([k, v]) => `${k}:${v}`).join(',');
     }
     this._recalcPlayerScale(p);
-    const spawnPt = this._findSafeSpawnPoint(this.localId);
+    const spawnPt = this._findSafeSpawnPoint(playerId);
     p.x = spawnPt.x;
     p.y = spawnPt.y;
     if (meta) {
@@ -640,7 +778,11 @@ export class LocalSimulation {
     }
 
     const localPlayer = this.players.get(this.localId);
-    this.wave = Math.max(1, localPlayer?.level || 1);
+    let highestLevel = 1;
+    this.players.forEach((pl) => {
+      if ((pl.level || 1) > highestLevel) highestLevel = pl.level;
+    });
+    this.wave = Math.max(1, localPlayer?.level || highestLevel);
 
     const isPvp = this.mode === 'solo' || this.mode === 'battle_arena' || this.isDemo;
     const alivePlayers = [];
@@ -750,6 +892,9 @@ export class LocalSimulation {
         }
         dirX = meta.dirX;
         dirY = meta.dirY;
+      } else if (id !== this.localId) {
+        dirX = meta.dirX || 0;
+        dirY = meta.dirY || 0;
       }
 
       meta.isMoving = Math.abs(dirX) > 0.04 || Math.abs(dirY) > 0.04;
@@ -868,21 +1013,21 @@ export class LocalSimulation {
           const { p, meta, id } = picker;
           if (o.kind === 'sword') {
             this._collectSword(p, meta);
-            if (id === this.localId) this.fxQueue.push({ t: 'sfx', name: 'clash' });
+            if (!p.isBot) this.fxQueue.push({ t: 'sfx', playerId: id, name: 'clash' });
           } else if (o.kind === 'shield') {
             p.shieldCount = Math.min(3, (p.shieldCount || 0) + 1);
             p.shieldTimer = SHIELD_DURATION;
             this.fxQueue.push({ t: 'dmg', x: p.x, y: p.y - 22, v: '+SHIELD 7s', c: 1 });
-            if (id === this.localId) this.fxQueue.push({ t: 'sfx', name: 'levelUp' });
+            if (!p.isBot) this.fxQueue.push({ t: 'sfx', playerId: id, name: 'levelUp' });
           } else if (o.kind === 'speed_potion') {
             p.speedBoostTimer = SPEED_BOOST_DURATION;
             p.nitro = Math.min(100, (p.nitro || 0) + 45);
             this.fxQueue.push({ t: 'dmg', x: p.x, y: p.y - 22, v: '+SPEED 4s', c: 1 });
-            if (id === this.localId) this.fxQueue.push({ t: 'sfx', name: 'nitro' });
+            if (!p.isBot) this.fxQueue.push({ t: 'sfx', playerId: id, name: 'nitro' });
           } else if (o.kind === 'coin' || o.kind === 'coin_large') {
             p.coins += o.value;
             p.score += o.value * 4;
-            if (id === this.localId) this.fxQueue.push({ t: 'sfx', name: 'coin' });
+            if (!p.isBot) this.fxQueue.push({ t: 'sfx', playerId: id, name: 'coin' });
           }
           this.orbs.delete(oid);
           picked = true;
@@ -1963,10 +2108,12 @@ export class LocalSimulation {
         y: victim.y,
         isLocal: victim.id === this.localId,
         victimId: victim.id,
+        killerId: attacker?.id || '',
+        taunt: 'Too slow!',
       });
 
-      if (victim.id === this.localId && !this.isDemo) {
-        this.onKilled?.({
+      if (!victim.isBot && !this.isDemo) {
+        const deathPayload = {
           killerId: attacker?.id || 'rival',
           killerName: attacker?.name || 'Blade Rival',
           killerCharacterId: attacker?.characterId || 'crimson_knight',
@@ -1979,7 +2126,11 @@ export class LocalSimulation {
           score: victim.score,
           coins: victim.coins,
           canRespawn: Math.max(0, MATCH_DURATION_SECONDS - this.matchTime) > FINAL_SHOWDOWN_REMAINING_SECONDS,
-        });
+        };
+        this.onAnyKilled?.(victim.id, deathPayload);
+        if (victim.id === this.localId) {
+          this.onKilled?.(deathPayload);
+        }
       }
     }
   }
@@ -2028,8 +2179,8 @@ export class LocalSimulation {
       this.nextKingTime = Math.min(this.nextKingTime, this.matchTime + 6);
     }
     victim.respawnTimer = Number((2 + Math.random() * 3).toFixed(2));
-    if (victim.id === this.localId) {
-      this.onKilled?.({
+    if (!victim.isBot && !this.isDemo) {
+      const zonePayload = {
         killerId: 'safe_zone',
         killerName: 'Safe Zone',
         killerCharacterId: victim.characterId || 'crimson_knight',
@@ -2042,7 +2193,11 @@ export class LocalSimulation {
         score: victim.score,
         coins: victim.coins,
         canRespawn: Math.max(0, MATCH_DURATION_SECONDS - this.matchTime) > FINAL_SHOWDOWN_REMAINING_SECONDS,
-      });
+      };
+      this.onAnyKilled?.(victim.id, zonePayload);
+      if (victim.id === this.localId) {
+        this.onKilled?.(zonePayload);
+      }
     }
   }
 
@@ -2066,8 +2221,11 @@ export class LocalSimulation {
         this._applyUpgrade(p, meta, { category: 'weapon', weaponId: wId });
       }
 
-      if (p.id === this.localId) {
-        this.onLevelUp?.({ level: p.level });
+      if (!p.isBot) {
+        this.onAnyLevelUp?.(p.id, { level: p.level });
+        if (p.id === this.localId) {
+          this.onLevelUp?.({ level: p.level });
+        }
       }
     }
   }
@@ -2260,7 +2418,11 @@ export class LocalSimulation {
   }
 
   _stepSpawning(dt, swordOrbsCount, coinOrbsCount = 0, shieldOrbsCount = 0, potionOrbsCount = 0) {
-    const local = this.players.get(this.localId);
+    const local =
+      this.players.get(this.localId) ||
+      Array.from(this.players.values()).find((pl) => !pl.isBot && pl.alive) ||
+      Array.from(this.players.values()).find((pl) => pl.alive) ||
+      Array.from(this.players.values())[0];
     if (!local) return;
     if (this.isDemo) {
       this.swordSpawnTimer -= dt;
@@ -2973,11 +3135,19 @@ export class LocalSimulation {
     }
     p.respawnTimer = 4.0;
     this.fxQueue.push({ t: 'clash', x: p.x, y: p.y, win: 0 });
-    this.fxQueue.push({ t: 'player_death', x: p.x, y: p.y, isLocal: p.id === this.localId, victimId: p.id });
+    this.fxQueue.push({
+      t: 'player_death',
+      x: p.x,
+      y: p.y,
+      isLocal: p.id === this.localId,
+      victimId: p.id,
+      killerId: enemy?.id || '',
+      taunt: 'Too slow!',
+    });
 
-    if (p.id === this.localId && !this.isDemo) {
+    if (!p.isBot && !this.isDemo) {
       const charInfo = CHARACTERS.find((c) => c.id === enemy.kind) || CHARACTERS[0];
-      this.onKilled?.({
+      const clashPayload = {
         killerId: enemy.id,
         killerName: enemy.name || (enemy.isBoss ? `${charInfo.name} Champion` : charInfo.name),
         killerCharacterId: enemy.kind,
@@ -2990,7 +3160,11 @@ export class LocalSimulation {
         score: p.score,
         coins: p.coins,
         canRespawn: Math.max(0, MATCH_DURATION_SECONDS - this.matchTime) > FINAL_SHOWDOWN_REMAINING_SECONDS,
-      });
+      };
+      this.onAnyKilled?.(p.id, clashPayload);
+      if (p.id === this.localId) {
+        this.onKilled?.(clashPayload);
+      }
     }
   }
 
@@ -3011,19 +3185,278 @@ export class LocalSimulation {
 
     const lp = this.players.get(this.localId);
     const reason = alivePlayers.length <= 1 ? 'last_survivor' : 'time_limit';
-    this.onMatchEnded?.({
+    const baseSummary = {
       matchTime: this.matchTime,
       winnerId: winner?.id || '',
       winnerName: winner?.name || 'Blade Champion',
       winnerCharacterId: winner?.characterId || 'crimson_knight',
-      isVictory: Boolean(winner && winner.id === this.localId),
       reason,
+      survivalTime: Math.floor(this.matchTime),
+    };
+
+    this.onAnyMatchEnded?.(baseSummary);
+    this.onMatchEnded?.({
+      ...baseSummary,
+      isVictory: Boolean(winner && winner.id === this.localId),
       score: lp?.score || 0,
       kills: lp?.kills || 0,
       bossKills: lp?.bossKills || 0,
       pvpKills: lp?.pvpKills || 0,
       coins: lp?.coins || 0,
-      survivalTime: Math.floor(this.matchTime),
     });
+  }
+
+  exportNetState({ includeOrbs = true } = {}) {
+    const players = [];
+    this.players.forEach((p) => {
+      players.push({
+        id: p.id,
+        name: p.name,
+        isBot: Boolean(p.isBot),
+        isHost: Boolean(p.isHost),
+        isKing: Boolean(p.isKing),
+        characterId: p.characterId,
+        colorTheme: p.colorTheme || '',
+        skinId: p.skinId || 'molten_edge',
+        x: Math.round(p.x * 10) / 10,
+        y: Math.round(p.y * 10) / 10,
+        vx: Math.round((p.vx || 0) * 10) / 10,
+        vy: Math.round((p.vy || 0) * 10) / 10,
+        moveSpeed: Math.round(p.moveSpeed || 240),
+        hp: p.hp || 0,
+        maxHp: p.maxHp || 1,
+        level: p.level || 1,
+        xp: Math.round(p.xp || 0),
+        xpToNext: Math.round(p.xpToNext || 38),
+        score: Math.round(p.score || 0),
+        kills: p.kills || 0,
+        bossKills: p.bossKills || 0,
+        pvpKills: p.pvpKills || 0,
+        coins: p.coins || 0,
+        alive: Boolean(p.alive),
+        scale: Math.round((p.scale || 1) * 1000) / 1000,
+        swordCount: p.swordCount || 0,
+        swordOrbitSpeed: Math.round((p.swordOrbitSpeed || 4.4) * 100) / 100,
+        swordRange: Math.round(p.swordRange || 46),
+        swordSizeMult: Math.round((p.swordSizeMult || 1) * 100) / 100,
+        swordDamage: Math.round(p.swordDamage || 24),
+        shieldCount: p.shieldCount || 0,
+        shieldTimer: Math.round((p.shieldTimer || 0) * 10) / 10,
+        orbitAngle: Math.round((p.orbitAngle || 0) * 100) / 100,
+        weaponsCsv: p.weaponsCsv || '',
+        evolutionsCsv: p.evolutionsCsv || '',
+        invulnTimer: Math.round((p.invulnTimer || 0) * 10) / 10,
+        respawnTimer: Math.round((p.respawnTimer || 0) * 10) / 10,
+        nitro: Math.round(p.nitro ?? 100),
+        boosting: Boolean(p.boosting),
+        speedBoostTimer: Math.round((p.speedBoostTimer || 0) * 10) / 10,
+        outsideZoneTimer: Math.round((p.outsideZoneTimer || 0) * 10) / 10,
+      });
+    });
+
+    const enemies = [];
+    this.enemies.forEach((e) => {
+      enemies.push({
+        id: e.id,
+        name: e.name,
+        kind: e.kind,
+        skinId: e.skinId || 'iron_broadsword',
+        isBoss: Boolean(e.isBoss),
+        isKing: Boolean(e.isKing),
+        x: Math.round(e.x * 10) / 10,
+        y: Math.round(e.y * 10) / 10,
+        hp: e.hp || 0,
+        maxHp: e.maxHp || 1,
+        radius: e.radius || 24,
+        scale: Math.round((e.scale || 1) * 1000) / 1000,
+        swordCount: e.swordCount || 0,
+        swordOrbitSpeed: Math.round((e.swordOrbitSpeed || 4.2) * 100) / 100,
+        swordRange: Math.round(e.swordRange || 48),
+        shieldCount: e.shieldCount || 0,
+        shieldTimer: Math.round((e.shieldTimer || 0) * 10) / 10,
+        speedBoostTimer: Math.round((e.speedBoostTimer || 0) * 10) / 10,
+        orbitAngle: Math.round((e.orbitAngle || 0) * 100) / 100,
+        burning: Boolean(e.burning),
+        telegraphTimer: Math.round((e.telegraphTimer || 0) * 10) / 10,
+        telegraphX: Math.round(e.telegraphX || 0),
+        telegraphY: Math.round(e.telegraphY || 0),
+        telegraphRadius: Math.round(e.telegraphRadius || 0),
+      });
+    });
+
+    const projectiles = [];
+    this.projectiles.forEach((pr) => {
+      projectiles.push({
+        id: pr.id,
+        ownerId: pr.ownerId,
+        kind: pr.kind,
+        x: Math.round(pr.x * 10) / 10,
+        y: Math.round(pr.y * 10) / 10,
+        vx: Math.round(pr.vx || 0),
+        vy: Math.round(pr.vy || 0),
+        angle: Math.round((pr.angle || 0) * 100) / 100,
+        radius: pr.radius || 14,
+      });
+    });
+
+    const out = {
+      roomCode: this.roomCode || '',
+      mode: this.mode,
+      mapId: this.mapId,
+      phase: this.phase,
+      matchTime: Math.round(this.matchTime * 10) / 10,
+      wave: this.wave || 1,
+      maxPlayers: this.maxPlayers || 10,
+      isPrivate: Boolean(this.isPrivate),
+      hostId: this.hostId || '',
+      bossAlert: this.bossAlert || '',
+      safeRadius: Math.round(this.safeRadius || ARENA_RADIUS),
+      players,
+      enemies,
+      projectiles,
+    };
+
+    if (includeOrbs) {
+      const orbs = [];
+      this.orbs.forEach((o) => {
+        orbs.push({
+          id: o.id,
+          kind: o.kind,
+          x: Math.round(o.x),
+          y: Math.round(o.y),
+          value: o.value || 1,
+          ttl: Math.round((o.ttl || 0) * 10) / 10,
+        });
+      });
+      out.orbs = orbs;
+    }
+
+    return out;
+  }
+
+  static importNetState(snap, localPlayerId, callbacks = {}) {
+    const sim = new LocalSimulation({
+      mode: snap?.mode || 'battle_arena',
+      mapId: snap?.mapId || 'deep_moss',
+      localId: localPlayerId,
+      isNetworkHost: true,
+      roomCode: snap?.roomCode || '',
+      maxPlayers: snap?.maxPlayers || 10,
+      isPrivate: Boolean(snap?.isPrivate),
+      hostId: localPlayerId,
+      skipInitialWorld: true,
+      ...callbacks,
+    });
+    sim.phase = snap?.phase || 'playing';
+    sim.matchTime = Number(snap?.matchTime) || 0;
+    sim.wave = Number(snap?.wave) || 1;
+    sim.bossAlert = snap?.bossAlert || '';
+    sim.safeRadius = Number(snap?.safeRadius) || ARENA_RADIUS;
+
+    let maxNumId = 1;
+    const trackNumericId = (idStr) => {
+      const m = String(idStr || '').match(/(\d+)$/);
+      if (m) maxNumId = Math.max(maxNumId, Number(m[1]) + 1);
+    };
+
+    const hydratePlayers = (list) => {
+      if (!list) return;
+      const entries = list instanceof Map ? Array.from(list.values()) : Array.isArray(list) ? list : [];
+      entries.forEach((p) => {
+        const clone = { ...p, isHost: p.id === localPlayerId };
+        sim.players.set(p.id, clone);
+        sim.playerMeta.set(p.id, {
+          speed: clone.moveSpeed || 240,
+          critChance: 0.1,
+          swordRangeBonus: 0,
+          shopUpgrades: {},
+          weapons: { orbit: clone.swordCount || 2 },
+          evolutions: new Set((clone.evolutionsCsv || '').split(',').filter(Boolean)),
+          deathMessage: DEFAULT_DEATH_MESSAGE,
+          publicKillAnnounce: false,
+          hitCooldowns: new Map(),
+          attackTimers: { shadow: 0 },
+          isMoving: false,
+          dirX: 0,
+          dirY: 0,
+          targetDirX: 0,
+          targetDirY: 0,
+          kbVx: 0,
+          kbVy: 0,
+          idleTime: 0,
+          anchorX: clone.x,
+          anchorY: clone.y,
+          stayTime: 0,
+          drainTimer: 0,
+          lastX: clone.x,
+          lastY: clone.y,
+          growthTimer: 2 + Math.random() * 2,
+          nitroCooldown: 0,
+          comboCount: 0,
+          comboTimer: 0,
+          botThinkTimer: Math.random() * 0.14,
+          pendingChoices: [],
+          botSeed: Math.random() * 50 + 1,
+        });
+      });
+    };
+
+    const hydrateEnemies = (list) => {
+      if (!list) return;
+      const entries = list instanceof Map ? Array.from(list.values()) : Array.isArray(list) ? list : [];
+      entries.forEach((e) => {
+        trackNumericId(e.id);
+        const clone = { ...e };
+        sim.enemies.set(e.id, clone);
+        sim.enemyMeta.set(e.id, {
+          speed: clone.isBoss ? 165 : 190,
+          vx: 0,
+          vy: 0,
+          damage: clone.isBoss ? 24 : 12,
+          burnTimer: 0,
+          burnTick: 0,
+          burnOwnerId: null,
+          attackCooldown: 0,
+          kbVx: 0,
+          kbVy: 0,
+          coinCharge: 0,
+          bossAbilityTimer: 4.5,
+          anchorX: clone.x,
+          anchorY: clone.y,
+          stayTime: 0,
+          drainTimer: 0,
+          patrolX: clone.x,
+          patrolY: clone.y,
+          targetSwordCount: Math.max(clone.swordCount || 2, 4),
+          hitCooldowns: new Map(),
+        });
+      });
+    };
+
+    const hydrateOrbs = (list) => {
+      if (!list) return;
+      const entries = list instanceof Map ? Array.from(list.values()) : Array.isArray(list) ? list : [];
+      entries.forEach((o) => {
+        trackNumericId(o.id);
+        sim.orbs.set(o.id, { ...o });
+      });
+    };
+
+    const hydrateProjectiles = (list) => {
+      if (!list) return;
+      const entries = list instanceof Map ? Array.from(list.values()) : Array.isArray(list) ? list : [];
+      entries.forEach((pr) => {
+        trackNumericId(pr.id);
+        sim.projectiles.set(pr.id, { ...pr });
+        sim.projMeta.set(pr.id, { damage: 20, pierce: 1, ttl: 1.5, maxTtl: 1.5, hitSet: new Set() });
+      });
+    };
+
+    hydratePlayers(snap?.players);
+    hydrateEnemies(snap?.enemies);
+    hydrateOrbs(snap?.orbs);
+    hydrateProjectiles(snap?.projectiles);
+    sim.nextId = maxNumId + 1;
+    return sim;
   }
 }

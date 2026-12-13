@@ -76,5 +76,5 @@ export function sanitizeRoomLookup(input) {
   if (roomParam?.[1]) {
     raw = decodeURIComponent(roomParam[1]);
   }
-  return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
 }

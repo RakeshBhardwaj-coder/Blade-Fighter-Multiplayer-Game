@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   Check,
-  Coins,
   Eye,
   Lock,
   RotateCcw,
@@ -12,6 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { CoinTreasuryBadge, GoldCoinIcon } from './CoinUI.jsx';
 import {
   DEFAULT_CUSTOM_FACE_CONFIG,
   EYE_SHEET_SPEC,
@@ -141,28 +141,25 @@ export default function FaceCustomizerModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 [@media(max-height:520px)]:p-2">
-      <div className="w-full max-w-4xl max-h-[92dvh] bg-[#111826] border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        {/* Clean Header */}
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 [@media(max-height:520px)]:py-2 border-b border-slate-800 shrink-0">
+      <div className="cartoon-panel animate-cartoon-pop w-full max-w-4xl max-h-[92dvh] rounded-3xl flex flex-col overflow-hidden">
+        {/* Clean Cartoon Header */}
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 [@media(max-height:520px)]:py-2 border-b-[3px] border-[#101521] bg-[#243354] shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shrink-0">
+            <div className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#FF8A1E] flex items-center justify-center text-[#FFFDF7] shrink-0">
               <Smile className="w-5 h-5" />
             </div>
-            <h2 className="font-display text-lg sm:text-xl font-bold text-white leading-tight">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FFFDF7] leading-tight comic-stroke-sm">
               Face
             </h2>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="px-2.5 py-1 rounded-lg bg-[#161F30] border border-slate-800 flex items-center gap-1.5 text-xs font-mono-num font-bold text-amber-400">
-              <Coins className="w-3.5 h-3.5" />
-              <span>{Number(profile?.coins || 0).toLocaleString()}</span>
-            </div>
+            <CoinTreasuryBadge coins={profile?.coins || 0} size="sm" />
             <button
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer transition shrink-0"
+              className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -172,7 +169,7 @@ export default function FaceCustomizerModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto custom-scroll p-4 sm:p-5">
           {(hasAdblock || adNotice) && (
-            <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+            <div className="cartoon-card !bg-[#4A3012] mb-3 px-3 py-2 rounded-2xl text-xs text-amber-200 font-bold flex items-center gap-2">
               <Tv className="w-4 h-4 shrink-0" />
               <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
             </div>
@@ -181,29 +178,29 @@ export default function FaceCustomizerModal({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
             {/* Left Column: Preview, Random Unlock, Color Swatches, Simple Eye Size, Equip/Unlock */}
             <div className="md:col-span-5 flex flex-col gap-3">
-              <div className="bg-[#0B0F17] border border-slate-800 rounded-2xl p-4 flex flex-col items-center gap-3.5">
+              <div className="cartoon-card rounded-3xl p-4 flex flex-col items-center gap-3.5">
                 {/* Checkered transparent preview canvas */}
                 <div
-                  className="relative w-36 h-36 rounded-2xl border border-slate-700/80 flex items-center justify-center overflow-hidden shadow-inner"
+                  className="cartoon-well relative w-36 h-36 rounded-3xl flex items-center justify-center overflow-hidden"
                   style={{
                     backgroundImage:
-                      'linear-gradient(45deg, #161F30 25%, transparent 25%), linear-gradient(-45deg, #161F30 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #161F30 75%), linear-gradient(-45deg, transparent 75%, #161F30 75%)',
+                      'linear-gradient(45deg, #1E2942 25%, transparent 25%), linear-gradient(-45deg, #1E2942 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1E2942 75%), linear-gradient(-45deg, transparent 75%, #1E2942 75%)',
                     backgroundSize: '20px 20px',
                     backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
-                    backgroundColor: '#0E1420',
+                    backgroundColor: '#141C2E',
                   }}
                 >
                   {loading ? (
-                    <div className="w-6 h-6 rounded-full border-2 border-orange-400 border-t-transparent animate-spin" />
+                    <div className="w-6 h-6 rounded-full border-2 border-[#FF8A1E] border-t-transparent animate-spin" />
                   ) : previewDataUrl ? (
                     <img
                       src={previewDataUrl}
                       alt="Face Preview"
-                      className="w-32 h-32 object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.6)]"
+                      className="w-32 h-32 object-contain drop-shadow-[0_4px_0_rgba(16,21,33,0.65)]"
                     />
                   ) : null}
                   {!isCurrentFaceUnlocked && (
-                    <span className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/75 border border-amber-400/50 flex items-center justify-center text-amber-400">
+                    <span className="cartoon-btn-sm absolute top-2 right-2 w-7 h-7 rounded-xl bg-[#141C2E] flex items-center justify-center text-[#FFD426]">
                       <Lock className="w-3.5 h-3.5" />
                     </span>
                   )}
@@ -216,10 +213,10 @@ export default function FaceCustomizerModal({
                     onClick={handleRandomCoins}
                     disabled={(profile?.coins || 0) < RANDOM_FACE_COIN_COST || loading}
                     aria-label="Random Face with Coins"
-                    className="flex-1 py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 disabled:opacity-40 text-amber-300 text-xs font-mono-num font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    className="cartoon-btn-sm flex-1 py-2 px-3 rounded-2xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] disabled:opacity-40 text-[#2E1900] text-xs font-mono-num font-black flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Shuffle className="w-3.5 h-3.5 text-orange-400" />
-                    <Coins className="w-3.5 h-3.5" />
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <GoldCoinIcon className="w-4 h-4" />
                     <span>{RANDOM_FACE_COIN_COST}</span>
                   </button>
                   <button
@@ -227,7 +224,7 @@ export default function FaceCustomizerModal({
                     onClick={handleRandomAd}
                     disabled={hasAdblock || loading}
                     aria-label="Random Face with Ad"
-                    className="py-2 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 disabled:opacity-40 disabled:cursor-not-allowed text-sky-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    className="cartoon-btn-sm py-2 px-3.5 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] disabled:opacity-40 disabled:cursor-not-allowed text-[#FFFDF7] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Shuffle className="w-3.5 h-3.5" />
                     <Tv className="w-3.5 h-3.5" />
@@ -236,7 +233,7 @@ export default function FaceCustomizerModal({
               </div>
 
               {/* Pure Circular Color Swatches (Slash icon for Original, no text labels) */}
-              <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-center gap-2">
+              <div className="cartoon-card rounded-2xl p-3 flex flex-wrap items-center justify-center gap-2">
                 {FACE_TINT_OPTIONS.map((t) => {
                   const active = (draft.faceTint || 'none') === t.id;
                   const isOriginal = t.id === 'none';
@@ -246,22 +243,22 @@ export default function FaceCustomizerModal({
                       type="button"
                       onClick={() => setDraft((prev) => ({ ...prev, faceTint: t.id }))}
                       aria-label={t.label}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition ${
+                      className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition border-[2.5px] border-[#101521] ${
                         active
-                          ? 'ring-2 ring-orange-400 ring-offset-2 ring-offset-[#151D2D] scale-110'
-                          : 'border border-white/20 hover:scale-105'
+                          ? 'ring-2 ring-[#FFD426] ring-offset-2 ring-offset-[#253352] scale-115 shadow-[0_2px_0_#0A0E17]'
+                          : 'hover:scale-105'
                       }`}
-                      style={isOriginal ? { backgroundColor: '#0B0F17' } : { backgroundColor: t.hex }}
+                      style={isOriginal ? { backgroundColor: '#141C2E' } : { backgroundColor: t.hex }}
                     >
-                      {isOriginal && <Ban className="w-4 h-4 text-slate-300" />}
+                      {isOriginal && <Ban className="w-4 h-4 text-slate-200" />}
                     </button>
                   );
                 })}
               </div>
 
               {/* Simplified Eye Size Slider */}
-              <div className="bg-[#151D2D] border border-slate-800 rounded-xl px-3 py-2.5 flex items-center gap-3">
-                <Eye className="w-4 h-4 text-orange-400 shrink-0" />
+              <div className="cartoon-card rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+                <Eye className="w-4 h-4 text-[#FFD426] shrink-0" />
                 <input
                   type="range"
                   min="0.65"
@@ -270,7 +267,7 @@ export default function FaceCustomizerModal({
                   aria-label="Eye Size"
                   value={draft.eyeScale ?? 1}
                   onChange={(e) => setDraft((p) => ({ ...p, eyeScale: Number(e.target.value) }))}
-                  className="flex-1 accent-orange-500 cursor-pointer"
+                  className="flex-1 accent-[#FF8A1E] cursor-pointer"
                 />
               </div>
 
@@ -282,7 +279,7 @@ export default function FaceCustomizerModal({
                       type="button"
                       onClick={() => handleSaveAndEquip(false)}
                       aria-label="Reset to Default Warrior"
-                      className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold flex items-center justify-center cursor-pointer transition"
+                      className="cartoon-btn-sm px-3.5 py-2.5 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] text-xs font-bold flex items-center justify-center cursor-pointer"
                     >
                       <RotateCcw className="w-4 h-4" />
                     </button>
@@ -291,7 +288,7 @@ export default function FaceCustomizerModal({
                     type="button"
                     onClick={() => handleSaveAndEquip(true)}
                     disabled={loading}
-                    className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 hover:brightness-110 text-white font-display font-bold text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-50"
+                    className="cartoon-btn flex-1 py-2.5 px-4 rounded-2xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7] font-display font-bold text-base flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 comic-stroke-sm"
                   >
                     <Check className="w-4 h-4" />
                     <span>Equip</span>
@@ -303,16 +300,16 @@ export default function FaceCustomizerModal({
                     type="button"
                     onClick={() => onUnlockFaceWithCoins?.(draft.faceIndex, currentFaceMeta.unlockCoins)}
                     disabled={(profile?.coins || 0) < currentFaceMeta.unlockCoins}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-sm font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1.5 transition"
+                    className="cartoon-btn-sm flex-1 py-2.5 px-3 rounded-2xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900] text-sm font-mono-num font-black disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    <Coins className="w-4 h-4 shrink-0" />
+                    <GoldCoinIcon className="w-4 h-4" />
                     <span>{currentFaceMeta.unlockCoins}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onUnlockFaceWithAd?.(draft.faceIndex, currentFaceMeta)}
                     disabled={hasAdblock}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5 transition"
+                    className="cartoon-btn-sm flex-1 py-2.5 px-3 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <Tv className="w-4 h-4 shrink-0" />
                     <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
@@ -321,9 +318,9 @@ export default function FaceCustomizerModal({
               )}
             </div>
 
-            {/* Right Column: Icon Tabs & Pure Visual Sprite Picker (No Upload, No Part Numbers) */}
+            {/* Right Column: Icon Tabs & Pure Visual Sprite Picker */}
             <div className="md:col-span-7 flex flex-col gap-3">
-              <div className="flex gap-1.5 p-1 bg-[#0B0F17] rounded-xl border border-slate-800">
+              <div className="cartoon-well flex gap-1.5 p-1.5 rounded-2xl">
                 {[
                   { id: 'faces', icon: User, aria: 'Faces' },
                   { id: 'eyes', icon: Eye, aria: 'Eyes' },
@@ -336,10 +333,10 @@ export default function FaceCustomizerModal({
                       type="button"
                       aria-label={t.aria}
                       onClick={() => setActiveTab(t.id)}
-                      className={`flex-1 py-2.5 px-3 rounded-lg cursor-pointer transition flex items-center justify-center ${
+                      className={`flex-1 py-2.5 px-3 rounded-xl cursor-pointer transition flex items-center justify-center ${
                         activeTab === t.id
-                          ? 'bg-orange-500 text-white shadow'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'cartoon-btn-sm bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]'
+                          : 'text-slate-300 hover:text-white'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
@@ -349,10 +346,10 @@ export default function FaceCustomizerModal({
               </div>
 
               {/* Visual Sprite Grid */}
-              <div className="bg-[#0B0F17] border border-slate-800 rounded-xl p-2.5 max-h-[430px] overflow-y-auto custom-scroll">
+              <div className="cartoon-well rounded-2xl p-2.5 max-h-[430px] overflow-y-auto custom-scroll">
                 {loading || !activeSheet ? (
                   <div className="py-16 flex items-center justify-center">
-                    <div className="w-7 h-7 rounded-full border-2 border-orange-400 border-t-transparent animate-spin" />
+                    <div className="w-7 h-7 rounded-full border-2 border-[#FF8A1E] border-t-transparent animate-spin" />
                   </div>
                 ) : (
                   <div
@@ -385,10 +382,10 @@ export default function FaceCustomizerModal({
                               setDraft((p) => ({ ...p, enabled: true, mouthIndex: cell.index }));
                             }
                           }}
-                          className={`relative aspect-square rounded-xl p-1.5 border flex items-center justify-center cursor-pointer transition overflow-hidden ${
+                          className={`relative aspect-square rounded-2xl p-1.5 flex items-center justify-center cursor-pointer transition overflow-hidden border-[2.5px] ${
                             isSelected
-                              ? 'bg-[#1D283E] border-orange-500 ring-2 ring-orange-500/40 shadow-lg'
-                              : 'bg-[#141B29] border-slate-800 hover:border-slate-600'
+                              ? 'bg-[#364973] border-[#FFD426] shadow-[0_3px_0_#0A0E17] scale-105'
+                              : 'bg-[#222F4D] border-[#101521] hover:bg-[#2C3D63]'
                           }`}
                         >
                           <img
@@ -400,11 +397,11 @@ export default function FaceCustomizerModal({
                           />
                           {isFaceLocked && (
                             <>
-                              <span className="absolute top-1 right-1 w-4 h-4 rounded-md bg-black/75 flex items-center justify-center text-amber-400">
+                              <span className="absolute top-1 right-1 w-4 h-4 rounded-md bg-[#101521]/90 flex items-center justify-center text-[#FFD426]">
                                 <Lock className="w-2.5 h-2.5" />
                               </span>
-                              <span className="absolute bottom-0.5 inset-x-0.5 rounded bg-black/75 py-0.5 flex items-center justify-center gap-0.5 text-[9px] font-mono-num font-bold text-amber-300">
-                                <Coins className="w-2.5 h-2.5" />
+                              <span className="absolute bottom-0.5 inset-x-0.5 rounded-md bg-[#101521]/95 border border-[#FFD426]/40 py-0.5 flex items-center justify-center gap-0.5 text-[9px] font-mono-num font-extrabold text-[#FEF08A]">
+                                <GoldCoinIcon className="w-3 h-3" />
                                 {meta?.unlockCoins}
                               </span>
                             </>

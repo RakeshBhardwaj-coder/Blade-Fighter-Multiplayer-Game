@@ -5,7 +5,6 @@ import {
   Bot,
   Check,
   Clock,
-  Coins,
   Crown,
   Flame,
   Gamepad2,
@@ -32,15 +31,11 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  ACHIEVEMENTS,
   ARENA_MAPS,
   CHARACTERS,
   GAME_MODES,
   SHOP_UPGRADES,
-  SWORD_SHEET_COLS,
-  SWORD_SHEET_ROWS,
   SWORD_SKINS,
-  SWORD_SPRITE_SHEET_PATH,
   WEAPON_EVOLUTIONS,
   WEAPON_TYPES,
   getRankMeta,
@@ -56,11 +51,13 @@ import { multiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { crazyGames } from '../crazygames/CrazyGamesSDK.js';
 import { soundEngine } from '../audio/SoundEngine.js';
 import { getLeaderboardEntries } from '../data/LocalLeaderboard.js';
+import { getCartoonArenaPreviewUrl, getCartoonSwordPreviewUrl } from '../systems/CartoonArt.js';
+import { CoinTreasuryBadge, GoldCoinIcon, GoldCoinStackIcon } from './CoinUI.jsx';
 
 const ICON_MAP = {
   Award,
   Clock,
-  Coins,
+  Coins: GoldCoinIcon,
   Crown,
   Flame,
   Layers,
@@ -85,18 +82,20 @@ function formatCoins(n) {
 
 function ModalFrame({ title, subtitle, headerRight, icon: Icon, onClose, children, maxW = 'max-w-3xl' }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 [@media(max-height:520px)]:p-2">
-      <div className={`w-full ${maxW} max-h-[92dvh] bg-[#111826] border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden`}>
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-3.5 [@media(max-height:520px)]:py-2 border-b border-slate-800 shrink-0">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 [@media(max-height:520px)]:p-2">
+      <div className={`cartoon-panel animate-cartoon-pop w-full ${maxW} max-h-[92dvh] rounded-3xl flex flex-col overflow-hidden`}>
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-3.5 [@media(max-height:520px)]:py-2 border-b-[3px] border-[#101521] bg-[#243354] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {Icon && (
-              <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shrink-0">
+              <div className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#FF8A1E] flex items-center justify-center text-[#FFFDF7] shrink-0">
                 <Icon className="w-5 h-5" />
               </div>
             )}
             <div className="min-w-0">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-white leading-tight truncate">{title}</h2>
-              {subtitle && <p className="text-xs text-slate-400 truncate">{subtitle}</p>}
+              <h2 className="font-display text-lg sm:text-2xl font-bold text-[#FFFDF7] leading-tight truncate comic-stroke-sm">
+                {title}
+              </h2>
+              {subtitle && <p className="text-xs text-slate-300 font-bold truncate">{subtitle}</p>}
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -104,7 +103,7 @@ function ModalFrame({ title, subtitle, headerRight, icon: Icon, onClose, childre
             <button
               onClick={onClose}
               aria-label="Close"
-              className="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer transition"
+              className="cartoon-btn-sm w-10 h-10 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -120,50 +119,39 @@ function BalanceBadges({ coins, bestScore, onClickCoins }) {
   return (
     <div className="flex items-center gap-1.5">
       {typeof bestScore === 'number' && (
-        <div className="px-2.5 py-1 rounded-lg bg-[#161F30] border border-slate-800 flex items-center gap-1 text-xs font-mono-num font-bold text-orange-400">
+        <div className="cartoon-card h-8 px-2.5 rounded-2xl flex items-center gap-1 text-xs font-mono-num font-extrabold text-[#FFD426]">
           <Trophy className="w-3.5 h-3.5" />
           <span>{formatCoins(bestScore)}</span>
         </div>
       )}
-      {onClickCoins ? (
-        <button
-          type="button"
-          onClick={onClickCoins}
-          title="Open Shop"
-          className="px-2.5 py-1 rounded-lg bg-[#161F30] hover:bg-[#1E293D] border border-slate-800 hover:border-amber-500/50 flex items-center gap-1 text-xs font-mono-num font-bold text-amber-400 cursor-pointer transition"
-        >
-          <Coins className="w-3.5 h-3.5" />
-          <span>{formatCoins(coins)}</span>
-        </button>
-      ) : (
-        <div className="px-2.5 py-1 rounded-lg bg-[#161F30] border border-slate-800 flex items-center gap-1 text-xs font-mono-num font-bold text-amber-400">
-          <Coins className="w-3.5 h-3.5" />
-          <span>{formatCoins(coins)}</span>
-        </div>
-      )}
+      <CoinTreasuryBadge
+        coins={coins}
+        size="sm"
+        onClick={onClickCoins}
+        showPlus={Boolean(onClickCoins)}
+      />
     </div>
   );
 }
 
 function SwordSpritePreview({ skin, className = 'w-14 h-20' }) {
-  const cell = skin?.spriteCell || { row: 1, col: 0 };
-  const colPct = SWORD_SHEET_COLS > 1 ? (cell.col / (SWORD_SHEET_COLS - 1)) * 100 : 0;
-  const rowPct = SWORD_SHEET_ROWS > 1 ? (cell.row / (SWORD_SHEET_ROWS - 1)) * 100 : 0;
+  const swordUrl = getCartoonSwordPreviewUrl(skin?.id);
   const edgeHex = `#${(skin?.edgeColor || 0xf59e0b).toString(16).padStart(6, '0')}`;
 
   return (
     <div
-      className={`relative rounded-xl border border-slate-700/80 bg-[#0B0F17] flex items-center justify-center p-1 overflow-hidden shrink-0 ${className}`}
-      style={{ boxShadow: `inset 0 0 14px ${edgeHex}28` }}
+      className={`cartoon-well relative rounded-2xl flex items-center justify-center p-1.5 overflow-hidden shrink-0 ${className}`}
+      style={{ boxShadow: `inset 0 0 14px ${edgeHex}33` }}
     >
-      <div
-        className="h-full aspect-[177/288] bg-no-repeat drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
-        style={{
-          backgroundImage: `url('${SWORD_SPRITE_SHEET_PATH}')`,
-          backgroundSize: `${SWORD_SHEET_COLS * 100}% ${SWORD_SHEET_ROWS * 100}%`,
-          backgroundPosition: `${colPct}% ${rowPct}%`,
-        }}
-      />
+      {swordUrl ? (
+        <img
+          src={swordUrl}
+          alt=""
+          className="h-full w-full object-contain drop-shadow-[0_3px_0_rgba(16,21,33,0.9)]"
+        />
+      ) : (
+        <Swords className="w-6 h-6 text-[#FFD426]" />
+      )}
     </div>
   );
 }
@@ -179,7 +167,7 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
       onClose={onClose}
     >
       {(hasAdblock || adNotice) && (
-        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+        <div className="cartoon-card !bg-[#4A3012] mb-3 px-3 py-2 rounded-2xl text-xs font-bold text-amber-200 flex items-center gap-2">
           <Tv className="w-4 h-4 shrink-0" />
           <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
         </div>
@@ -197,10 +185,8 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
           return (
             <div
               key={char.id}
-              className={`rounded-xl p-3.5 border flex flex-col justify-between gap-3 transition ${
-                selected
-                  ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25'
-                  : 'bg-[#151D2D] border-slate-800 hover:border-slate-700'
+              className={`cartoon-card rounded-2xl p-3.5 flex flex-col justify-between gap-3 transition ${
+                selected ? '!bg-[#31436A] !border-[#FFD426]' : ''
               }`}
             >
               <div>
@@ -210,12 +196,12 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
                       src={char.portrait}
                       alt={char.name}
                       referrerPolicy="no-referrer"
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-700 shrink-0"
+                      className="w-12 h-12 rounded-2xl object-cover border-[2.5px] border-[#101521] shrink-0"
                     />
                   ) : (
                     <div
-                      className="w-12 h-12 rounded-xl border border-slate-700 flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: `${colorHex}26`, borderColor: `${colorHex}66` }}
+                      className="w-12 h-12 rounded-2xl border-[2.5px] border-[#101521] flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${colorHex}33` }}
                     >
                       <GameIcon name={char.icon} className="w-6 h-6" style={{ color: colorHex }} />
                     </div>
@@ -223,10 +209,12 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <GameIcon name={char.icon} className="w-4 h-4 shrink-0" style={{ color: colorHex }} />
-                      <span className="font-display font-bold text-sm sm:text-base text-white truncate">{char.name}</span>
+                      <span className="font-display font-bold text-sm sm:text-base text-[#FFFDF7] truncate comic-stroke-sm">
+                        {char.name}
+                      </span>
                     </div>
                     {!unlocked && char.unlockScore > 0 && (
-                      <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono-num text-orange-400 font-bold">
+                      <div className="cartoon-well mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-mono-num text-[#FFD426] font-extrabold">
                         <Trophy className="w-3 h-3" />
                         <span>{formatCoins(char.unlockScore)}</span>
                       </div>
@@ -236,21 +224,21 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
 
                 {/* Compact Icon + Number Stat Row */}
                 <div className="grid grid-cols-4 gap-1.5 text-center">
-                  <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1.5 px-1 flex flex-col items-center">
-                    <Swords className="w-3.5 h-3.5 text-orange-400 mb-0.5" />
-                    <span className="font-mono-num text-[11px] font-bold text-white">{char.bonuses.startingSwords}</span>
+                  <div className="cartoon-well rounded-xl py-1.5 px-1 flex flex-col items-center">
+                    <Swords className="w-3.5 h-3.5 text-[#FF8A1E] mb-0.5" />
+                    <span className="font-mono-num text-[11px] font-extrabold text-[#FFFDF7]">{char.bonuses.startingSwords}</span>
                   </div>
-                  <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1.5 px-1 flex flex-col items-center">
+                  <div className="cartoon-well rounded-xl py-1.5 px-1 flex flex-col items-center">
                     <Flame className="w-3.5 h-3.5 text-rose-400 mb-0.5" />
-                    <span className="font-mono-num text-[11px] font-bold text-white">{dmgPct}%</span>
+                    <span className="font-mono-num text-[11px] font-extrabold text-[#FFFDF7]">{dmgPct}%</span>
                   </div>
-                  <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1.5 px-1 flex flex-col items-center">
+                  <div className="cartoon-well rounded-xl py-1.5 px-1 flex flex-col items-center">
                     <Zap className="w-3.5 h-3.5 text-sky-400 mb-0.5" />
-                    <span className="font-mono-num text-[11px] font-bold text-white">{char.bonuses.speed}</span>
+                    <span className="font-mono-num text-[11px] font-extrabold text-[#FFFDF7]">{char.bonuses.speed}</span>
                   </div>
-                  <div className="rounded-lg bg-[#0E1420] border border-slate-800/80 py-1.5 px-1 flex flex-col items-center">
+                  <div className="cartoon-well rounded-xl py-1.5 px-1 flex flex-col items-center">
                     <Sparkles className="w-3.5 h-3.5 text-purple-400 mb-0.5" />
-                    <span className="font-mono-num text-[11px] font-bold text-white">{critPct}%</span>
+                    <span className="font-mono-num text-[11px] font-extrabold text-[#FFFDF7]">{critPct}%</span>
                   </div>
                 </div>
               </div>
@@ -258,10 +246,10 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
               {unlocked ? (
                 <button
                   onClick={() => onSelectChar(char.id)}
-                  className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                  className={`cartoon-btn-sm w-full py-2 rounded-xl text-xs font-display font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
                     selected
-                      ? 'bg-orange-500 text-white'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                      ? 'bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]'
+                      : 'bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7]'
                   }`}
                 >
                   {selected ? <Check className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -273,9 +261,9 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
                     <button
                       onClick={() => onUnlockCharWithCoins(char)}
                       disabled={profile.coins < char.unlockCoins}
-                      className="flex-1 py-2 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition"
+                      className="cartoon-btn-sm flex-1 py-2 px-2 rounded-xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900] text-xs font-mono-num font-black disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1.5"
                     >
-                      <Coins className="w-3.5 h-3.5 shrink-0" />
+                      <GoldCoinIcon className="w-4 h-4" />
                       <span>{formatCoins(char.unlockCoins)}</span>
                     </button>
                   )}
@@ -283,7 +271,7 @@ export function CharactersModal({ profile, hasAdblock = false, adNotice = '', on
                     <button
                       onClick={() => onUnlockCharWithAd(char)}
                       disabled={hasAdblock}
-                      className="flex-1 py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
+                      className="cartoon-btn-sm flex-1 py-2 px-2 rounded-xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1"
                     >
                       <Tv className="w-3.5 h-3.5 shrink-0" />
                       <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
@@ -320,7 +308,7 @@ export function ArenasModal({
       onClose={onClose}
     >
       {(hasAdblock || adNotice) && (
-        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+        <div className="cartoon-card !bg-[#4A3012] mb-3 px-3 py-2 rounded-2xl text-xs font-bold text-amber-200 flex items-center gap-2">
           <Tv className="w-4 h-4 shrink-0" />
           <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
         </div>
@@ -331,30 +319,29 @@ export function ArenasModal({
           const selected = selectedMap === map.id;
           const adsNeeded = Math.max(1, map.unlockAds || 1);
           const adsWatched = Number(adProgress[`map_${map.id}`] || 0);
+          const previewUrl = getCartoonArenaPreviewUrl(map.id);
 
           return (
             <div
               key={map.id}
-              className={`rounded-xl p-3 border flex items-center gap-3 transition ${
-                selected
-                  ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25 ring-1 ring-orange-500/50'
-                  : 'bg-[#151D2D] border-slate-800 hover:border-slate-700'
+              className={`cartoon-card rounded-2xl p-3 flex items-center gap-3 transition ${
+                selected ? '!bg-[#31436A] !border-[#FFD426]' : ''
               }`}
             >
-              {/* Clean Visual Arena Background Preview */}
+              {/* Clean Visual Cartoon Arena Background Preview */}
               <div
                 onClick={unlocked ? () => onSelectMap(map.id) : undefined}
-                className={`relative w-28 h-24 sm:w-32 sm:h-24 rounded-xl overflow-hidden border border-slate-700/80 bg-[#0B0F17] shrink-0 ${
+                className={`cartoon-well relative w-28 h-24 sm:w-32 sm:h-24 rounded-2xl overflow-hidden shrink-0 ${
                   unlocked ? 'cursor-pointer' : ''
                 }`}
               >
-                {map.texturePath ? (
+                {previewUrl ? (
                   <div
                     className="w-full h-full"
                     style={{
-                      backgroundImage: `url(${map.texturePath})`,
+                      backgroundImage: `url(${previewUrl})`,
                       backgroundRepeat: 'repeat',
-                      backgroundSize: '128px 128px',
+                      backgroundSize: '96px 96px',
                     }}
                   />
                 ) : (
@@ -368,7 +355,7 @@ export function ArenasModal({
               {/* Price / Score & Unlock / Equip Controls */}
               <div className="flex-1 min-w-0 flex flex-col justify-center gap-2">
                 {!unlocked && map.unlockScore > 0 && (
-                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] font-mono-num text-orange-400 font-bold self-start">
+                  <div className="cartoon-well inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-mono-num text-[#FFD426] font-extrabold self-start">
                     <Trophy className="w-3 h-3 shrink-0" />
                     <span>{formatCoins(map.unlockScore)}</span>
                   </div>
@@ -378,10 +365,10 @@ export function ArenasModal({
                   <button
                     type="button"
                     onClick={() => onSelectMap(map.id)}
-                    className={`w-full py-2.5 px-3 rounded-lg text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    className={`cartoon-btn-sm w-full py-2.5 px-3 rounded-xl text-xs font-display font-bold cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                       selected
-                        ? 'bg-orange-500 text-white shadow-md'
-                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                        ? 'bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]'
+                        : 'bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7]'
                     }`}
                   >
                     {selected ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Play className="w-3.5 h-3.5 shrink-0" />}
@@ -394,9 +381,9 @@ export function ArenasModal({
                         type="button"
                         onClick={() => onUnlockMapWithCoins(map)}
                         disabled={profile.coins < map.unlockCoins}
-                        className="w-full py-2 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                        className="cartoon-btn-sm w-full py-2 px-2.5 rounded-xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900] text-xs font-mono-num font-black disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
                       >
-                        <Coins className="w-3.5 h-3.5 shrink-0" />
+                        <GoldCoinIcon className="w-4 h-4" />
                         <span>{formatCoins(map.unlockCoins)}</span>
                       </button>
                     )}
@@ -405,7 +392,7 @@ export function ArenasModal({
                         type="button"
                         onClick={() => onUnlockMapWithAd(map)}
                         disabled={hasAdblock}
-                        className="w-full py-2 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                        className="cartoon-btn-sm w-full py-2 px-2.5 rounded-xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
                       >
                         <Tv className="w-3.5 h-3.5 shrink-0" />
                         <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `Watch Ad (${adsWatched}/${adsNeeded})` : 'Watch Ad'}</span>
@@ -455,7 +442,7 @@ export function ArmoryAndTauntModal({
       headerRight={<BalanceBadges coins={profile.coins} bestScore={profile.bestScore} onClickCoins={onOpenShop} />}
       onClose={onClose}
     >
-      <div className="flex gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
+      <div className="cartoon-well flex gap-1.5 p-1.5 rounded-2xl mb-4">
         {[
           { id: 'skins', label: 'Skins', icon: Swords },
           { id: 'weapons', label: 'Styles', icon: Flame },
@@ -466,8 +453,8 @@ export function ArmoryAndTauntModal({
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                tab === t.id ? 'bg-orange-500 text-white' : 'text-slate-400 hover:text-white'
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-display font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                tab === t.id ? 'cartoon-btn-sm bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]' : 'text-slate-300 hover:text-white'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -480,7 +467,7 @@ export function ArmoryAndTauntModal({
       {tab === 'skins' && (
         <>
           {(hasAdblock || adNotice) && (
-            <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+            <div className="cartoon-card !bg-[#4A3012] mb-3 px-3 py-2 rounded-2xl text-xs font-bold text-amber-200 flex items-center gap-2">
               <Tv className="w-4 h-4 shrink-0" />
               <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
             </div>
@@ -499,10 +486,8 @@ export function ArmoryAndTauntModal({
               return (
                 <div
                   key={skin.id}
-                  className={`rounded-xl p-3 border flex flex-col justify-between gap-2.5 transition ${
-                    selected
-                      ? 'bg-[#1A2438] border-orange-500 shadow-lg shadow-orange-950/25 ring-1 ring-orange-500/40'
-                      : 'bg-[#151D2D] border-slate-800 hover:border-slate-700'
+                  className={`cartoon-card rounded-2xl p-3 flex flex-col justify-between gap-2.5 transition ${
+                    selected ? '!bg-[#31436A] !border-[#FFD426]' : ''
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -510,14 +495,14 @@ export function ArmoryAndTauntModal({
                     <div className="min-w-0 flex-1 flex flex-col gap-2">
                       {/* Level Progression (Upward Arrow + Bar + Level Number) */}
                       <div className="flex items-center gap-2" aria-label={`Level ${level}`}>
-                        <ArrowUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <div className="flex-1 h-2 rounded-full bg-[#0B0F17] border border-slate-800 overflow-hidden">
+                        <ArrowUp className="w-3.5 h-3.5 text-[#FFD426] shrink-0" />
+                        <div className="cartoon-well flex-1 h-2.5 rounded-full overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all"
+                            className="h-full rounded-full bg-gradient-to-r from-[#F59E0B] to-[#FEF08A] transition-all"
                             style={{ width: `${levelPct}%` }}
                           />
                         </div>
-                        <span className="font-mono-num text-[11px] font-bold text-amber-300 w-6 text-right shrink-0">
+                        <span className="font-mono-num text-[11px] font-extrabold text-[#FEF08A] w-6 text-right shrink-0">
                           {level}
                         </span>
                       </div>
@@ -525,19 +510,19 @@ export function ArmoryAndTauntModal({
                       {/* Power Progression (Flame + Bar + Power Percentage) */}
                       <div className="flex items-center gap-2" aria-label={`Power ${powerPct}%`}>
                         <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                        <div className="flex-1 h-2 rounded-full bg-[#0B0F17] border border-slate-800 overflow-hidden">
+                        <div className="cartoon-well flex-1 h-2.5 rounded-full overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-orange-500 to-rose-500 transition-all"
+                            className="h-full rounded-full bg-gradient-to-r from-[#FF8A1E] to-[#FB7185] transition-all"
                             style={{ width: `${powerBarPct}%` }}
                           />
                         </div>
-                        <span className="font-mono-num text-[11px] font-bold text-rose-300 w-9 text-right shrink-0">
+                        <span className="font-mono-num text-[11px] font-extrabold text-rose-300 w-9 text-right shrink-0">
                           {powerPct}%
                         </span>
                       </div>
 
                       {!unlocked && skin.unlockScore > 0 && (
-                        <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono-num text-orange-400 font-bold self-start">
+                        <div className="cartoon-well inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-mono-num text-[#FFD426] font-extrabold self-start">
                           <Trophy className="w-2.5 h-2.5 shrink-0" />
                           <span>{formatCoins(skin.unlockScore)}</span>
                         </div>
@@ -549,8 +534,8 @@ export function ArmoryAndTauntModal({
                     <button
                       type="button"
                       onClick={() => onSelectSkin(skin.id)}
-                      className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                        selected ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                      className={`cartoon-btn-sm w-full py-2 rounded-xl text-xs font-display font-bold cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                        selected ? 'bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]' : 'bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7]'
                       }`}
                     >
                       {selected ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Play className="w-3.5 h-3.5 shrink-0" />}
@@ -563,9 +548,9 @@ export function ArmoryAndTauntModal({
                           type="button"
                           onClick={() => onUnlockSkinWithCoins(skin)}
                           disabled={profile.coins < skin.unlockCoins}
-                          className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition whitespace-nowrap"
+                          className="cartoon-btn-sm flex-1 py-1.5 px-2 rounded-xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900] text-xs font-mono-num font-black disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
                         >
-                          <Coins className="w-3.5 h-3.5 shrink-0" />
+                          <GoldCoinIcon className="w-4 h-4" />
                           <span>{formatCoins(skin.unlockCoins)}</span>
                         </button>
                       )}
@@ -574,7 +559,7 @@ export function ArmoryAndTauntModal({
                           type="button"
                           onClick={() => onUnlockSkinWithAd(skin)}
                           disabled={hasAdblock}
-                          className="flex-1 py-1.5 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition whitespace-nowrap"
+                          className="cartoon-btn-sm flex-1 py-1.5 px-2 rounded-xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                         >
                           <Tv className="w-3.5 h-3.5 shrink-0" />
                           <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
@@ -593,47 +578,47 @@ export function ArmoryAndTauntModal({
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {WEAPON_TYPES.map((w) => (
-              <div key={w.id} className="bg-[#151D2D] border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2.5">
+              <div key={w.id} className="cartoon-card rounded-2xl p-3 flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border border-slate-700"
-                    style={{ backgroundColor: `${w.color}22` }}
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border-2 border-[#101521]"
+                    style={{ backgroundColor: `${w.color}33` }}
                   >
                     <GameIcon name={w.icon} className="w-4 h-4" style={{ color: w.color }} />
                   </div>
-                  <div className="text-sm font-bold text-white truncate">{w.name}</div>
+                  <div className="text-sm font-extrabold text-[#FFFDF7] truncate">{w.name}</div>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-[#0E1420] border border-slate-800 text-[11px] font-mono-num font-bold shrink-0" style={{ color: w.color }}>
+                <span className="cartoon-well px-2 py-0.5 rounded-lg text-[11px] font-mono-num font-extrabold shrink-0" style={{ color: w.color }}>
                   {w.stat}
                 </span>
               </div>
             ))}
           </div>
-          <div className="pt-2 border-t border-slate-800">
-            <h3 className="font-display text-sm font-bold text-orange-400 mb-2.5 flex items-center gap-1.5">
+          <div className="pt-2 border-t-2 border-[#101521]">
+            <h3 className="font-display text-sm font-bold text-[#FFD426] mb-2.5 flex items-center gap-1.5 comic-stroke-sm">
               <Sparkles className="w-4 h-4" />
               <span>Evolutions</span>
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {WEAPON_EVOLUTIONS.map((ev) => (
-                <div key={ev.id} className="bg-[#182133] border border-orange-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
+                <div key={ev.id} className="cartoon-card rounded-2xl p-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
-                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border border-orange-500/30"
-                      style={{ backgroundColor: `${ev.color}22` }}
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border-2 border-[#101521]"
+                      style={{ backgroundColor: `${ev.color}33` }}
                     >
                       <GameIcon name={ev.icon} className="w-4 h-4" style={{ color: ev.color }} />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-white truncate">{ev.name}</div>
-                      <div className="flex items-center gap-1 text-[11px] text-amber-300 font-bold">
+                      <div className="text-sm font-extrabold text-[#FFFDF7] truncate">{ev.name}</div>
+                      <div className="flex items-center gap-1 text-[11px] text-[#FFD426] font-extrabold">
                         <Swords className="w-3 h-3" />
                         <span>+</span>
                         <GameIcon name={ev.requires.includes('fire') ? 'Flame' : 'Sparkles'} className="w-3 h-3" />
                       </div>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-[#0E1420] border border-orange-500/30 text-[11px] font-mono-num font-bold text-orange-300 shrink-0">
+                  <span className="cartoon-well px-2 py-0.5 rounded-lg text-[11px] font-mono-num font-extrabold text-[#FF8A1E] shrink-0">
                     {ev.stat}
                   </span>
                 </div>
@@ -645,13 +630,13 @@ export function ArmoryAndTauntModal({
 
       {tab === 'taunt' && (
         <div className="space-y-4">
-          <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4">
+          <div className="cartoon-card rounded-2xl p-4">
             <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <MessageSquareQuote className="w-4 h-4 text-orange-400" />
+              <div className="flex items-center gap-2 text-sm font-display font-bold text-[#FFFDF7]">
+                <MessageSquareQuote className="w-4 h-4 text-[#FF8A1E]" />
                 <span>Kill Taunt</span>
               </div>
-              <span className="text-[11px] font-mono-num text-slate-400">{draftMsg.length}/50</span>
+              <span className="text-[11px] font-mono-num font-bold text-slate-300">{draftMsg.length}/50</span>
             </div>
 
             <input
@@ -660,7 +645,7 @@ export function ArmoryAndTauntModal({
               value={draftMsg}
               onChange={(e) => setDraftMsg(e.target.value.slice(0, 50))}
               placeholder="Taunt..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 focus:border-orange-500 outline-none text-sm text-white mb-3"
+              className="cartoon-well w-full px-3.5 py-2.5 rounded-2xl focus:border-[#FFD426] outline-none text-sm font-bold text-[#FFFDF7] mb-3"
             />
 
             <div className="flex flex-wrap gap-1.5 mb-4">
@@ -668,10 +653,10 @@ export function ArmoryAndTauntModal({
                 <button
                   key={preset}
                   onClick={() => setDraftMsg(preset)}
-                  className={`px-2.5 py-1 rounded-lg text-xs border cursor-pointer transition ${
+                  className={`px-2.5 py-1 rounded-xl text-xs font-bold border-2 cursor-pointer transition ${
                     draftMsg === preset
-                      ? 'bg-orange-500/20 border-orange-500 text-orange-300'
-                      : 'bg-[#0B0F17] border-slate-800 text-slate-300 hover:border-slate-600'
+                      ? 'bg-[#FF8A1E] border-[#101521] text-[#FFFDF7]'
+                      : 'bg-[#141C2E] border-[#101521] text-slate-200 hover:bg-[#1E2942]'
                   }`}
                 >
                   {preset}
@@ -679,21 +664,21 @@ export function ArmoryAndTauntModal({
               ))}
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-slate-300 mb-4 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-200 mb-4 cursor-pointer">
               <input
                 type="checkbox"
                 checked={publicAnnounce}
                 onChange={(e) => setPublicAnnounce(e.target.checked)}
-                className="accent-orange-500 w-4 h-4"
+                className="accent-[#FF8A1E] w-4 h-4"
               />
-              <Globe className="w-3.5 h-3.5 text-orange-400" />
+              <Globe className="w-3.5 h-3.5 text-[#FF8A1E]" />
               <span>Public Kill Feed</span>
             </label>
 
             <div className="flex items-center gap-2">
               <button
                 onClick={handleSaveTaunt}
-                className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                className="cartoon-btn-sm px-4 py-2 rounded-2xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7] text-xs font-display font-bold cursor-pointer flex items-center gap-1.5"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>{savedNotice ? 'Saved!' : 'Save'}</span>
@@ -704,7 +689,7 @@ export function ArmoryAndTauntModal({
                   setPublicAnnounce(false);
                   onSaveDeathMessage(DEFAULT_DEATH_MESSAGE, false);
                 }}
-                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer flex items-center gap-1"
+                className="cartoon-btn-sm px-3 py-2 rounded-2xl bg-[#34466E] hover:bg-[#415787] text-[#FFFDF7] text-xs font-bold cursor-pointer flex items-center gap-1"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Reset</span>
@@ -717,6 +702,13 @@ export function ArmoryAndTauntModal({
   );
 }
 
+const BOOST_ACCENTS = {
+  forge: { bg: 'from-[#FF8A1E] to-[#DC2626]', text: 'text-[#FEF08A]', bar: 'bg-[#FF8A1E]' },
+  blades: { bg: 'from-[#38BDF8] to-[#0284C7]', text: 'text-[#E0F2FE]', bar: 'bg-[#38BDF8]' },
+  boots: { bg: 'from-[#34D399] to-[#059669]', text: 'text-[#D1FAE5]', bar: 'bg-[#34D399]' },
+  crit: { bg: 'from-[#C084FC] to-[#7C3AED]', text: 'text-[#F3E8FF]', bar: 'bg-[#C084FC]' },
+};
+
 export function ShopModal({
   profile,
   hasAdblock = false,
@@ -724,8 +716,6 @@ export function ShopModal({
   onRewardCoins,
   onBuyUpgradeWithCoins,
   onBuyUpgradeWithAd,
-  onOpenChars,
-  onOpenSkins,
   onClose,
 }) {
   const upgrades = profile.shopUpgrades || {};
@@ -733,183 +723,139 @@ export function ShopModal({
 
   return (
     <ModalFrame
-      title="Shop"
-      icon={Coins}
+      title="Coins & Power Boosts"
+      icon={GoldCoinIcon}
       headerRight={<BalanceBadges coins={profile.coins} />}
       onClose={onClose}
+      maxW="max-w-2xl"
     >
       {(hasAdblock || adNotice) && (
-        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+        <div className="cartoon-card !bg-[#4A3012] mb-4 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-amber-200 flex items-center gap-2">
           <Tv className="w-4 h-4 shrink-0" />
           <span>{hasAdblock ? 'AdBlocker ON' : adNotice}</span>
         </div>
       )}
 
-      {/* Top Row: Coin Supply + Quick Unlock Shortcuts */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+      {/* Add Coins Option (opened from + on coin counter) */}
+      <div className="cartoon-card !bg-gradient-to-br !from-[#3B2E12] !to-[#251D0A] !border-[#101521] rounded-3xl p-4 sm:p-5 mb-5 flex flex-col sm:flex-row items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="cartoon-well w-14 h-14 rounded-2xl flex items-center justify-center shrink-0">
+            <GoldCoinStackIcon className="w-11 h-11" />
+          </div>
+          <div className="min-w-0 text-center sm:text-left">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFD426]/20 border border-[#FFD426]/50 text-[#FEF08A] text-[10px] font-black uppercase tracking-wider mb-1">
+              <span>Add Coins</span>
+            </div>
+            <div className="font-display font-bold text-xl sm:text-2xl text-[#FFFDF7] comic-stroke-sm">
+              +250 Free Coins
+            </div>
+            <p className="text-xs text-amber-100/80 font-bold">
+              Watch a short video to fill your coin stash
+            </p>
+          </div>
+        </div>
+
         <button
+          type="button"
           onClick={onRewardCoins}
           disabled={hasAdblock}
-          className="sm:col-span-1 bg-gradient-to-br from-[#231F16] to-[#151D2D] border border-amber-500/40 hover:border-amber-400 disabled:opacity-40 rounded-xl p-3.5 flex items-center justify-between gap-3 cursor-pointer transition text-left"
+          className="cartoon-btn w-full sm:w-auto px-5 h-12 rounded-2xl bg-gradient-to-b from-[#FFD426] via-[#FBBF24] to-[#F59E0B] text-[#2E1900] font-display font-bold text-sm sm:text-base disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2 shrink-0"
         >
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
-              <Coins className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="font-display font-bold text-base text-white font-mono-num">+250 Coins</div>
-              <div className="text-[11px] text-amber-300 font-bold flex items-center gap-1">
-                <Tv className="w-3 h-3" />
-                <span>Watch Ad</span>
-              </div>
-            </div>
-          </div>
-        </button>
-
-        <button
-          onClick={onOpenChars}
-          className="bg-[#151D2D] hover:border-orange-500/50 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between cursor-pointer transition"
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400">
-              <Shield className="w-5 h-5" />
-            </div>
-            <span className="font-display font-bold text-sm text-white">Warriors</span>
-          </div>
-          <span className="text-xs font-mono-num font-bold text-slate-400">
-            {profile.unlockedCharacters.length}/{CHARACTERS.length}
-          </span>
-        </button>
-
-        <button
-          onClick={onOpenSkins}
-          className="bg-[#151D2D] hover:border-orange-500/50 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between cursor-pointer transition"
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
-              <Swords className="w-5 h-5" />
-            </div>
-            <span className="font-display font-bold text-sm text-white">Blades</span>
-          </div>
-          <span className="text-xs font-mono-num font-bold text-slate-400">
-            {profile.unlockedSkins.length}/{SWORD_SKINS.length}
-          </span>
+          <Tv className="w-4 h-4 shrink-0" />
+          <span>{hasAdblock ? 'AdBlocker ON' : 'Watch Ad (+250)'}</span>
         </button>
       </div>
 
-      {/* Arena Power Boosts (Steep Tiered Coin or Watch Ad) */}
-      <div className="mb-5">
-        <h3 className="font-display text-sm font-bold text-slate-200 mb-2.5 flex items-center gap-2">
-          <Zap className="w-4 h-4 text-orange-400" />
-          <span>Power Boosts</span>
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* Redesigned Cartoon Power Boosts */}
+      <div>
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h3 className="font-display text-base sm:text-lg font-bold text-[#FFFDF7] flex items-center gap-2 comic-stroke-sm">
+            <span className="cartoon-btn-sm w-7 h-7 rounded-xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900] flex items-center justify-center">
+              <Zap className="w-4 h-4 fill-current" />
+            </span>
+            <span>Power Boosts</span>
+          </h3>
+          <span className="cartoon-well px-2.5 py-1 rounded-xl text-[11px] font-extrabold text-slate-300">
+            Permanent Stats
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {SHOP_UPGRADES.map((upg) => {
             const lv = Math.min(upg.maxLevel, Number(upgrades[upg.id] || 0));
             const maxed = lv >= upg.maxLevel;
             const coinCost = maxed ? 0 : upg.coinCosts[lv];
             const adsNeeded = maxed ? 0 : upg.adCosts[lv];
             const adsWatched = Number(adProgress[`upg_${upg.id}`] || 0);
+            const accent = BOOST_ACCENTS[upg.id] || BOOST_ACCENTS.forge;
 
             return (
               <div
                 key={upg.id}
-                className="rounded-xl p-3.5 bg-[#151D2D] border border-slate-800 flex flex-col justify-between gap-2.5"
+                className="cartoon-card rounded-3xl p-4 flex flex-col justify-between gap-3.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shrink-0">
-                      <GameIcon name={upg.icon} className="w-4 h-4" />
+                {/* Header: Icon + Name + Level + Stat Pill */}
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`cartoon-btn-sm w-11 h-11 rounded-2xl bg-gradient-to-b ${accent.bg} ${accent.text} flex items-center justify-center shrink-0`}
+                    >
+                      <GameIcon name={upg.icon} className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-display font-bold text-sm text-white truncate">{upg.name}</div>
-                      <div className="flex items-center gap-1 mt-0.5">
-                        {Array.from({ length: upg.maxLevel }).map((_, i) => (
-                          <span
-                            key={i}
-                            className={`h-1.5 w-3.5 rounded-full ${i < lv ? 'bg-orange-400' : 'bg-slate-700'}`}
-                          />
-                        ))}
+                      <div className="font-display font-bold text-base text-[#FFFDF7] truncate comic-stroke-sm leading-tight">
+                        {upg.name}
+                      </div>
+                      <div className="text-[11px] font-extrabold text-slate-300 font-mono-num mt-0.5">
+                        {maxed ? 'MAX LEVEL' : `Lv. ${lv} / ${upg.maxLevel}`}
                       </div>
                     </div>
                   </div>
-                  <div className="px-2 py-1 rounded-lg bg-[#0E1420] border border-slate-800 text-xs font-mono-num font-bold text-emerald-400 shrink-0">
+                  <div className="cartoon-well px-2.5 py-1 rounded-xl text-xs font-mono-num font-black text-[#34D399] shrink-0">
                     {upg.statBadge}
                   </div>
                 </div>
 
+                {/* Chunky Segmented Level Meter */}
+                <div className="cartoon-well p-1.5 rounded-2xl grid gap-1.5" style={{ gridTemplateColumns: `repeat(${upg.maxLevel}, minmax(0, 1fr))` }}>
+                  {Array.from({ length: upg.maxLevel }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={`h-2.5 rounded-full border border-[#101521] transition-colors ${
+                        i < lv ? `${accent.bar} shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]` : 'bg-[#0F1524]'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                {/* Purchase / Watch Ad Action Row */}
                 {maxed ? (
-                  <div className="w-full py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1">
-                    <Check className="w-3.5 h-3.5" />
-                    <span>MAX</span>
+                  <div className="cartoon-btn-sm w-full h-10 rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] text-[#072617] text-xs font-display font-bold flex items-center justify-center gap-1.5">
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    <span>MAXED OUT</span>
                   </div>
                 ) : (
-                  <div className="flex gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
+                      type="button"
                       onClick={() => onBuyUpgradeWithCoins(upg)}
                       disabled={profile.coins < coinCost}
-                      className="flex-1 py-2 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono-num font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 transition"
+                      className="cartoon-btn-sm h-10 px-2.5 rounded-2xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900] text-xs font-mono-num font-black disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5"
                     >
-                      <Coins className="w-3.5 h-3.5 shrink-0" />
+                      <GoldCoinIcon className="w-4 h-4" />
                       <span>{formatCoins(coinCost)}</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => onBuyUpgradeWithAd(upg)}
                       disabled={hasAdblock}
-                      className="flex-1 py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1 transition"
+                      className="cartoon-btn-sm h-10 px-2.5 rounded-2xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] text-xs font-display font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5"
                     >
                       <Tv className="w-3.5 h-3.5 shrink-0" />
-                      <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `${adsWatched}/${adsNeeded}` : 'Ad'}</span>
+                      <span>{hasAdblock ? 'Off' : adsNeeded > 1 ? `Ad ${adsWatched}/${adsNeeded}` : 'Watch Ad'}</span>
                     </button>
                   </div>
                 )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Achievements: Icon + Name + Numeric Badges Only */}
-      <div className="pt-4 border-t border-slate-800">
-        <h3 className="font-display text-sm font-bold text-slate-200 mb-2.5 flex items-center gap-2">
-          <Award className="w-4 h-4 text-orange-400" />
-          <span>Trophies</span>
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {ACHIEVEMENTS.map((ach) => {
-            const done = profile.unlockedAchievements.includes(ach.id);
-            const cur = Number(profile[ach.metric] || 0);
-            const unit = ach.unit || '';
-            return (
-              <div
-                key={ach.id}
-                className={`rounded-xl p-3 border flex items-center justify-between gap-2 ${
-                  done ? 'bg-emerald-950/25 border-emerald-500/40' : 'bg-[#141B29] border-slate-800'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
-                      done ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-[#0E1420] border-slate-800 text-orange-400'
-                    }`}
-                  >
-                    <GameIcon name={ach.icon} className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate">{ach.name}</div>
-                    <div className="text-[11px] font-mono-num text-slate-400">
-                      {Math.min(cur, ach.target)}{unit} / {ach.target}{unit}
-                    </div>
-                  </div>
-                </div>
-                <div
-                  className={`px-2 py-1 rounded-lg text-xs font-mono-num font-bold flex items-center gap-1 shrink-0 ${
-                    done ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
-                  }`}
-                >
-                  {done ? <Check className="w-3.5 h-3.5" /> : <Coins className="w-3.5 h-3.5" />}
-                  <span>{done ? 'OK' : `+${ach.rewardCoins}`}</span>
-                </div>
               </div>
             );
           })}
@@ -919,20 +865,20 @@ export function ShopModal({
   );
 }
 
-export function LeaderboardModal({ onClose }) {
+export function LeaderboardModal({ profile, onClose }) {
   const [metric, setMetric] = useState('bestScore');
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    setEntries(getLeaderboardEntries(metric, 20));
+    setEntries(getLeaderboardEntries(metric, 20, profile));
     setLoading(false);
-  }, [metric]);
+  }, [metric, profile]);
 
   return (
     <ModalFrame title="Ranks" icon={Trophy} onClose={onClose}>
-      <div className="grid grid-cols-4 gap-1.5 p-1 bg-[#0B0F17] rounded-xl mb-4 border border-slate-800">
+      <div className="cartoon-well grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl mb-4">
         {[
           { id: 'bestScore', label: 'Score', icon: Trophy },
           { id: 'bestTime', label: 'Time', icon: Clock },
@@ -944,8 +890,8 @@ export function LeaderboardModal({ onClose }) {
             <button
               key={m.id}
               onClick={() => setMetric(m.id)}
-              className={`py-2 px-2 rounded-lg text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
-                metric === m.id ? 'bg-orange-500 text-white' : 'text-slate-400 hover:text-white'
+              className={`py-2 px-2 rounded-xl text-xs font-display font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                metric === m.id ? 'cartoon-btn-sm bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7]' : 'text-slate-300 hover:text-white'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -956,10 +902,10 @@ export function LeaderboardModal({ onClose }) {
       </div>
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-slate-400">...</div>
+        <div className="py-12 text-center text-sm font-bold text-slate-300">...</div>
       ) : entries.length === 0 ? (
-        <div className="py-12 text-center text-sm text-slate-400 flex flex-col items-center gap-2">
-          <Trophy className="w-8 h-8 text-slate-600" />
+        <div className="py-12 text-center text-sm font-bold text-slate-300 flex flex-col items-center gap-2">
+          <Trophy className="w-8 h-8 text-slate-500" />
           <span>#1 Open</span>
         </div>
       ) : (
@@ -967,29 +913,39 @@ export function LeaderboardModal({ onClose }) {
           {entries.map((e, i) => {
             const rank = getRankMeta(e.bestScore || 0, e.bossesDefeated || 0);
             const valueText = metric === 'bestTime' ? `${Math.floor((e.bestTime || 0) / 60)}m ${(e.bestTime || 0) % 60}s` : formatCoins(e[metric] ?? 0);
+            const isYou = Boolean(e.isCurrentUser);
             return (
               <div
                 key={`${e.name}_${i}`}
-                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border ${
-                  i === 0 ? 'bg-amber-500/10 border-amber-500/40' : 'bg-[#151D2D] border-slate-800'
+                className={`cartoon-card flex items-center justify-between px-3.5 py-2.5 rounded-2xl ${
+                  isYou
+                    ? '!bg-[#2E3F6B] !border-[#FFD426]'
+                    : i === 0
+                    ? '!bg-[#3D2E14] !border-[#F59E0B]'
+                    : ''
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-7 flex items-center justify-center shrink-0">
                     {i === 0 ? (
-                      <Crown className="w-4 h-4 text-amber-400" />
+                      <Crown className="w-5 h-5 text-[#FFD426]" />
                     ) : i === 1 ? (
-                      <Medal className="w-4 h-4 text-slate-300" />
+                      <Medal className="w-5 h-5 text-slate-200" />
                     ) : i === 2 ? (
-                      <Award className="w-4 h-4 text-amber-600" />
+                      <Award className="w-5 h-5 text-amber-500" />
                     ) : (
-                      <span className="font-mono-num text-xs font-bold text-slate-500">#{i + 1}</span>
+                      <span className="font-mono-num text-xs font-black text-slate-300">#{i + 1}</span>
                     )}
                   </div>
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm font-bold text-white truncate">{e.name}</span>
+                    <span className="text-sm font-extrabold text-[#FFFDF7] truncate">{e.name}</span>
+                    {isYou && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-[#FFD426] border border-[#101521] text-[10px] font-black text-[#2E1900] shrink-0">
+                        YOU
+                      </span>
+                    )}
                     <span
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0E1420] border border-slate-800 text-[10px] font-bold shrink-0"
+                      className="cartoon-well inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold shrink-0"
                       style={{ color: rank.color }}
                     >
                       <GameIcon name={rank.icon} className="w-3 h-3" />
@@ -997,8 +953,8 @@ export function LeaderboardModal({ onClose }) {
                     </span>
                   </div>
                 </div>
-                <div className="font-mono-num text-sm font-bold text-orange-400 shrink-0 flex items-center gap-1">
-                  <GameIcon name={metric === 'bestTime' ? 'Clock' : metric === 'totalKills' ? 'Skull' : metric === 'bossesDefeated' ? 'Crown' : 'Trophy'} className="w-3.5 h-3.5 opacity-80" />
+                <div className="font-mono-num text-sm font-black text-[#FFD426] shrink-0 flex items-center gap-1">
+                  <GameIcon name={metric === 'bestTime' ? 'Clock' : metric === 'totalKills' ? 'Skull' : metric === 'bossesDefeated' ? 'Crown' : 'Trophy'} className="w-3.5 h-3.5 opacity-90" />
                   <span>{valueText}</span>
                 </div>
               </div>
@@ -1038,38 +994,38 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
   return (
     <ModalFrame title="Settings" subtitle="Audio, performance, and player profile" icon={Volume2} onClose={onClose} maxW="max-w-lg">
       <div className="space-y-4">
-        <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4">
-          <label className="block text-xs font-semibold text-slate-300 mb-1.5">Warrior Name</label>
+        <div className="cartoon-card rounded-2xl p-4">
+          <label className="block text-xs font-extrabold text-slate-200 mb-1.5">Warrior Name</label>
           <div className="flex gap-2">
             <input
               type="text"
               maxLength={16}
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-lg bg-[#0B0F17] border border-slate-700 text-sm text-white outline-none focus:border-orange-500"
+              className="cartoon-well flex-1 px-3 py-2 rounded-xl text-sm font-bold text-[#FFFDF7] outline-none focus:border-[#FFD426]"
             />
             <button
               onClick={() => onUpdateProfile({ ...profile, username: sanitizeUsername(nameInput), customName: true })}
-              className="px-3.5 py-2 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer"
+              className="cartoon-btn-sm px-3.5 py-2 rounded-xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7] text-xs font-display font-bold cursor-pointer"
             >
               Save
             </button>
           </div>
         </div>
 
-        <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="cartoon-card rounded-2xl p-4 space-y-3">
           <div>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-semibold text-white flex items-center gap-1.5">
-                <Music className="w-4 h-4 text-orange-400" />
+              <span className="text-sm font-extrabold text-[#FFFDF7] flex items-center gap-1.5">
+                <Music className="w-4 h-4 text-[#FF8A1E]" />
                 <span>Gaming Music</span>
               </span>
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] font-bold text-slate-300">
                 {musicMode === 'custom' ? 'Playing Your Track' : musicMode === 'off' ? 'Muted (Own App Music)' : 'Built-in'}
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 bg-[#0B0F17] p-1 rounded-xl border border-slate-800">
+            <div className="cartoon-well grid grid-cols-3 gap-1.5 p-1 rounded-xl">
               {[
                 { id: 'game', label: 'Game' },
                 { id: 'custom', label: 'My Music' },
@@ -1088,8 +1044,8 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
                       updateSetting({ musicEnabled: true, musicMode: 'game' });
                     }
                   }}
-                  className={`py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    musicMode === opt.id ? 'bg-orange-500 text-white' : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 rounded-lg text-xs font-display font-bold transition cursor-pointer ${
+                    musicMode === opt.id ? 'cartoon-btn-sm bg-[#FF8A1E] text-[#FFFDF7]' : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {opt.label}
@@ -1099,10 +1055,10 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
           </div>
 
           {/* Upload Personal Gaming Music Track */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded-xl p-3 space-y-2">
+          <div className="cartoon-well rounded-xl p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-200 truncate">
+                <div className="text-xs font-bold text-[#FFFDF7] truncate">
                   {customTrackName || 'No custom track selected'}
                 </div>
                 <div className="text-[10px] text-slate-400">
@@ -1110,7 +1066,7 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <label className="px-2.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold flex items-center gap-1 cursor-pointer">
+                <label className="cartoon-btn-sm px-2.5 py-1.5 rounded-xl bg-[#FF8A1E] text-[#FFFDF7] text-xs font-bold flex items-center gap-1 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{customTrackName ? 'Change' : 'Choose'}</span>
                   <input type="file" accept="audio/*" onChange={handleUploadMusic} className="hidden" />
@@ -1123,7 +1079,7 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
                       updateSetting({ customMusicName: '', musicMode: 'game' });
                     }}
                     aria-label="Remove custom music"
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-rose-400 cursor-pointer"
+                    className="cartoon-btn-sm p-1.5 rounded-xl bg-[#4A1C28] text-rose-300 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1135,8 +1091,8 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
           {/* Master Volume */}
           <div className="pt-1">
             <div className="flex items-center justify-between mb-1">
-              <span className="text-sm font-semibold text-white">Master Volume</span>
-              <span className="text-xs font-mono-num text-orange-400">{Math.round((s.masterVolume ?? 1.0) * 100)}%</span>
+              <span className="text-sm font-bold text-[#FFFDF7]">Master Volume</span>
+              <span className="text-xs font-mono-num font-bold text-[#FFD426]">{Math.round((s.masterVolume ?? 1.0) * 100)}%</span>
             </div>
             <input
               type="range"
@@ -1145,15 +1101,15 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
               step="0.05"
               value={s.masterVolume ?? 1.0}
               onChange={(e) => updateSetting({ masterVolume: Number(e.target.value) })}
-              className="w-full accent-orange-500 cursor-pointer"
+              className="w-full accent-[#FF8A1E] cursor-pointer"
             />
           </div>
 
           {/* Game Music Volume */}
-          <div className="pt-2 border-t border-slate-800">
+          <div className="pt-2 border-t-2 border-[#101521]">
             <div className="flex items-center justify-between mb-1">
-              <span className="text-sm font-semibold text-white">Music Volume</span>
-              <span className="text-xs font-mono-num text-orange-400">{Math.round((s.musicVolume ?? 0.55) * 100)}%</span>
+              <span className="text-sm font-bold text-[#FFFDF7]">Music Volume</span>
+              <span className="text-xs font-mono-num font-bold text-[#FFD426]">{Math.round((s.musicVolume ?? 0.55) * 100)}%</span>
             </div>
             <input
               type="range"
@@ -1162,28 +1118,28 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
               step="0.05"
               value={s.musicVolume ?? 0.55}
               onChange={(e) => updateSetting({ musicVolume: Number(e.target.value) })}
-              className="w-full accent-orange-500 cursor-pointer"
+              className="w-full accent-[#FF8A1E] cursor-pointer"
             />
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+          <div className="flex items-center justify-between pt-2 border-t-2 border-[#101521]">
             <div>
-              <div className="text-sm font-semibold text-white">Only My Sounds</div>
-              <div className="text-[11px] text-slate-400">Mute other players&apos; distant sword clashes &amp; hits</div>
+              <div className="text-sm font-bold text-[#FFFDF7]">Only My Sounds</div>
+              <div className="text-[11px] text-slate-300">Mute other players&apos; distant sword clashes &amp; hits</div>
             </div>
             <button
               onClick={() => updateSetting({ onlyMySounds: !(s.onlyMySounds ?? true) })}
-              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                (s.onlyMySounds ?? true) ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400'
+              className={`cartoon-btn-sm px-3 py-1 rounded-xl text-xs font-display font-bold cursor-pointer ${
+                (s.onlyMySounds ?? true) ? 'bg-[#10B981] text-[#072617]' : 'bg-[#34466E] text-slate-200'
               }`}
             >
               {(s.onlyMySounds ?? true) ? 'ON' : 'OFF'}
             </button>
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-            <span className="text-sm font-semibold text-white">Sound Effects Volume</span>
-            <span className="text-xs font-mono-num text-orange-400">{Math.round((s.sfxVolume ?? 0.75) * 100)}%</span>
+          <div className="flex items-center justify-between pt-2 border-t-2 border-[#101521]">
+            <span className="text-sm font-bold text-[#FFFDF7]">Sound Effects Volume</span>
+            <span className="text-xs font-mono-num font-bold text-[#FFD426]">{Math.round((s.sfxVolume ?? 0.75) * 100)}%</span>
           </div>
           <input
             type="range"
@@ -1192,20 +1148,20 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
             step="0.05"
             value={s.sfxVolume ?? 0.75}
             onChange={(e) => updateSetting({ sfxVolume: Number(e.target.value) })}
-            className="w-full accent-orange-500 cursor-pointer"
+            className="w-full accent-[#FF8A1E] cursor-pointer"
           />
         </div>
 
-        <div className="bg-[#151D2D] border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="cartoon-card rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-sm font-semibold text-white">Reduced Particles</div>
-              <div className="text-xs text-slate-400">Improves FPS on low-end mobile devices</div>
+              <div className="text-sm font-bold text-[#FFFDF7]">Reduced Particles</div>
+              <div className="text-xs text-slate-300">Improves FPS on low-end mobile devices</div>
             </div>
             <button
               onClick={() => updateSetting({ reducedParticles: !s.reducedParticles })}
-              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                s.reducedParticles ? 'bg-orange-500 text-white' : 'bg-slate-800 text-slate-400'
+              className={`cartoon-btn-sm px-3 py-1 rounded-xl text-xs font-display font-bold cursor-pointer ${
+                s.reducedParticles ? 'bg-[#FF8A1E] text-[#FFFDF7]' : 'bg-[#34466E] text-slate-200'
               }`}
             >
               {s.reducedParticles ? 'ON' : 'OFF'}
@@ -1214,16 +1170,16 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
 
           <div className="flex items-center justify-between pt-1">
             <div>
-              <div className="text-sm font-semibold text-white">Arena Layout</div>
-              <div className="text-xs text-slate-400">Set before battle starts</div>
+              <div className="text-sm font-bold text-[#FFFDF7]">Arena Layout</div>
+              <div className="text-xs text-slate-300">Set before battle starts</div>
             </div>
-            <div className="flex gap-1 bg-[#0B0F17] p-1 rounded-lg border border-slate-800">
+            <div className="cartoon-well flex gap-1 p-1 rounded-xl">
               {['auto', 'landscape', 'portrait'].map((o) => (
                 <button
                   key={o}
                   onClick={() => updateSetting({ orientationPref: o })}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold capitalize cursor-pointer ${
-                    s.orientationPref === o ? 'bg-orange-500 text-white' : 'text-slate-400'
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold capitalize cursor-pointer ${
+                    s.orientationPref === o ? 'bg-[#FF8A1E] text-[#FFFDF7]' : 'text-slate-300'
                   }`}
                 >
                   {o}
@@ -1233,9 +1189,9 @@ export function SettingsModal({ profile, onUpdateProfile, onClose }) {
           </div>
         </div>
 
-        <div className="bg-[#0E1420] border border-slate-800 rounded-xl p-3 text-xs text-slate-400 flex items-center justify-between">
-          <span>CrazyGames Data Sync: {crazyGames.isDataModuleAvailable() ? 'Active' : 'Local Fallback (Not on CrazyGames)'}</span>
-          <span>Controls: WASD / Arrows / Touch Joystick</span>
+        <div className="cartoon-well rounded-2xl p-3 text-xs font-bold text-slate-300 flex items-center justify-between">
+          <span>CrazyGames Data Sync: {crazyGames.isDataModuleAvailable() ? 'Active' : 'Local Fallback'}</span>
+          <span>WASD / Arrows / Touch</span>
         </div>
       </div>
     </ModalFrame>
@@ -1340,14 +1296,14 @@ export function MultiplayerModal({
       onClose={onClose}
     >
       {errorMsg && (
-        <div className="mb-3 px-3.5 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
+        <div className="cartoon-card !bg-[#4A1C28] mb-3 px-3.5 py-2 rounded-2xl text-xs font-bold text-rose-200">
           {errorMsg}
         </div>
       )}
 
       {noRoomPrompt && (
-        <div className="mb-4 bg-[#182235] border border-orange-500/40 rounded-xl p-4">
-          <div className="text-sm font-bold text-white mb-1">No Open Public Rooms Found</div>
+        <div className="cartoon-card mb-4 rounded-2xl p-4">
+          <div className="text-sm font-extrabold text-[#FFFDF7] mb-1">No Open Public Rooms Found</div>
           <p className="text-xs text-slate-300 mb-3">
             Create a new public room (15s wait timer then AI bots fill remaining slots) or jump straight into Solo Bot Mode.
           </p>
@@ -1355,13 +1311,13 @@ export function MultiplayerModal({
             <button
               onClick={handleCreatePublicClick}
               disabled={busy}
-              className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer"
+              className="cartoon-btn-sm px-4 py-2 rounded-xl bg-[#FF8A1E] text-[#FFFDF7] text-xs font-display font-bold cursor-pointer"
             >
               Create Public Room
             </button>
             <button
               onClick={onStartSolo}
-              className="px-4 py-2 rounded-xl bg-sky-500/20 border border-sky-500/40 text-sky-300 text-xs font-bold cursor-pointer"
+              className="cartoon-btn-sm px-4 py-2 rounded-xl bg-[#38BDF8] text-[#082032] text-xs font-display font-bold cursor-pointer"
             >
               Play Solo Bots
             </button>
@@ -1373,40 +1329,40 @@ export function MultiplayerModal({
         <button
           onClick={handleQuickPlayClick}
           disabled={busy}
-          className="p-4 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white text-left hover:brightness-110 transition cursor-pointer flex items-center justify-between"
+          className="cartoon-btn p-4 rounded-2xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7] text-left cursor-pointer flex items-center justify-between"
         >
           <div>
-            <div className="font-display text-base font-bold">Quick Play</div>
-            <div className="text-xs text-orange-100">Join open match or auto-fill bots</div>
+            <div className="font-display text-base font-bold comic-stroke-sm">Quick Play</div>
+            <div className="text-xs text-amber-100 font-bold">Join open match or auto-fill bots</div>
           </div>
-          <Play className="w-6 h-6 shrink-0" />
+          <Play className="w-6 h-6 shrink-0 fill-current" />
         </button>
 
         <button
           onClick={handleCreatePublicClick}
           disabled={busy}
-          className="p-4 rounded-xl bg-[#162033] border border-slate-700 hover:border-orange-500/60 text-left transition cursor-pointer flex items-center justify-between"
+          className="cartoon-card hover:bg-[#2F4168] p-4 rounded-2xl text-left transition cursor-pointer flex items-center justify-between"
         >
           <div>
-            <div className="font-display text-base font-bold text-white">Create Public Room</div>
-            <div className="text-xs text-slate-400">Up to 10 warriors · 15s matchmaking</div>
+            <div className="font-display text-base font-bold text-[#FFFDF7]">Create Public Room</div>
+            <div className="text-xs text-slate-300 font-bold">Up to 10 warriors · 15s matchmaking</div>
           </div>
-          <Users className="w-6 h-6 text-orange-400 shrink-0" />
+          <Users className="w-6 h-6 text-[#FF8A1E] shrink-0" />
         </button>
 
-        <div className="p-4 rounded-xl bg-[#162033] border border-slate-700 flex flex-col justify-between gap-2.5">
+        <div className="cartoon-card p-4 rounded-2xl flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between">
             <div>
-              <div className="font-display text-base font-bold text-white">Private Room</div>
-              <div className="text-xs text-slate-400">Invite friends by code or link</div>
+              <div className="font-display text-base font-bold text-[#FFFDF7]">Private Room</div>
+              <div className="text-xs text-slate-300 font-bold">Invite friends by code or link</div>
             </div>
-            <Lock className="w-5 h-5 text-amber-400" />
+            <Lock className="w-5 h-5 text-[#FFD426]" />
           </div>
           <div className="flex items-center gap-2">
             <select
               value={privateSlots}
               onChange={(e) => setPrivateSlots(Number(e.target.value))}
-              className="px-2.5 py-2 rounded-lg bg-[#0B0F17] border border-slate-700 text-xs text-white"
+              className="cartoon-well px-2.5 py-2 rounded-xl text-xs font-bold text-[#FFFDF7]"
             >
               {[1, 2, 3, 4].map((n) => (
                 <option key={n} value={n}>{n} Players</option>
@@ -1415,17 +1371,17 @@ export function MultiplayerModal({
             <button
               onClick={handleCreatePrivateClick}
               disabled={busy}
-              className="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+              className="cartoon-btn-sm flex-1 py-2 rounded-xl bg-gradient-to-b from-[#FFD426] to-[#F59E0B] text-[#2E1900] font-display font-bold text-xs cursor-pointer"
             >
               Create Private
             </button>
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-[#162033] border border-slate-700 flex flex-col justify-between gap-2.5">
+        <div className="cartoon-card p-4 rounded-2xl flex flex-col justify-between gap-2.5">
           <div>
-            <div className="font-display text-base font-bold text-white">Join by Room Code</div>
-            <div className="text-xs text-slate-400">Enter a friend's room code or ID</div>
+            <div className="font-display text-base font-bold text-[#FFFDF7]">Join by Room Code</div>
+            <div className="text-xs text-slate-300 font-bold">Enter a friend's room code or ID</div>
           </div>
           <div className="flex gap-2">
             <input
@@ -1437,12 +1393,12 @@ export function MultiplayerModal({
               }}
               placeholder="CODE"
               maxLength={24}
-              className="flex-1 px-3 py-2 rounded-lg bg-[#0B0F17] border border-slate-700 text-xs text-white font-mono-num uppercase outline-none focus:border-orange-500"
+              className="cartoon-well flex-1 px-3 py-2 rounded-xl text-xs font-bold text-[#FFFDF7] font-mono-num uppercase outline-none focus:border-[#FFD426]"
             />
             <button
               onClick={() => handleJoinByCodeClick()}
               disabled={busy}
-              className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
+              className="cartoon-btn-sm px-4 py-2 rounded-xl bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#FFFDF7] font-display font-bold text-xs cursor-pointer"
             >
               Join
             </button>
@@ -1453,10 +1409,10 @@ export function MultiplayerModal({
       {/* Active Public Rooms */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <h3 className="font-display text-sm font-bold text-slate-200">Open Public Rooms</h3>
+          <h3 className="font-display text-sm font-bold text-[#FFFDF7]">Open Public Rooms</h3>
           <button
             onClick={refreshRooms}
-            className="text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
+            className="text-xs font-bold text-[#38BDF8] hover:text-sky-300 flex items-center gap-1 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Refresh
@@ -1464,9 +1420,9 @@ export function MultiplayerModal({
         </div>
 
         {loading ? (
-          <div className="text-xs text-slate-500 py-4 text-center">Scanning rooms...</div>
+          <div className="text-xs text-slate-300 py-4 text-center">Scanning rooms...</div>
         ) : rooms.length === 0 ? (
-          <div className="text-xs text-slate-500 py-4 text-center bg-[#0D131E] rounded-xl border border-slate-800">
+          <div className="cartoon-well text-xs font-bold text-slate-400 py-4 text-center rounded-2xl">
             No active public rooms right now. Create one above!
           </div>
         ) : (
@@ -1474,22 +1430,22 @@ export function MultiplayerModal({
             {rooms.map((r) => (
               <div
                 key={r.roomId}
-                className="flex items-center justify-between bg-[#151D2D] border border-slate-800 rounded-xl px-3.5 py-2.5"
+                className="cartoon-card flex items-center justify-between rounded-2xl px-3.5 py-2.5"
               >
                 <div>
-                  <div className="text-sm font-bold text-white font-mono-num">
-                    {r.roomCode || r.roomId} · <span className="text-orange-400 font-sans capitalize">{r.mode.replace('_', ' ')}</span>
+                  <div className="text-sm font-extrabold text-[#FFFDF7] font-mono-num">
+                    {r.roomCode || r.roomId} · <span className="text-[#FF8A1E] font-sans capitalize">{r.mode.replace('_', ' ')}</span>
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-slate-300 font-bold">
                     Map: {ARENA_MAPS.find((m) => m.id === r.mapId)?.name || r.mapId} · {r.phase}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-xs font-mono-num text-slate-300">{r.clients}/{r.maxClients}</span>
+                  <span className="text-xs font-mono-num font-bold text-slate-200">{r.clients}/{r.maxClients}</span>
                   <button
                     onClick={() => handleJoinByCodeClick(r.roomCode || r.roomId)}
                     disabled={busy}
-                    className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer"
+                    className="cartoon-btn-sm px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#FF8E2B] to-[#EA580C] text-[#FFFDF7] text-xs font-display font-bold cursor-pointer"
                   >
                     Join
                   </button>
@@ -1524,29 +1480,29 @@ export function AdPreviewModal({ adState, onComplete, onCancel }) {
   if (!adState) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-[#111826] border border-sky-500/40 rounded-2xl p-6 text-center shadow-2xl">
-        <Tv className="w-10 h-10 text-sky-400 mx-auto mb-3" />
-        <h3 className="font-display text-lg font-bold text-white mb-1">Rewarded Sponsor Preview</h3>
-        <p className="text-xs text-slate-400 mb-4">
-          {adState.label} (CrazyGames Ad SDK fallback preview outside CrazyGames portal)
+    <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="cartoon-panel animate-cartoon-pop w-full max-w-sm rounded-3xl p-6 text-center">
+        <Tv className="w-10 h-10 text-[#38BDF8] mx-auto mb-3" />
+        <h3 className="font-display text-xl font-bold text-[#FFFDF7] mb-1 comic-stroke-sm">Rewarded Sponsor Preview</h3>
+        <p className="text-xs text-slate-300 font-bold mb-4">
+          {adState.label}
         </p>
 
-        <div className="py-4 mb-4 rounded-xl bg-[#0B0F17] border border-slate-800 font-mono-num text-2xl font-bold text-amber-400">
+        <div className="cartoon-well py-4 mb-4 rounded-2xl font-display text-3xl font-bold text-[#FFD426] comic-stroke-sm">
           {secondsLeft > 0 ? `${secondsLeft}s` : 'Reward Ready!'}
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-2.5">
           <button
             onClick={onCancel}
-            className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer"
+            className="cartoon-btn-sm flex-1 py-2.5 rounded-2xl bg-[#34466E] text-[#FFFDF7] text-xs font-display font-bold cursor-pointer"
           >
             Cancel
           </button>
           <button
             disabled={secondsLeft > 0}
             onClick={onComplete}
-            className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-bold cursor-pointer"
+            className="cartoon-btn-sm flex-1 py-2.5 rounded-2xl bg-gradient-to-b from-[#34D399] to-[#10B981] disabled:opacity-40 text-[#082417] text-xs font-display font-bold cursor-pointer"
           >
             Claim Reward
           </button>
