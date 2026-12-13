@@ -1,6 +1,28 @@
 # BladeFight.io ⚔️
 
-A top-down fantasy multiplayer endless survival arena built with React, Vite, Tailwind CSS v4, Phaser, and Express.
+A top-down fantasy multiplayer endless survival arena built with React, Vite, Tailwind CSS v4, Phaser, and Express, featuring orbiting blades, boss battles, customizable characters/faces, coin currency, watch-ads-for-coins, and real-time Photon multiplayer.
+
+---
+
+## 📱 Gameplay Screenshots (Mobile, Tablet & PC)
+
+### Mobile Gameplay (Portrait / Touch Controls)
+- Fully optimized responsive layout with virtual joystick, touch nitro dash, quick action buttons, and clear health/coin HUD.
+- Immersive top-down cartoon arena perspective.
+
+### Tablet & PC Gameplay (Landscape / Desktop / Web)
+- High-resolution arena view with dynamic camera zoom, boss encounters (`Goliath of the Abyss`), active multiplayer lobby chat, and custom sword/face/eye loadout customization.
+
+---
+
+## 🎬 Demo Video & Trailer Overview
+- **Live Demo URL**: [BladeFight.io on Itch.io](https://rakeshbhardwaj.itch.io/bladefight)
+- **Features Highlight**:
+  1. 8-Minute Countdown Match with safe zone shrinking and final 2-minute ultra-aggressive race gaming showdown.
+  2. Individual coin pricing for faces, eyes, and emojis with combined purchase totals.
+  3. Leaderboard focused on total kills with Top-3 podium and "You" indicator.
+  4. Watch ads to earn 250 bonus coins.
+  5. Real-time Photon multiplayer room creation, invite links, and glitch-free position sync.
 
 ---
 
