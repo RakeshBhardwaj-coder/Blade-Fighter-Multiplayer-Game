@@ -26,7 +26,6 @@ import {
   AdPreviewModal,
   ArenasModal,
   ArmoryAndTauntModal,
-  GameplayDemoModal,
   LeaderboardModal,
   SettingsModal,
   ShopModal,
@@ -1165,19 +1164,6 @@ export default function App() {
                   onClick={() => {
                     soundEngine.unlock();
                     soundEngine.play('click');
-                    setActiveModal('demo');
-                  }}
-                  aria-label="10s Gameplay Trailer"
-                  title="10s Gameplay Trailer Video"
-                  className="cartoon-btn-sm w-9 h-9 sm:w-10 sm:h-10 md:w-11 md:h-11 rounded-2xl bg-[#253352] hover:bg-[#31446D] text-[#38BDF8] flex items-center justify-center cursor-pointer"
-                >
-                  <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.unlock();
-                    soundEngine.play('click');
                     setActiveModal('leaderboard');
                   }}
                   aria-label="Leaderboard"
@@ -1920,8 +1906,6 @@ export default function App() {
           onClose={() => setActiveModal(null)}
         />
       )}
-
-      {activeModal === 'demo' && <GameplayDemoModal onClose={() => setActiveModal(null)} />}
 
       {activeModal === 'settings' && (
         <SettingsModal
