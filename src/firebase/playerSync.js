@@ -324,11 +324,8 @@ export function initFirebaseAuthSession({ onUserChanged, onAuthNotice } = {}) {
       try {
         await signInAnonymously(auth);
         return;
-      } catch (err) {
-        const code = String(err?.code || '');
-        if (code.includes('operation-not-allowed') || code.includes('admin-restricted-operation')) {
-          onAuthNotice?.('Guest cloud sign-in disabled in Firebase console. Sign in with Google or Email to sync.');
-        }
+      } catch {
+        // Silently fall back when anonymous auth is disabled
       }
     }
     onUserChanged?.(user || null);
